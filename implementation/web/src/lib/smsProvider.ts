@@ -124,6 +124,91 @@ export class TwilioSmsOtpProvider implements SmsOtpProvider {
   }
 }
 
+
+/**
+ * Fast2SMS Smart OTP adapter.
+ *
+ * NIGHTLIFEZ generates and verifies the OTP locally (HMAC-backed challenge,
+ * five-minute expiry, resend/attempt limits). Fast2SMS receives that same OTP
+ * over its approved Smart OTP SMS template. Configure an SMS-only OTP ID;
+ * WhatsApp templates/fallback are intentionally not supported here.
+ */
+export class Fast2SmsOtpProvider implements SmsOtpProvider {
+  readonly name = "fast2sms";
+  private apiKey: string;
+  private otpId: string;
+
+  constructor() {
+    this.apiKey = process.env.FAST2SMS_API_KEY ?? "";
+    this.otpId = process.env.FAST2SMS_OTP_ID ?? "";
+    if (!this.apiKey.trim() || !/^[a-f0-9]{10}$/i.test(this.otpId.trim())) {
+      throw new Error(
+        "Fast2SMS requires FAST2SMS_API_KEY and a valid 10-character FAST2SMS_OTP_ID for an approved SMS-only Smart OTP template."
+      );
+    }
+    this.otpId = this.otpId.trim();
+  }
+
+  async sendOtp(params: SmsOtpDeliveryParams): Promise<SmsOtpDeliveryResult> {
+    // Fast2SMS Smart OTP accepts Indian 10-digit mobile numbers only.
+    // Do not silently strip country codes from non-Indian numbers.
+    if (!/^\+91[6-9]\d{9}$/.test(params.phone)) {
+      throw new Error("Fast2SMS Smart OTP currently supports Indian +91 mobile numbers only.");
+    }
+    if (!/^\d{4,10}$/.test(params.code)) {
+      throw new Error("Fast2SMS OTP must contain 4 to 10 digits.");
+    }
+
+    const body = {
+      mobile: params.phone.slice(3),
+      otp_id: this.otpId,
+      otp: params.code,
+      otp_length: params.code.length,
+      otp_expiry: Math.max(1, Math.min(10080, Math.ceil(params.ttlSeconds / 60)))
+    };
+
+    let response: Response;
+    try {
+      response = await fetch("https://www.fast2sms.com/dev/otp/send", {
+        method: "POST",
+        headers: {
+          Authorization: this.apiKey,
+          Accept: "application/json",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(12_000)
+      });
+    } catch (error) {
+      const reason = error instanceof Error && error.name === "TimeoutError"
+        ? "request timed out"
+        : "network request failed";
+      throw new Error(`Fast2SMS OTP delivery ${reason}.`);
+    }
+
+    let payload: {
+      return?: boolean;
+      status_code?: number | string;
+      request_id?: string;
+    };
+    try {
+      payload = await response.json() as typeof payload;
+    } catch {
+      throw new Error(`Fast2SMS returned an invalid response (HTTP ${response.status}).`);
+    }
+
+    if (!response.ok || payload.return !== true) {
+      const providerCode = payload.status_code ? `, provider code ${String(payload.status_code).slice(0, 24)}` : "";
+      throw new Error(`Fast2SMS OTP delivery failed (HTTP ${response.status}${providerCode}).`);
+    }
+
+    return {
+      provider: this.name,
+      providerMessageId: payload.request_id || `fast2sms_${params.requestId}`
+    };
+  }
+}
+
 export class WebhookSmsOtpProvider implements SmsOtpProvider {
   readonly name = "webhook";
   private webhookUrl: string;
@@ -168,8 +253,9 @@ export function getSmsOtpProvider(): SmsOtpProvider {
   if (isProductionRuntime()) {
     if (configured === "twilio") return new TwilioSmsOtpProvider();
     if (configured === "webhook") return new WebhookSmsOtpProvider();
+    if (configured === "fast2sms") return new Fast2SmsOtpProvider();
     throw new Error(
-      "Production SMS OTP provider is not configured. Set NIGHTLIFEZ_SMS_PROVIDER=twilio or webhook."
+      "Production SMS OTP provider is not configured. Set NIGHTLIFEZ_SMS_PROVIDER=fast2sms, twilio, or webhook."
     );
   }
 
@@ -179,6 +265,9 @@ export function getSmsOtpProvider(): SmsOtpProvider {
   }
   if (configured === "webhook" && process.env.NIGHTLIFEZ_ALLOW_REAL_SMS_IN_PREVIEW === "true") {
     return new WebhookSmsOtpProvider();
+  }
+  if (configured === "fast2sms" && process.env.NIGHTLIFEZ_ALLOW_REAL_SMS_IN_PREVIEW === "true") {
+    return new Fast2SmsOtpProvider();
   }
   return new MockSmsOtpProvider();
 }
