@@ -13,13 +13,15 @@ import {
   OtpError,
   requestOtpChallenge,
   resendOtpChallenge,
-  verifyOtpChallenge
+  verifyOtpChallenge,
+  matchesInitialAdminPhone
 } from "../src/lib/otpService.ts";
 import { getSmsOtpProvider, MockSmsOtpProvider } from "../src/lib/smsProvider.ts";
 import {
   ALL_ROLES,
   normalizePhoneNumber,
-  SYNTHETIC_QA_IDENTITIES
+  SYNTHETIC_QA_IDENTITIES,
+  SYNTHETIC_QA_PHONES
 } from "../../shared/src/index.ts";
 
 test("phone normalization handles India +91, prefixes, formatting, and rejects invalid inputs", () => {
@@ -35,6 +37,16 @@ test("phone normalization handles India +91, prefixes, formatting, and rejects i
   assert.throws(() => normalizePhoneNumber("12345"), /valid/i);
   assert.throws(() => normalizePhoneNumber("98765abc01"), /digits/i);
   assert.throws(() => normalizePhoneNumber("0000000000"), /valid/i);
+});
+
+test("initial platform-admin bootstrap requires a matching verified Production phone and rejects QA numbers", () => {
+  assert.equal(matchesInitialAdminPhone("+919111222333", "production", "+91 91112 22333"), true);
+  assert.equal(matchesInitialAdminPhone("+919111222333", "preview", "+91 91112 22333"), false);
+  assert.equal(matchesInitialAdminPhone("+919111222333", "production", "+919111222334"), false);
+  assert.equal(matchesInitialAdminPhone("+919111222333", "production", "not-a-phone"), false);
+
+  const syntheticPhone = [...SYNTHETIC_QA_PHONES][0];
+  assert.equal(matchesInitialAdminPhone(syntheticPhone, "production", syntheticPhone), false);
 });
 
 test("SmsOtpProvider blocks MockSmsOtpProvider in production and uses MockSmsOtpProvider in preview/dev", async () => {
@@ -56,6 +68,33 @@ test("SmsOtpProvider blocks MockSmsOtpProvider in production and uses MockSmsOtp
   } finally {
     if (prevVercelEnv === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = prevVercelEnv;
+  }
+});
+
+test("OTP request and resend copy are SMS-only even when a legacy WhatsApp channel flag is present", async () => {
+  const previousChannel = process.env.NIGHTLIFEZ_OTP_CHANNEL;
+  process.env.NIGHTLIFEZ_OTP_CHANNEL = "whatsapp";
+  try {
+    const request = await requestOtpChallenge(
+      { phone: "9876500042", countryCode: "+91" },
+      "sms-only-copy-" + crypto.randomUUID()
+    );
+    assert.match(request.message, /SMS/);
+    assert.doesNotMatch(request.message, /WhatsApp/i);
+
+    const storedChallenge = getMemoryStore().otpChallenges.find((item) => item.id === request.challengeId);
+    assert.ok(storedChallenge, "expected the OTP challenge to be stored");
+    storedChallenge.lastSentAt = new Date(Date.now() - 31_000).toISOString();
+
+    const resend = await resendOtpChallenge(
+      { challengeId: request.challengeId },
+      "sms-only-resend-" + crypto.randomUUID()
+    );
+    assert.match(resend.message, /SMS/);
+    assert.doesNotMatch(resend.message, /WhatsApp/i);
+  } finally {
+    if (previousChannel === undefined) delete process.env.NIGHTLIFEZ_OTP_CHANNEL;
+    else process.env.NIGHTLIFEZ_OTP_CHANNEL = previousChannel;
   }
 });
 
