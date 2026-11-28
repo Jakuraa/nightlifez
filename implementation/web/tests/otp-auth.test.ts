@@ -71,6 +71,33 @@ test("SmsOtpProvider blocks MockSmsOtpProvider in production and uses MockSmsOtp
   }
 });
 
+test("OTP request and resend copy are SMS-only even when a legacy WhatsApp channel flag is present", async () => {
+  const previousChannel = process.env.NIGHTLIFEZ_OTP_CHANNEL;
+  process.env.NIGHTLIFEZ_OTP_CHANNEL = "whatsapp";
+  try {
+    const request = await requestOtpChallenge(
+      { phone: "9876500042", countryCode: "+91" },
+      "sms-only-copy-" + crypto.randomUUID()
+    );
+    assert.match(request.message, /SMS/);
+    assert.doesNotMatch(request.message, /WhatsApp/i);
+
+    const storedChallenge = getMemoryStore().otpChallenges.find((item) => item.id === request.challengeId);
+    assert.ok(storedChallenge, "expected the OTP challenge to be stored");
+    storedChallenge.lastSentAt = new Date(Date.now() - 31_000).toISOString();
+
+    const resend = await resendOtpChallenge(
+      { challengeId: request.challengeId },
+      "sms-only-resend-" + crypto.randomUUID()
+    );
+    assert.match(resend.message, /SMS/);
+    assert.doesNotMatch(resend.message, /WhatsApp/i);
+  } finally {
+    if (previousChannel === undefined) delete process.env.NIGHTLIFEZ_OTP_CHANNEL;
+    else process.env.NIGHTLIFEZ_OTP_CHANNEL = previousChannel;
+  }
+});
+
 test("OTP request returns anti-enumeration response, enforces expiry, attempt limits, and replay protection", async () => {
   const ip = `10.0.0.${Math.floor(Math.random() * 200) + 1}`;
   const req1 = await requestOtpChallenge({ phone: "9876500001", countryCode: "+91" }, ip);
