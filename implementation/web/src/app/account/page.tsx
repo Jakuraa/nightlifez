@@ -130,6 +130,7 @@ export default function AccountPage() {
       setChallenge(data);
       setOtpCode("");
       setResendCountdown(data.resendAfterSeconds ?? 30);
+      setNotice(data.message);
       setAuthStep("otp");
     } finally {
       setSubmittingOtp(false);
@@ -158,7 +159,7 @@ export default function AccountPage() {
       setChallenge(data);
       setOtpCode("");
       setResendCountdown(data.resendAfterSeconds ?? 30);
-      setNotice("A new 6-digit verification code has been sent.");
+      setNotice(data.message);
     } finally {
       setSubmittingOtp(false);
     }

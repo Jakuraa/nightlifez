@@ -265,7 +265,7 @@ export async function requestOtpChallenge(
     maskedPhone: maskPhoneNumber(phone),
     expiresInSeconds: OTP_TTL_SECONDS,
     resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
-    message: "If this phone number can receive SMS, a 6-digit verification code has been sent.",
+    message: `If this phone number can receive ${process.env.NIGHTLIFEZ_OTP_CHANNEL === "whatsapp" ? "WhatsApp messages" : "SMS"}, a 6-digit verification code has been sent.`,
     ...(shouldExposePreviewSyntheticOtp(phone) ? { previewSyntheticOtp: code } : {})
   };
 }
@@ -351,7 +351,7 @@ export async function resendOtpChallenge(
     maskedPhone: maskPhoneNumber(phone),
     expiresInSeconds: OTP_TTL_SECONDS,
     resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
-    message: "A new 6-digit verification code has been sent.",
+    message: `A new 6-digit verification code has been sent via ${process.env.NIGHTLIFEZ_OTP_CHANNEL === "whatsapp" ? "WhatsApp" : "SMS"}.`,
     ...(shouldExposePreviewSyntheticOtp(phone) ? { previewSyntheticOtp: nextCode } : {})
   };
 }
