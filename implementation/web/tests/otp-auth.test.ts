@@ -71,7 +71,7 @@ test("SmsOtpProvider blocks MockSmsOtpProvider in production and uses MockSmsOtp
   }
 });
 
-test("OTP request and resend copy are SMS-only even when a legacy WhatsApp channel flag is present", async () => {
+test("OTP request and resend copy are transport-neutral even when a legacy WhatsApp channel flag is present", async () => {
   const previousChannel = process.env.NIGHTLIFEZ_OTP_CHANNEL;
   process.env.NIGHTLIFEZ_OTP_CHANNEL = "whatsapp";
   try {
@@ -79,8 +79,8 @@ test("OTP request and resend copy are SMS-only even when a legacy WhatsApp chann
       { phone: "9876500042", countryCode: "+91" },
       "sms-only-copy-" + crypto.randomUUID()
     );
-    assert.match(request.message, /SMS/);
-    assert.doesNotMatch(request.message, /WhatsApp/i);
+    assert.match(request.message, /6-digit verification code/);
+    assert.doesNotMatch(request.message, /SMS|WhatsApp/i);
 
     const storedChallenge = getMemoryStore().otpChallenges.find((item) => item.id === request.challengeId);
     assert.ok(storedChallenge, "expected the OTP challenge to be stored");
@@ -90,8 +90,8 @@ test("OTP request and resend copy are SMS-only even when a legacy WhatsApp chann
       { challengeId: request.challengeId },
       "sms-only-resend-" + crypto.randomUUID()
     );
-    assert.match(resend.message, /SMS/);
-    assert.doesNotMatch(resend.message, /WhatsApp/i);
+    assert.match(resend.message, /verification code/);
+    assert.doesNotMatch(resend.message, /SMS|WhatsApp/i);
   } finally {
     if (previousChannel === undefined) delete process.env.NIGHTLIFEZ_OTP_CHANNEL;
     else process.env.NIGHTLIFEZ_OTP_CHANNEL = previousChannel;
