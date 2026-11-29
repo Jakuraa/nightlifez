@@ -163,6 +163,9 @@ export async function upsertOrganiserEvent(
     if (!isNew) {
       const existing = store.events.find((e) => e.id === eventId);
       if (!existing) throw new Error("Event not found.");
+      if (existing.organizationId && existing.organizationId !== org.id) {
+        throw new Error("Forbidden: event belongs to another organization.");
+      }
       const nextStatus = input.lifecycleStatus ?? existing.lifecycleStatus ?? "PUBLISHED";
       if (!canTransitionEventStatus(existing.lifecycleStatus ?? "PUBLISHED", nextStatus)) {
         throw new Error(`Invalid event status transition from ${existing.lifecycleStatus} to ${nextStatus}.`);
@@ -271,6 +274,9 @@ export async function upsertOrganiserEvent(
       const existingRes = await client.query("SELECT * FROM events WHERE id = $1 FOR UPDATE", [eventId]);
       if (existingRes.rowCount === 0) throw new Error("Event not found.");
       const existing = existingRes.rows[0];
+      if (existing.organization_id && String(existing.organization_id) !== org.id) {
+        throw new Error("Forbidden: event belongs to another organization.");
+      }
       const prevStatus = (existing.lifecycle_status as PulseEvent["lifecycleStatus"]) ?? "PUBLISHED";
       const nextStatus = input.lifecycleStatus ?? prevStatus;
       if (!canTransitionEventStatus(prevStatus, nextStatus)) {
@@ -394,7 +400,7 @@ export async function upsertOrganiserEvent(
       targetId: eventId,
       afterJson: { title: input.title, lifecycleStatus: input.lifecycleStatus ?? "PUBLISHED" }
     });
-    const created = await getEventDetail(eventId);
+    const created = await getEventDetail(eventId, { includeNonPublished: true });
     if (!created) throw new Error("Failed to load event after save.");
     return created.event;
   } catch (err) {
@@ -407,7 +413,7 @@ export async function upsertOrganiserEvent(
 
 export async function upsertEventOffer(rawInput: unknown) {
   const input = upsertOfferSchema.parse(rawInput);
-  const detail = await getEventDetail(input.eventId);
+  const detail = await getEventDetail(input.eventId, { includeNonPublished: true });
   if (!detail) throw new Error("Event not found.");
   const offer = {
     id: `off_${crypto.randomUUID().slice(0, 10)}`,
@@ -455,6 +461,26 @@ export async function inviteStaffMember(
   actor: { id: string; email: string | null; role: string }
 ): Promise<StaffInvitation> {
   const input = inviteStaffSchema.parse(rawInput);
+  if (!input.organizationId?.trim()) {
+    throw new Error("organizationId is required for staff invitations.");
+  }
+  const orgs = await listOrganizations([input.organizationId]);
+  if (orgs.length === 0) {
+    throw new Error("Organization not found.");
+  }
+  if (input.eventId) {
+    const evtDetail = await getEventDetail(input.eventId, { includeNonPublished: true });
+    if (!evtDetail || evtDetail.event.organizationId !== input.organizationId) {
+      throw new Error("Event does not belong to the specified organization.");
+    }
+  }
+  if (input.venueSlug) {
+    const venues = await listVenues();
+    const venue = venues.find((v) => v.slug === input.venueSlug);
+    if (!venue || (venue.organizationId && venue.organizationId !== input.organizationId)) {
+      throw new Error("Venue does not belong to the specified organization.");
+    }
+  }
   const invite: StaffInvitation = {
     id: `inv_${crypto.randomUUID().slice(0, 10)}`,
     email: input.email.toLowerCase(),
@@ -631,7 +657,7 @@ export async function verifyAndCheckInTicket(
   const input = verifyTicketScanSchema.parse(rawInput);
   const clientScanId = input.clientScanId ?? `scan_${crypto.randomUUID().slice(0, 10)}`;
   const scannedAt = input.scannedAt ?? new Date().toISOString();
-  const detail = await getEventDetail(input.eventId);
+  const detail = await getEventDetail(input.eventId, { includeNonPublished: true });
   const eventEndsAt = detail?.event.endsAt ?? null;
 
   let codeLookup = input.ticketCodeOrToken.trim();

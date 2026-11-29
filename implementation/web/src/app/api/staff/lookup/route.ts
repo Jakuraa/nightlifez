@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const eventId = searchParams.get("eventId") ?? "";
   const q = searchParams.get("q") ?? undefined;
 
-  const detail = await getEventDetail(eventId);
+  const detail = await getEventDetail(eventId, { includeNonPublished: true });
   if (!detail) {
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }

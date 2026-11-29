@@ -5,10 +5,17 @@ import { inviteStaffMember } from "@/lib/operationsStore";
 
 export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
+  if (!session.user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
   try {
     const body = await request.json();
+    const orgId = typeof body?.organizationId === "string" ? body.organizationId.trim() : "";
+    if (!orgId) {
+      return NextResponse.json({ error: "organizationId is required." }, { status: 400 });
+    }
     const auth = assertAuthorized(session, "org:staff:invite", {
-      organizationId: typeof body?.organizationId === "string" ? body.organizationId : undefined
+      organizationId: orgId
     });
     if (!auth.ok) return auth.response;
 

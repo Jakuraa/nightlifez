@@ -363,6 +363,8 @@ export function verifyWalletAccessToken(
   }
 }
 
+const UTR_FORMAT_REGEX = /^[A-Za-z0-9_-]{6,64}$/;
+
 export async function submitAttendeeUpiClaim(
   bookingId: string,
   rawInput: unknown,
@@ -393,8 +395,24 @@ export async function submitAttendeeUpiClaim(
     if (input.expectedAmountInr !== undefined && input.expectedAmountInr !== booking.totalInr) {
       throw new Error(`Amount mismatch: expected ₹${booking.totalInr}, got ₹${input.expectedAmountInr}.`);
     }
+    const cleanRef = input.transactionRef?.trim() ?? "";
+    if (!UTR_FORMAT_REGEX.test(cleanRef)) {
+      throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
+    }
+    const duplicate = store.bookings.find(
+      (b) =>
+        b.id !== booking.id &&
+        b.paymentSubmittedRef &&
+        b.paymentSubmittedRef.toLowerCase() === cleanRef.toLowerCase() &&
+        b.status !== "REJECTED" &&
+        b.status !== "EXPIRED" &&
+        b.status !== "CANCELLED"
+    );
+    if (duplicate) {
+      throw new Error("Duplicate UTR: this UPI transaction reference has already been submitted for another booking.");
+    }
     booking.paymentSubmittedAt = nowIso;
-    booking.paymentSubmittedRef = input.transactionRef?.trim() || null;
+    booking.paymentSubmittedRef = cleanRef;
 
     store.notifications.unshift({
       id: `ntf_${crypto.randomUUID().slice(0, 10)}`,
@@ -435,7 +453,22 @@ export async function submitAttendeeUpiClaim(
     throw new Error(`Amount mismatch: expected ₹${Number(row.total_inr)}, got ₹${input.expectedAmountInr}.`);
   }
 
-  const submittedRef = input.transactionRef?.trim() || null;
+  const submittedRef = input.transactionRef?.trim() ?? "";
+  if (!UTR_FORMAT_REGEX.test(submittedRef)) {
+    throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
+  }
+  const dupRes = await pool.query(
+    `SELECT id FROM bookings
+     WHERE id <> $1
+       AND LOWER(payment_submitted_ref) = LOWER($2)
+       AND status NOT IN ('REJECTED', 'EXPIRED', 'CANCELLED')
+     LIMIT 1`,
+    [bookingId, submittedRef]
+  );
+  if ((dupRes.rowCount ?? 0) > 0) {
+    throw new Error("Duplicate UTR: this UPI transaction reference has already been submitted for another booking.");
+  }
+
   await pool.query(
     "UPDATE bookings SET payment_submitted_at = $2, payment_submitted_ref = $3 WHERE id = $1",
     [bookingId, nowIso, submittedRef]

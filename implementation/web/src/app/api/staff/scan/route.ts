@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const eventId = String(body?.eventId ?? "");
-    const detail = await getEventDetail(eventId);
+    const detail = await getEventDetail(eventId, { includeNonPublished: true });
     if (!detail) {
       return NextResponse.json({ error: "Assigned event not found." }, { status: 404 });
     }

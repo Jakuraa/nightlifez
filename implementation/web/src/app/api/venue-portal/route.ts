@@ -41,6 +41,9 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   const session = await getSessionFromRequest(request);
+  if (!session.user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const venueSlug = typeof body?.slug === "string" ? body.slug : "";

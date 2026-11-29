@@ -264,7 +264,7 @@ export async function duplicateOrganiserEvent(
   actor: { id: string; email: string | null; role: string }
 ): Promise<PulseEvent> {
   const input = duplicateEventSchema.parse(rawInput);
-  const detail = await getEventDetail(sourceEventId);
+  const detail = await getEventDetail(sourceEventId, { includeNonPublished: true });
   if (!detail) throw new Error("Source event not found.");
   const src = detail.event;
 
@@ -644,6 +644,9 @@ export async function getApprovalBookingByToken(token: string): Promise<BookingR
 }
 
 export async function completeApprovedBookingPayment(token: string): Promise<BookingRecord> {
+  if (process.env.VERCEL_ENV === "production") {
+    throw new Error("Demo sandbox approval payment is disabled in production; use Direct Organiser UPI.");
+  }
   const booking = await getApprovalBookingByToken(token);
   if (!booking) throw new Error("Approval link is invalid.");
   if (booking.status === "EXPIRED") {
@@ -799,7 +802,7 @@ export async function issueManualGuestPass(
   actor: { id: string; email: string | null; role: string }
 ): Promise<BookingRecord> {
   const input = manualGuestSchema.parse(rawInput);
-  const detail = await getEventDetail(input.eventId);
+  const detail = await getEventDetail(input.eventId, { includeNonPublished: true });
   if (!detail) throw new Error("Event not found.");
   const { event } = detail;
 
@@ -1019,7 +1022,7 @@ export async function importCsvGuestList(
   bookings: BookingRecord[];
 }> {
   const input = csvImportGuestsSchema.parse(rawInput);
-  const detail = await getEventDetail(eventId);
+  const detail = await getEventDetail(eventId, { includeNonPublished: true });
   if (!detail) throw new Error("Event not found.");
   const { event } = detail;
 
@@ -1102,7 +1105,7 @@ export async function importCsvGuestList(
 }
 
 export async function exportEventGuestList(eventId: string) {
-  const detail = await getEventDetail(eventId);
+  const detail = await getEventDetail(eventId, { includeNonPublished: true });
   if (!detail) throw new Error("Event not found.");
   const [bookings, questions] = await Promise.all([
     listBookings({ eventId }),

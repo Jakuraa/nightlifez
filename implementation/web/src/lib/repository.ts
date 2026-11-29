@@ -271,10 +271,11 @@ export async function listCitiesAndEvents(
 }
 
 export async function getEventDetail(
-  slug: string
+  slug: string,
+  options?: { includeNonPublished?: boolean }
 ): Promise<{ event: PulseEvent; venue: Venue | null } | null> {
   const { events } = await listCitiesAndEvents({}, {
-    includeNonPublished: process.env.VERCEL_ENV !== "production"
+    includeNonPublished: options?.includeNonPublished ?? process.env.VERCEL_ENV !== "production"
   });
   const event = events.find((e) => e.slug === slug || e.id === slug);
   if (!event) return null;
@@ -1407,14 +1408,17 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
 
 export async function createRefundRequest(
   rawInput: unknown,
-  userId: string | null
+  userId: string | null,
+  options?: { allowSupportOverride?: boolean }
 ): Promise<RefundRequest> {
   const input = createRefundRequestSchema.parse(rawInput);
   const bookings = await listBookings();
   const booking = bookings.find((b) => b.id === input.bookingId);
   if (!booking) throw new Error("Booking not found.");
-  if (userId && booking.userId && booking.userId !== userId) {
-    throw new Error("You can only request a refund for your own booking.");
+  if (booking.userId && !options?.allowSupportOverride) {
+    if (!userId || booking.userId !== userId) {
+      throw new Error("You can only request a refund for your own booking.");
+    }
   }
   if (!canTransitionBookingStatus(booking.status, "REFUND_PENDING")) {
     throw new Error(`Refund cannot be requested when booking is ${booking.status}.`);

@@ -35,12 +35,59 @@ export async function GET(request: Request) {
       listSettlements()
     ]);
 
-  const orgEvents = events.filter((e) => e.organizationId && orgIds.has(e.organizationId));
-  const orgBookings = allBookings.filter((b) => b.organizationId && orgIds.has(b.organizationId));
-  const orgRefunds = allRefunds.filter((r) => r.organizationId && orgIds.has(r.organizationId));
-  const orgInvites = invites.filter((i) => i.organizationId && orgIds.has(i.organizationId));
-  const orgLedger = ledger.filter((l) => l.organizationId && orgIds.has(l.organizationId));
-  const orgSettlements = settlements.filter((s) => orgIds.has(s.organizationId));
+  const orgEvents = isPlatform
+    ? events.filter((e) => e.organizationId && orgIds.has(e.organizationId))
+    : events.filter(
+        (e) =>
+          e.organizationId &&
+          orgIds.has(e.organizationId) &&
+          hasPermission(session.assignments, "org:read", {
+            organizationId: e.organizationId,
+            eventId: e.id
+          })
+      );
+  const permittedEventIds = new Set(orgEvents.map((e) => e.id));
+  const orgBookings = allBookings.filter(
+    (b) => b.organizationId && orgIds.has(b.organizationId) && (isPlatform || permittedEventIds.has(b.eventId))
+  );
+  const orgRefunds = allRefunds.filter(
+    (r) =>
+      r.organizationId &&
+      orgIds.has(r.organizationId) &&
+      (isPlatform ||
+        hasPermission(session.assignments, "org:refunds:decide", {
+          organizationId: r.organizationId
+        }))
+  );
+  const orgInvites = invites.filter(
+    (i) =>
+      i.organizationId &&
+      orgIds.has(i.organizationId) &&
+      (isPlatform ||
+        hasPermission(session.assignments, "org:staff:invite", {
+          organizationId: i.organizationId
+        }))
+  );
+  const orgLedger = ledger.filter(
+    (l) =>
+      l.organizationId &&
+      orgIds.has(l.organizationId) &&
+      (isPlatform ||
+        hasPermission(session.assignments, "org:settlements:read", {
+          organizationId: l.organizationId
+        }) ||
+        hasPermission(session.assignments, "org:payments:manage", {
+          organizationId: l.organizationId
+        }))
+  );
+  const orgSettlements = settlements.filter(
+    (s) =>
+      orgIds.has(s.organizationId) &&
+      (isPlatform ||
+        hasPermission(session.assignments, "org:settlements:read", {
+          organizationId: s.organizationId
+        }))
+  );
 
   return NextResponse.json({
     organizations: permittedOrgs,

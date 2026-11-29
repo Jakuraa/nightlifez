@@ -6,14 +6,18 @@ import { getEventDetail } from "@/lib/repository";
 
 export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
+  if (!session.user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
   try {
     const body = await request.json();
-    const detail = await getEventDetail(String(body?.eventId ?? ""));
+    const detail = await getEventDetail(String(body?.eventId ?? ""), { includeNonPublished: true });
     if (!detail) {
       return NextResponse.json({ error: "Event not found." }, { status: 404 });
     }
     const auth = assertAuthorized(session, "org:offers:write", {
-      organizationId: detail.event.organizationId ?? undefined
+      organizationId: detail.event.organizationId ?? undefined,
+      eventId: detail.event.id
     });
     if (!auth.ok) return auth.response;
 

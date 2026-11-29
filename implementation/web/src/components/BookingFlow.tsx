@@ -466,12 +466,14 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
 
             <form onSubmit={handleSubmitUpiClaim} className="mt-4 space-y-2 border-t border-[#fde68a] pt-3">
               <label className="block text-xs font-bold text-[#111319]">
-                Optional UPI Transaction / UTR Reference (for organiser reconciliation only)
+                UPI Transaction / UTR Reference (6+ alphanumeric characters)
                 <input
                   type="text"
+                  required
+                  minLength={6}
                   value={upiTxRef}
                   onChange={(e) => setUpiTxRef(e.target.value)}
-                  placeholder="e.g. UTR 412983746512"
+                  placeholder="e.g. UTR412983746512"
                   maxLength={64}
                   data-testid="upi-utr-input"
                   className="mt-1 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-xs font-mono text-[#111319]"

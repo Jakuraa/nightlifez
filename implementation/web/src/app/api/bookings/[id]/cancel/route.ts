@@ -1,7 +1,18 @@
 import { NextResponse } from "next/server";
 import { hasPermission } from "@nightlifez/shared";
 import { getSessionFromRequest } from "@/lib/authStore";
+import { verifyWalletAccessToken } from "@/lib/organiserPaymentService";
 import { cancelDemoBooking, listBookings } from "@/lib/repository";
+
+function readWalletCookie(request: Request): string | undefined {
+  const raw = request.headers.get("cookie");
+  if (!raw) return undefined;
+  for (const part of raw.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === "nlz_wallet") return decodeURIComponent(rest.join("="));
+  }
+  return undefined;
+}
 
 export async function POST(
   request: Request,
@@ -14,12 +25,28 @@ export async function POST(
     if (!existing) {
       return NextResponse.json({ error: "Booking not found." }, { status: 404 });
     }
+    const isSupport =
+      Boolean(session.user) && hasPermission(session.assignments, "platform:bookings:support");
     if (existing.userId) {
       const isOwner = session.user?.id === existing.userId;
-      const isSupport =
-        session.user && hasPermission(session.assignments, "platform:bookings:support");
       if (!isOwner && !isSupport) {
-        return NextResponse.json({ error: "Forbidden: cannot cancel another user's booking." }, { status: 403 });
+        return NextResponse.json(
+          { error: session.user ? "Forbidden: cannot cancel another user's booking." : "Authentication required." },
+          { status: session.user ? 403 : 401 }
+        );
+      }
+    } else if (!isSupport) {
+      const walletToken = readWalletCookie(request);
+      const verifiedWallet = walletToken ? verifyWalletAccessToken(walletToken) : null;
+      const isGuestOwner =
+        verifiedWallet &&
+        verifiedWallet.bookingId === existing.id &&
+        verifiedWallet.referenceCode === existing.referenceCode;
+      if (!isGuestOwner) {
+        return NextResponse.json(
+          { error: "Authentication or valid booking wallet session required to cancel a guest booking." },
+          { status: 401 }
+        );
       }
     }
 

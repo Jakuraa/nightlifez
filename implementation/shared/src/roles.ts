@@ -260,12 +260,15 @@ export function assignmentMatchesScope(
   if (!scope) {
     return true;
   }
-  if (scope.organizationId) {
-    if (!assignment.organizationId || assignment.organizationId !== scope.organizationId) {
+  if (scope.organizationId !== undefined) {
+    if (!scope.organizationId || !assignment.organizationId || assignment.organizationId !== scope.organizationId) {
       return false;
     }
   }
-  if (scope.venueSlug) {
+  if (scope.venueSlug !== undefined) {
+    if (!scope.venueSlug) {
+      return false;
+    }
     if (assignment.venueSlug && assignment.venueSlug !== scope.venueSlug) {
       return false;
     }
@@ -273,7 +276,10 @@ export function assignmentMatchesScope(
       return false;
     }
   }
-  if (scope.eventId) {
+  if (scope.eventId !== undefined) {
+    if (!scope.eventId) {
+      return false;
+    }
     // Organization-wide organiser_owner / organiser_admin can manage events in their org if org scope is also checked
     if (assignment.eventId) {
       return assignment.eventId === scope.eventId;

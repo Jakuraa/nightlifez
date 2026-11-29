@@ -10,13 +10,14 @@ export async function POST(
 ) {
   const session = await getSessionFromRequest(request);
   const { id } = await context.params;
-  const detail = await getEventDetail(id);
+  const detail = await getEventDetail(id, { includeNonPublished: true });
   if (!detail) {
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }
 
   const auth = assertAuthorized(session, "org:guests:manage", {
-    organizationId: detail.event.organizationId ?? undefined
+    organizationId: detail.event.organizationId ?? undefined,
+    eventId: detail.event.id
   });
   if (!auth.ok) return auth.response;
 
