@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
 import { hashSessionToken } from "../src/lib/auth.ts";
-import { getSessionByToken } from "../src/lib/authStore.ts";
+import { assignRoleToUser, getSessionByToken, revokeRoleFromUser } from "../src/lib/authStore.ts";
 import { ensureSchemaBootstrapped } from "../src/lib/bootstrapDb.ts";
 import { getPool, resetPoolForTests } from "../src/lib/db.ts";
-import { verifyAndCheckInTicket } from "../src/lib/operationsStore.ts";
+import { moderateTarget, verifyAndCheckInTicket } from "../src/lib/operationsStore.ts";
 import {
   submitAttendeeUpiClaim,
   upsertOrganiserPaymentProfile,
@@ -15,6 +15,12 @@ import { reconcileInitialPlatformAdmin } from "../src/lib/otpService.ts";
 import { createDemoBooking } from "../src/lib/repository.ts";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL?.trim();
+if (TEST_DB_URL) {
+  const host = new URL(TEST_DB_URL).hostname;
+  if (!["127.0.0.1", "localhost"].includes(host)) {
+    throw new Error(`Refusing to run PG integration test against non-local host: ${host}`);
+  }
+}
 
 test(
   "PostgreSQL Super Admin bootstrap reconciliation, concurrency, and fail-closed isolation",
@@ -131,6 +137,129 @@ test(
         assert.equal(promoted, false, "Must not overwrite or promote a second user when an active super admin exists");
       } finally {
         client.release();
+      }
+
+      // 4b. Concurrent Super Admin revocation & suspension hardening
+      const ownerSession = sA.user!;
+      const secondAdmin = otherSession.user!;
+      const ownerSuperRow = await pool.query(
+        "SELECT id FROM role_assignments WHERE user_id = $1 AND role = 'platform_super_admin' LIMIT 1",
+        [ownerId]
+      );
+      const ownerSuperAssignmentId = String(ownerSuperRow.rows[0].id);
+
+      // Grant secondAdmin platform_super_admin so 2 active super admins exist
+      const secondAssignment = await assignRoleToUser(
+        { userId: secondAdmin.id, role: "platform_super_admin" },
+        ownerSession
+      );
+
+      // Concurrent revocation race: both try to revoke each other's super admin role simultaneously
+      await pool.query("DELETE FROM audit_logs WHERE action IN ('REVOKE_ROLE', 'MOD_USER_SUSPEND')");
+      const revokeRace = await Promise.allSettled([
+        revokeRoleFromUser(ownerSuperAssignmentId, secondAdmin),
+        revokeRoleFromUser(secondAssignment.id, ownerSession)
+      ]);
+      assert.equal(revokeRace.filter((r) => r.status === "fulfilled").length, 1, "Exactly 1 concurrent revocation may succeed");
+      assert.equal(revokeRace.filter((r) => r.status === "rejected").length, 1, "Second concurrent revocation must fail");
+
+      const revokeAudits = await pool.query("SELECT id FROM audit_logs WHERE action = 'REVOKE_ROLE'");
+      assert.equal(revokeAudits.rowCount, 1, "Exactly 1 REVOKE_ROLE audit log must be written");
+
+      const activeAfterRevoke = await pool.query(
+        `SELECT COUNT(DISTINCT ra.user_id)::int AS cnt
+         FROM role_assignments ra
+         JOIN users u ON u.id = ra.user_id
+         WHERE ra.role = 'platform_super_admin' AND u.status <> 'SUSPENDED'`
+      );
+      assert.equal(Number(activeAfterRevoke.rows[0].cnt), 1, "At least 1 active Super Admin must remain after concurrent revocation");
+
+      // Ensure both ownerId and secondAdmin hold platform_super_admin for suspension race
+      const ownerHasSuper = await pool.query(
+        "SELECT id FROM role_assignments WHERE user_id = $1 AND role = 'platform_super_admin' LIMIT 1",
+        [ownerId]
+      );
+      let currentOwnerRaId = ownerHasSuper.rows[0]?.id as string | undefined;
+      if (!currentOwnerRaId) {
+        currentOwnerRaId = (await assignRoleToUser({ userId: ownerId, role: "platform_super_admin" }, secondAdmin)).id;
+      }
+      const secondHasSuper = await pool.query(
+        "SELECT id FROM role_assignments WHERE user_id = $1 AND role = 'platform_super_admin' LIMIT 1",
+        [secondAdmin.id]
+      );
+      let currentSecondRaId = secondHasSuper.rows[0]?.id as string | undefined;
+      if (!currentSecondRaId) {
+        currentSecondRaId = (await assignRoleToUser({ userId: secondAdmin.id, role: "platform_super_admin" }, ownerSession)).id;
+      }
+
+      // Self-suspension must be rejected
+      await assert.rejects(
+        () =>
+          moderateTarget(
+            { targetType: "user", targetId: ownerId, decision: "SUSPEND", note: "Self test" },
+            { id: ownerId, email: ownerSession.email, role: "platform_super_admin" }
+          ),
+        /own account/i
+      );
+
+      // Concurrent suspension race: both try to suspend each other simultaneously
+      const suspendRace = await Promise.allSettled([
+        moderateTarget(
+          { targetType: "user", targetId: ownerId, decision: "SUSPEND", note: "Race A" },
+          { id: secondAdmin.id, email: secondAdmin.email, role: "platform_super_admin" }
+        ),
+        moderateTarget(
+          { targetType: "user", targetId: secondAdmin.id, decision: "SUSPEND", note: "Race B" },
+          { id: ownerId, email: ownerSession.email, role: "platform_super_admin" }
+        )
+      ]);
+      assert.equal(suspendRace.filter((r) => r.status === "fulfilled").length, 1, "Exactly 1 concurrent suspension may succeed");
+      assert.equal(suspendRace.filter((r) => r.status === "rejected").length, 1, "Second concurrent suspension must fail");
+
+      const suspendAudits = await pool.query("SELECT id FROM audit_logs WHERE action = 'MOD_USER_SUSPEND'");
+      assert.equal(suspendAudits.rowCount, 1, "Exactly 1 MOD_USER_SUSPEND audit log must be written");
+
+      const activeAfterSuspend = await pool.query(
+        `SELECT COUNT(DISTINCT ra.user_id)::int AS cnt
+         FROM role_assignments ra
+         JOIN users u ON u.id = ra.user_id
+         WHERE ra.role = 'platform_super_admin' AND u.status <> 'SUSPENDED'`
+      );
+      assert.equal(Number(activeAfterSuspend.rows[0].cnt), 1, "At least 1 active Super Admin must remain after concurrent suspension");
+
+      // Re-activate both users and ensure cross-operation race (revocation vs suspension) also leaves 1 active Super Admin
+      await pool.query("UPDATE users SET status = 'ACTIVE' WHERE id = ANY($1::text[])", [[ownerId, secondAdmin.id]]);
+      await pool.query("DELETE FROM audit_logs WHERE action IN ('REVOKE_ROLE', 'MOD_USER_SUSPEND')");
+
+      const crossRace = await Promise.allSettled([
+        revokeRoleFromUser(currentSecondRaId!, ownerSession),
+        moderateTarget(
+          { targetType: "user", targetId: ownerId, decision: "SUSPEND", note: "Cross race" },
+          { id: secondAdmin.id, email: secondAdmin.email, role: "platform_super_admin" }
+        )
+      ]);
+      assert.equal(crossRace.filter((r) => r.status === "fulfilled").length, 1, "Exactly 1 cross-operation (revoke vs suspend) may succeed");
+      assert.equal(crossRace.filter((r) => r.status === "rejected").length, 1, "Second cross-operation must fail");
+
+      const activeAfterCross = await pool.query(
+        `SELECT COUNT(DISTINCT ra.user_id)::int AS cnt
+         FROM role_assignments ra
+         JOIN users u ON u.id = ra.user_id
+         WHERE ra.role = 'platform_super_admin' AND u.status <> 'SUSPENDED'`
+      );
+      assert.equal(Number(activeAfterCross.rows[0].cnt), 1, "At least 1 active Super Admin must remain after revoke-vs-suspend race");
+
+      // Restore ownerId ACTIVE & holding platform_super_admin for downstream steps
+      await pool.query("UPDATE users SET status = 'ACTIVE' WHERE id = $1", [ownerId]);
+      const ownerRestore = await pool.query(
+        "SELECT 1 FROM role_assignments WHERE user_id = $1 AND role = 'platform_super_admin'",
+        [ownerId]
+      );
+      if ((ownerRestore.rowCount ?? 0) === 0) {
+        await pool.query(
+          "INSERT INTO role_assignments (id, user_id, role, granted_by) VALUES ($1, $2, 'platform_super_admin', $2)",
+          [`ra_${crypto.randomUUID().slice(0, 12)}`, ownerId]
+        );
       }
 
       // 5. PostgreSQL concurrency tests: booking quota exhaustion, concurrent UPI approval, concurrent QR scan

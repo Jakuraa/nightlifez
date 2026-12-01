@@ -31,7 +31,7 @@ import {
 } from "@nightlifez/shared";
 import { verifyQrPayload } from "./auth.ts";
 import { recordAuditLog } from "./authStore.ts";
-import { getPool } from "./db.ts";
+import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { getEventDetail, listBookings, listCitiesAndEvents, listRefundRequests, listVenues } from "./repository.ts";
 
@@ -1125,6 +1125,28 @@ export async function moderateTarget(
     }
     const user = store.users.find((u) => u.id === input.targetId);
     if (!user) throw new Error("User not found.");
+    if (input.decision === "SUSPEND") {
+      if (user.id === actor.id) {
+        throw new Error("Cannot suspend your own account.");
+      }
+      const targetIsSuperAdmin = store.roleAssignments.some(
+        (r) => r.userId === user.id && r.role === "platform_super_admin"
+      );
+      if (targetIsSuperAdmin) {
+        const remainingActiveAdmins = new Set(
+          store.roleAssignments
+            .filter((r) => {
+              if (r.role !== "platform_super_admin" || r.userId === user.id) return false;
+              const u = store.users.find((x) => x.id === r.userId);
+              return u && u.status !== "SUSPENDED";
+            })
+            .map((r) => r.userId)
+        );
+        if (remainingActiveAdmins.size === 0) {
+          throw new Error("Cannot suspend the last active platform_super_admin.");
+        }
+      }
+    }
     const before = { status: user.status };
     user.status = input.decision === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
     await recordAuditLog({
@@ -1138,6 +1160,67 @@ export async function moderateTarget(
       afterJson: { status: user.status, note: input.note }
     });
     return { id: user.id, status: user.status };
+  }
+
+  if (input.targetType === "user") {
+    if (input.decision === "SUSPEND" && input.targetId === actor.id) {
+      throw new Error("Cannot suspend your own account.");
+    }
+    const nextStatus = input.decision === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await acquireSuperAdminMutationLock(client);
+
+      const userRes = await client.query("SELECT id, status FROM users WHERE id = $1 FOR UPDATE", [input.targetId]);
+      if (userRes.rowCount === 0) {
+        throw new Error("User not found.");
+      }
+      const prevStatus = String(userRes.rows[0].status ?? "ACTIVE");
+
+      if (input.decision === "SUSPEND") {
+        const superRoleRes = await client.query(
+          "SELECT 1 FROM role_assignments WHERE user_id = $1 AND role = 'platform_super_admin' LIMIT 1",
+          [input.targetId]
+        );
+        if ((superRoleRes.rowCount ?? 0) > 0) {
+          const remainingRes = await client.query(
+            `SELECT COUNT(DISTINCT ra.user_id)::int AS cnt
+             FROM role_assignments ra
+             JOIN users u ON u.id = ra.user_id
+             WHERE ra.role = 'platform_super_admin'
+               AND u.id <> $1
+               AND u.status <> 'SUSPENDED'`,
+            [input.targetId]
+          );
+          if (Number(remainingRes.rows[0]?.cnt ?? 0) < 1) {
+            throw new Error("Cannot suspend the last active platform_super_admin.");
+          }
+        }
+      }
+
+      await client.query("UPDATE users SET status = $2 WHERE id = $1", [input.targetId, nextStatus]);
+      await recordAuditLog(
+        {
+          actorUserId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: `MOD_USER_${input.decision}`,
+          targetType: "user",
+          targetId: input.targetId,
+          beforeJson: { status: prevStatus },
+          afterJson: { status: nextStatus, decision: input.decision, note: input.note }
+        },
+        client
+      );
+      await client.query("COMMIT");
+      return { ok: true, id: input.targetId, status: nextStatus };
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   if (input.targetType === "organization") {
@@ -1168,9 +1251,6 @@ export async function moderateTarget(
       status,
       input.note ?? null
     ]);
-  } else if (input.targetType === "user") {
-    const status = input.decision === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
-    await pool.query("UPDATE users SET status = $2 WHERE id = $1", [input.targetId, status]);
   }
 
   await recordAuditLog({

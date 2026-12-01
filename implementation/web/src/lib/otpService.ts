@@ -26,7 +26,7 @@ import {
   hashSessionToken
 } from "./auth.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
-import { getPool } from "./db.ts";
+import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
 import { getMemoryStore, type MemoryOtpChallengeRecord } from "./memoryStore.ts";
 import { listOrganizations } from "./operationsStore.ts";
 import { getSmsOtpProvider, isNonProductionEnvironment } from "./smsProvider.ts";
@@ -80,10 +80,7 @@ export async function reconcileInitialPlatformAdmin(
     return false;
   }
 
-  await client.query(
-    "SELECT pg_advisory_xact_lock(hashtext($1))",
-    ["nightlifez:bootstrap:initial-platform-admin"]
-  );
+  await acquireSuperAdminMutationLock(client);
 
   // Check if the user already holds platform_super_admin
   const alreadyRes = await client.query(

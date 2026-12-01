@@ -16,7 +16,7 @@ import {
   updateUserProfile
 } from "../src/lib/authStore.ts";
 import { getMemoryStore } from "../src/lib/memoryStore.ts";
-import { inviteStaffMember, upsertOrganiserEvent } from "../src/lib/operationsStore.ts";
+import { inviteStaffMember, moderateTarget, upsertOrganiserEvent } from "../src/lib/operationsStore.ts";
 import {
   submitAttendeeUpiClaim,
   upsertOrganiserPaymentProfile
@@ -212,6 +212,24 @@ test("role assignment is idempotent, revocation prevents removing last super adm
   // Cannot revoke last active platform_super_admin
   await assert.rejects(
     () => revokeRoleFromUser("ra-adm-1", s1.user!),
+    /last active platform_super_admin/i
+  );
+
+  // Cannot self-suspend or suspend last active platform_super_admin in memory store
+  await assert.rejects(
+    () =>
+      moderateTarget(
+        { targetType: "user", targetId: s1.user!.id, decision: "SUSPEND" },
+        { id: s1.user!.id, email: s1.user!.email, role: "platform_super_admin" }
+      ),
+    /own account/i
+  );
+  await assert.rejects(
+    () =>
+      moderateTarget(
+        { targetType: "user", targetId: s1.user!.id, decision: "SUSPEND" },
+        { id: "usr-support-agent", email: "support@nightlifez.test", role: "platform_super_admin" }
+      ),
     /last active platform_super_admin/i
   );
 
