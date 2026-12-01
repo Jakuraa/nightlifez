@@ -59,13 +59,13 @@ async function run() {
 
     await page.goto(`${BASE_URL}/organiser`, { waitUntil: "networkidle" });
     await page.getByText(/Organiser Operations Console/i).waitFor({ timeout: 8000 });
-    await page.getByText(/Gross Demo Sales/i).waitFor({ timeout: 8000 });
+    await page.getByText(/Total Gross Ticket Sales/i).waitFor({ timeout: 8000 });
     console.log("E2E organiser console flow passed.");
 
-    // 3. Responsive viewport horizontal-overflow checks across 8 required viewports
+    // 3. Responsive viewport horizontal-overflow checks across viewports
     for (const vp of VIEWPORTS) {
       await page.setViewportSize(vp);
-      for (const route of ["/", "/events", "/trips", "/memberships", "/events/solstice-soundwave-bengaluru-2026/book", "/organiser", "/admin", "/staff"]) {
+      for (const route of ["/", "/events", "/trips", "/memberships", "/events/solstice-soundwave-bengaluru-2026/book", "/organiser", "/promoter", "/admin", "/staff"]) {
         await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded" });
         const overflow = await page.evaluate(() => {
           return document.documentElement.scrollWidth > window.innerWidth + 1;

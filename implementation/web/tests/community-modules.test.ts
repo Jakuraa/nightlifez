@@ -14,49 +14,144 @@ import {
   updateMembershipByOrganiser,
   updateTripBookingByOrganiser
 } from "../src/lib/communityModulesService.ts";
-import { upsertOrganiserPaymentProfile } from "../src/lib/organiserPaymentService.ts";
+import {
+  createUpiClaimToken,
+  submitAttendeeUpiClaim,
+  upsertOrganiserPaymentProfile,
+  verifyOrganiserUpiPayment
+} from "../src/lib/organiserPaymentService.ts";
 import { createDemoBooking } from "../src/lib/repository.ts";
 
 const ORG_ID = "org-nightlifez-originals";
 const ACTOR = { id: "usr-organiser-owner", email: "organiser@nightlifez.test", role: "organiser_owner" };
 
-test("promoter referral tracking computes earned commission and records organiser payout", async () => {
-  const promoter = await createPromoter(
+test("promoter referral tracking enforces real paid gate, computes commission, and validates payout", async () => {
+  await upsertOrganiserPaymentProfile(
+    ORG_ID,
     {
-      organizationId: ORG_ID,
-      name: "Arjun Kapoor",
-      email: "arjun@promoter.test",
+      upiEnabled: true,
+      upiId: "nightlifez@okaxis",
+      payeeDisplayName: "Nightlifez Originals",
+      paymentInstructions: "Pay via UPI and share UTR."
+    },
+    ACTOR
+  );
+
+  try {
+    const promoter = await createPromoter(
+      {
+        organizationId: ORG_ID,
+        name: "Arjun Kapoor",
+        email: "arjun@promoter.test",
+        referralCode: "ARJUN15",
+        commissionPercent: 10,
+        commissionFlatInr: 0,
+        holdDays: 0
+      },
+      ACTOR
+    );
+
+    // Demo sandbox bookings MUST never accrue payable promoter commission.
+    await createDemoBooking({
+      eventSlug: "solstice-soundwave-bengaluru-2026",
+      attendeeName: "Sandbox Guest",
+      attendeeEmail: "sandboxguest@nightlifez.test",
       referralCode: "ARJUN15",
-      commissionPercent: 10,
-      commissionFlatInr: 0
-    },
-    ACTOR
-  );
+      paymentChannel: "DEMO_SANDBOX",
+      items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
+    });
 
-  await createDemoBooking({
-    eventSlug: "solstice-soundwave-bengaluru-2026",
-    attendeeName: "Referred Guest",
-    attendeeEmail: "refguest@nightlifez.test",
-    referralCode: "ARJUN15",
-    items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
-  });
+    const afterSandbox = await listOrganiserPromoters(ORG_ID);
+    const sandboxPromoter = afterSandbox.promoters.find((p) => p.id === promoter.id);
+    assert.ok(sandboxPromoter);
+    assert.equal(sandboxPromoter.earnedCommissionInr ?? 0, 0);
 
-  const { promoters } = await listOrganiserPromoters(ORG_ID);
-  const found = promoters.find((p) => p.id === promoter.id);
-  assert.ok(found);
-  assert.equal(found.referredBookings, 1);
-  assert.ok((found.earnedCommissionInr ?? 0) > 0);
+    // Real verified Direct UPI booking MUST accrue payable commission after organiser verification.
+    const realBooking = await createDemoBooking({
+      eventSlug: "solstice-soundwave-bengaluru-2026",
+      attendeeName: "Referred Guest",
+      attendeeEmail: "refguest@nightlifez.test",
+      referralCode: "ARJUN15",
+      paymentChannel: "ORGANISER_UPI",
+      items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
+    });
 
-  const payout = await recordPromoterPayout(
-    {
-      promoterId: promoter.id,
-      organizationId: ORG_ID,
-      amountInr: 100,
-      paymentRef: "UTR9988776655"
-    },
-    ACTOR
-  );
-  assert.equal(payout.amountInr, 100);
+    await submitAttendeeUpiClaim(
+      realBooking.id,
+      {
+        claimedPaid: true,
+        transactionRef: "UTR411223344556",
+        claimToken: createUpiClaimToken(realBooking.id, realBooking.referenceCode)
+      },
+      null
+    );
+
+    await verifyOrganiserUpiPayment(
+      realBooking.id,
+      {
+        decision: "APPROVE",
+        expectedAmountInr: realBooking.totalInr
+      },
+      ACTOR
+    );
+
+    const { promoters } = await listOrganiserPromoters(ORG_ID);
+    const found = promoters.find((p) => p.id === promoter.id);
+    assert.ok(found);
+    assert.equal(found.referredBookings, 1);
+    assert.ok((found.earnedCommissionInr ?? 0) > 0);
+    assert.ok((found.availableCommissionInr ?? 0) >= 100);
+
+    const payout = await recordPromoterPayout(
+      {
+        promoterId: promoter.id,
+        organizationId: ORG_ID,
+        amountInr: 100,
+        paymentRef: "UTR9988776655"
+      },
+      ACTOR
+    );
+    assert.equal(payout.amountInr, 100);
+
+    // Over-payout above payable balance and duplicate paymentRef must both fail closed.
+    await assert.rejects(
+      () =>
+        recordPromoterPayout(
+          {
+            promoterId: promoter.id,
+            organizationId: ORG_ID,
+            amountInr: 100,
+            paymentRef: "UTR9988776655"
+          },
+          ACTOR
+        ),
+      /duplicate|already|exceeds/i
+    );
+    await assert.rejects(
+      () =>
+        recordPromoterPayout(
+          {
+            promoterId: promoter.id,
+            organizationId: ORG_ID,
+            amountInr: 999999,
+            paymentRef: "UTR_OVERPAY_TEST"
+          },
+          ACTOR
+        ),
+      /exceeds|available/i
+    );
+  } finally {
+    await upsertOrganiserPaymentProfile(
+      ORG_ID,
+      {
+        upiEnabled: false,
+        upiId: null,
+        payeeDisplayName: null,
+        paymentInstructions: null
+      },
+      ACTOR
+    );
+  }
 });
 
 test("trips lifecycle: create trip, book with Direct UPI advance, verify, collect balance, board", async () => {

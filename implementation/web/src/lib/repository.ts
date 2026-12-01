@@ -43,6 +43,11 @@ import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { executeDemoPaymentAdapter, getOrganiserPaymentAdapter } from "./paymentAdapter.ts";
 import { expireStaleUpiBookings, getPublicOrganiserPaymentInfo } from "./organiserPaymentService.ts";
+import {
+  evaluateCommissionForBookingTx,
+  resolveAndRecordBookingAttributionTx,
+  reverseCommissionForBookingTx
+} from "./growthEngineService.ts";
 import { listBookingAttendees, listEventQuestions } from "./sellerGuestService.ts";
 
 const seedEventMap = new Map(SEED_EVENTS.map((e) => [e.slug, e]));
@@ -66,6 +71,7 @@ function mapRowToEvent(
     venueName: String(row.venue_name),
     organizationId: row.organization_id ? String(row.organization_id) : "org-nightlifez-originals",
     lifecycleStatus: (row.lifecycle_status as PulseEvent["lifecycleStatus"]) ?? "PUBLISHED",
+    publishAt: row.publish_at ? new Date(String(row.publish_at)).toISOString() : null,
     visibility: (row.visibility as PulseEvent["visibility"]) ?? "PUBLIC",
     approvalRequired: Boolean(row.approval_required),
     clonedFromEventId: row.cloned_from_event_id ? String(row.cloned_from_event_id) : null,
@@ -125,6 +131,15 @@ function mapTierRow(row: Record<string, unknown>): TicketTier {
 function mapOfferRow(row: Record<string, unknown>): Offer {
   return {
     id: String(row.id),
+    eventId: row.event_id ? String(row.event_id) : undefined,
+    organizationId: row.organization_id ? String(row.organization_id) : null,
+    campaignId: row.campaign_id ? String(row.campaign_id) : null,
+    promoterId: row.promoter_id ? String(row.promoter_id) : null,
+    tierIds: (row.tier_ids_json as string[]) ?? [],
+    maxRedemptions:
+      row.max_redemptions !== null && row.max_redemptions !== undefined ? Number(row.max_redemptions) : null,
+    perUserLimit: row.per_user_limit !== undefined ? Number(row.per_user_limit) : 1,
+    usedCount: Number(row.used_count ?? 0),
     code: String(row.code),
     title: String(row.title),
     description: String(row.description),
@@ -160,10 +175,13 @@ function mapTicketRow(row: Record<string, unknown>): TicketPass {
 }
 
 function filterAndSortEvents(events: PulseEvent[], query: EventQueryInput, includeNonPublished = false): PulseEvent[] {
+  const nowMs = Date.now();
   let result = events.filter(
     (e) =>
       includeNonPublished ||
-      ((e.lifecycleStatus ?? "PUBLISHED") === "PUBLISHED" && (e.visibility ?? "PUBLIC") === "PUBLIC")
+      ((e.lifecycleStatus ?? "PUBLISHED") === "PUBLISHED" &&
+        (e.visibility ?? "PUBLIC") === "PUBLIC" &&
+        (!e.publishAt || new Date(e.publishAt).getTime() <= nowMs))
   );
   if (query.city && query.city !== "all") {
     result = result.filter((e) => e.citySlug === query.city);
@@ -601,7 +619,9 @@ export async function listBookings(filters?: {
   email?: string;
   userId?: string;
   organizationId?: string;
+  organizationIds?: string[];
   eventId?: string;
+  limit?: number;
 }): Promise<BookingRecord[]> {
   const pool = getPool();
   if (!pool) {
@@ -615,6 +635,10 @@ export async function listBookings(filters?: {
     }
     if (filters?.organizationId) {
       list = list.filter((b) => b.organizationId === filters.organizationId);
+    }
+    if (filters?.organizationIds && filters.organizationIds.length > 0) {
+      const set = new Set(filters.organizationIds);
+      list = list.filter((b) => b.organizationId && set.has(b.organizationId));
     }
     if (filters?.eventId) {
       list = list.filter((b) => b.eventId === filters.eventId);
@@ -640,14 +664,19 @@ export async function listBookings(filters?: {
     params.push(filters.organizationId);
     clauses.push(`organization_id = $${params.length}`);
   }
+  if (filters?.organizationIds && filters.organizationIds.length > 0) {
+    params.push(filters.organizationIds);
+    clauses.push(`organization_id = ANY($${params.length}::text[])`);
+  }
   if (filters?.eventId) {
     params.push(filters.eventId);
     clauses.push(`event_id = $${params.length}`);
   }
 
+  const limit = filters?.limit ?? (filters?.organizationId || filters?.organizationIds ? 1000 : 100);
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
   const bRes = await pool.query(
-    `SELECT * FROM bookings ${where} ORDER BY created_at DESC LIMIT 100`,
+    `SELECT * FROM bookings ${where} ORDER BY created_at DESC LIMIT ${Math.min(2000, Math.max(1, limit))}`,
     params
   );
   if (bRes.rows.length === 0) return [];
@@ -711,6 +740,13 @@ export async function listBookings(filters?: {
     paymentRejectionReason: r.payment_rejection_reason ? String(r.payment_rejection_reason) : null,
     paymentExpiresAt: r.payment_expires_at ? new Date(String(r.payment_expires_at)).toISOString() : null,
     referralCode: r.referral_code ? String(r.referral_code) : null,
+    campaignId: r.campaign_id ? String(r.campaign_id) : null,
+    promoterId: r.promoter_id ? String(r.promoter_id) : null,
+    attributionId: r.attribution_id ? String(r.attribution_id) : null,
+    utmSource: r.utm_source ? String(r.utm_source) : null,
+    utmMedium: r.utm_medium ? String(r.utm_medium) : null,
+    utmCampaign: r.utm_campaign ? String(r.utm_campaign) : null,
+    placementId: r.placement_id ? String(r.placement_id) : null,
     bookingSource: (r.booking_source as BookingRecord["bookingSource"]) ?? "ONLINE",
     approvalStatus: (r.approval_status as BookingRecord["approvalStatus"]) ?? "NOT_REQUIRED",
     approvalToken: r.approval_token ? String(r.approval_token) : null,
@@ -728,9 +764,48 @@ export async function listBookings(filters?: {
   }));
 }
 
+export async function listTickets(filters?: {
+  organizationId?: string;
+  eventId?: string;
+}): Promise<TicketPass[]> {
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const orgEventIds = filters?.organizationId
+      ? new Set(store.events.filter((e) => e.organizationId === filters.organizationId).map((e) => e.id))
+      : null;
+    return store.tickets.filter(
+      (t) =>
+        (!filters?.eventId || t.eventId === filters.eventId) &&
+        (!orgEventIds || orgEventIds.has(t.eventId))
+    );
+  }
+  await ensureSchemaBootstrapped(pool);
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (filters?.eventId) {
+    params.push(filters.eventId);
+    clauses.push(`t.event_id = $${params.length}`);
+  }
+  if (filters?.organizationId) {
+    params.push(filters.organizationId);
+    clauses.push(`e.organization_id = $${params.length}`);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const res = await pool.query(
+    `SELECT t.* FROM tickets t
+     JOIN events e ON e.id = t.event_id
+     ${where}
+     ORDER BY t.id DESC
+     LIMIT 1000`,
+    params
+  );
+  return res.rows.map(mapTicketRow);
+}
+
 export async function createDemoBooking(
   rawInput: CreateBookingInput,
-  options: { userId?: string | null } = {}
+  options: { userId?: string | null; visitorToken?: string | null; clientIp?: string | null } = {}
 ): Promise<BookingRecord> {
   await expireStaleHolds();
   await expireStaleUpiBookings();
@@ -975,6 +1050,48 @@ export async function createDemoBooking(
     store.bookings.unshift(record);
     store.bookingAttendees.push(...attendeeRecords);
     store.tickets.push(...tickets);
+    if (breakdown.appliedOfferCode) {
+      const matchedOff = event.offers.find((o) => o.code === breakdown.appliedOfferCode);
+      if (matchedOff) {
+        if ((matchedOff.perUserLimit ?? 1) > 0) {
+          const priorUses = store.bookings.filter(
+            (b) =>
+              b.id !== record.id &&
+              b.eventId === event.id &&
+              b.offerCode === matchedOff.code &&
+              b.attendeeEmail.toLowerCase() === input.attendeeEmail.toLowerCase() &&
+              !["REJECTED", "EXPIRED", "CANCELLED", "REFUNDED"].includes(b.status)
+          ).length;
+          if (priorUses >= (matchedOff.perUserLimit ?? 1)) {
+            throw new Error(`Offer "${matchedOff.code}" per-attendee limit (${matchedOff.perUserLimit ?? 1}) reached.`);
+          }
+        }
+        if (
+          matchedOff.maxRedemptions !== undefined &&
+          matchedOff.maxRedemptions !== null &&
+          (matchedOff.usedCount ?? 0) >= matchedOff.maxRedemptions
+        ) {
+          throw new Error(`Offer "${matchedOff.code}" redemption limit reached.`);
+        }
+        matchedOff.usedCount = (matchedOff.usedCount ?? 0) + 1;
+      }
+    }
+    const attr = await resolveAndRecordBookingAttributionTx({
+      booking: record,
+      event,
+      explicitReferralCode: input.referralCode,
+      appliedOfferCode: breakdown.appliedOfferCode,
+      visitorToken: input.visitorToken ?? options.visitorToken,
+      campaignIdHint: input.campaignId,
+      placementId: input.placementId,
+      utmSource: input.utmSource,
+      utmMedium: input.utmMedium,
+      utmCampaign: input.utmCampaign,
+      clientIp: options.clientIp
+    });
+    if (attr && !deferTickets) {
+      await evaluateCommissionForBookingTx(record);
+    }
     if (input.idempotencyKey) {
       store.idempotencyIndex.set(input.idempotencyKey, bookingId);
     }
@@ -1107,6 +1224,33 @@ export async function createDemoBooking(
       await client.query("UPDATE inventory_holds SET status = 'CONVERTED' WHERE id = $1", [
         String(holdRow.id)
       ]);
+    }
+
+    if (breakdown.appliedOfferCode) {
+      const offRes = await client.query(
+        "SELECT id, per_user_limit, max_redemptions, used_count FROM offers WHERE event_id = $1 AND LOWER(code) = LOWER($2) FOR UPDATE",
+        [event.id, breakdown.appliedOfferCode]
+      );
+      if ((offRes.rowCount ?? 0) > 0) {
+        const offRow = offRes.rows[0];
+        const perUserLimit = Number(offRow.per_user_limit ?? 1);
+        const maxRed = offRow.max_redemptions !== null && offRow.max_redemptions !== undefined ? Number(offRow.max_redemptions) : null;
+        if (maxRed !== null && Number(offRow.used_count ?? 0) >= maxRed) {
+          throw new Error(`Offer "${breakdown.appliedOfferCode}" redemption limit reached.`);
+        }
+        if (perUserLimit > 0) {
+          const userUsesRes = await client.query(
+            `SELECT COUNT(*)::int AS cnt FROM bookings
+             WHERE event_id = $1 AND LOWER(offer_code) = LOWER($2) AND LOWER(attendee_email) = LOWER($3)
+               AND status NOT IN ('REJECTED', 'EXPIRED', 'CANCELLED', 'REFUNDED')`,
+            [event.id, breakdown.appliedOfferCode, input.attendeeEmail]
+          );
+          if (Number(userUsesRes.rows[0]?.cnt ?? 0) >= perUserLimit) {
+            throw new Error(`Offer "${breakdown.appliedOfferCode}" per-attendee limit (${perUserLimit}) reached.`);
+          }
+        }
+        await client.query("UPDATE offers SET used_count = used_count + 1 WHERE id = $1", [String(offRow.id)]);
+      }
     }
 
     const insertRes = await client.query(
@@ -1255,8 +1399,7 @@ export async function createDemoBooking(
       );
     }
 
-    await client.query("COMMIT");
-    return {
+    const builtRecord: BookingRecord = {
       id: bookingId,
       referenceCode: refCode,
       userId: options.userId ?? null,
@@ -1292,6 +1435,35 @@ export async function createDemoBooking(
       attendees: attendeeRecords,
       tickets
     };
+
+    const attr = await resolveAndRecordBookingAttributionTx(
+      {
+        booking: builtRecord,
+        event,
+        explicitReferralCode: input.referralCode,
+        appliedOfferCode: breakdown.appliedOfferCode,
+        visitorToken: input.visitorToken ?? options.visitorToken,
+        campaignIdHint: input.campaignId,
+        placementId: input.placementId,
+        utmSource: input.utmSource,
+        utmMedium: input.utmMedium,
+        utmCampaign: input.utmCampaign,
+        clientIp: options.clientIp
+      },
+      client
+    );
+    if (attr) {
+      builtRecord.referralCode = input.referralCode?.trim().toUpperCase() || builtRecord.referralCode;
+      builtRecord.campaignId = attr.campaignId;
+      builtRecord.promoterId = attr.promoterId;
+      builtRecord.attributionId = attr.id;
+      if (!deferTickets) {
+        await evaluateCommissionForBookingTx(builtRecord, client);
+      }
+    }
+
+    await client.query("COMMIT");
+    return builtRecord;
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -1329,6 +1501,7 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
         t.status = "CANCELLED";
       }
     }
+    await reverseCommissionForBookingTx(id, reason ?? "Booking cancelled");
     return { ...existing, tickets: store.tickets.filter((t) => t.bookingId === id) };
   }
 
@@ -1361,6 +1534,7 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
           );
         }
       }
+      await reverseCommissionForBookingTx(id, reason ?? "Booking cancelled", client);
     }
 
     const ticketRes = await client.query("SELECT * FROM tickets WHERE booking_id = $1", [id]);
@@ -1556,6 +1730,7 @@ export async function decideRefundRequest(
           note: `Demo refund processed for ${booking.referenceCode}`,
           createdAt: now
         });
+        await reverseCommissionForBookingTx(booking.id, `Refund processed (${refund.id})`);
       } else if (input.status === "REJECTED") {
         booking.status = "CONFIRMED_DEMO";
       }
@@ -1617,6 +1792,7 @@ export async function decideRefundRequest(
           `Demo refund processed (${refundId})`
         ]
       );
+      await reverseCommissionForBookingTx(bookingId, `Refund processed (${refundId})`, client);
     } else if (input.status === "REJECTED") {
       await client.query("UPDATE bookings SET status = 'CONFIRMED_DEMO' WHERE id = $1", [bookingId]);
     }

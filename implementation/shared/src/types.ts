@@ -230,6 +230,14 @@ export interface TicketTier {
 
 export interface Offer {
   id: string;
+  eventId?: string;
+  organizationId?: string | null;
+  campaignId?: string | null;
+  promoterId?: string | null;
+  tierIds?: string[];
+  maxRedemptions?: number | null;
+  perUserLimit?: number;
+  usedCount?: number;
   code: string;
   title: string;
   description: string;
@@ -243,21 +251,69 @@ export interface Offer {
   isActive: boolean;
 }
 
+export type PromoterType =
+  | "INDEPENDENT"
+  | "INFLUENCER"
+  | "AFFILIATE"
+  | "CAMPUS_AMBASSADOR"
+  | "VENUE_PARTNER"
+  | "AGENCY";
+
+export type CommissionMode = "PERCENTAGE" | "FLAT" | "HYBRID";
+
+export type AttributionModel = "FIRST_CLICK" | "LAST_CLICK";
+
+export type AttributionSource = "COUPON" | "QR_LINK" | "REFERRAL_LINK" | "DIRECT_VANITY";
+
+export interface PromoterTierRate {
+  tierId: string;
+  commissionPercent?: number;
+  commissionFlatInr?: number;
+}
+
+export interface PromoterBonusRule {
+  id: string;
+  label: string;
+  minBookings: number;
+  minCheckedInTickets?: number;
+  bonusInr: number;
+}
+
 export interface Promoter {
   id: string;
   organizationId: string;
   eventId: string | null;
+  userId?: string | null;
+  promoterType?: PromoterType;
   name: string;
   email: string;
   phone: string | null;
+  handle?: string | null;
   referralCode: string;
+  commissionMode?: CommissionMode;
   commissionPercent: number;
   commissionFlatInr: number;
+  tierRates?: PromoterTierRate[];
+  bonusRules?: PromoterBonusRule[];
+  minSalesTarget?: number | null;
+  commissionCapInr?: number | null;
+  holdDays?: number;
+  status?: "INVITED" | "ACTIVE" | "SUSPENDED" | "DEACTIVATED";
+  agreementSummary?: string | null;
+  notes?: string | null;
   isActive: boolean;
   createdAt: string;
+  clicks?: number;
+  uniqueVisitors?: number;
+  checkoutStarts?: number;
   referredBookings?: number;
+  referredTickets?: number;
+  checkedInTickets?: number;
   referredRevenueInr?: number;
   earnedCommissionInr?: number;
+  pendingCommissionInr?: number;
+  availableCommissionInr?: number;
+  reversedCommissionInr?: number;
   paidCommissionInr?: number;
 }
 
@@ -267,9 +323,236 @@ export interface PromoterPayout {
   organizationId: string;
   amountInr: number;
   paymentRef: string;
+  idempotencyKey?: string | null;
+  status?: "COMPLETED" | "REVERSED";
   note: string | null;
   paidBy: string;
   paidAt: string;
+}
+
+export interface MarketingCampaign {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string | null;
+  eventIds: string[];
+  attributionModel: AttributionModel;
+  attributionWindowDays: number;
+  budgetInr: number | null;
+  salesTargetInr: number | null;
+  status: "ACTIVE" | "PAUSED" | "ENDED";
+  startsAt: string;
+  endsAt: string;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface ReferralLink {
+  id: string;
+  organizationId: string;
+  campaignId: string | null;
+  promoterId: string;
+  eventId: string | null;
+  code: string;
+  vanitySlug: string | null;
+  destinationPath: string;
+  placementId: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface ReferralTouchpoint {
+  id: string;
+  organizationId: string;
+  campaignId: string | null;
+  promoterId: string;
+  linkId: string | null;
+  eventId: string | null;
+  visitorTokenHash: string;
+  userId: string | null;
+  placementId: string | null;
+  utmSource: string | null;
+  utmCampaign: string | null;
+  touchType: "CLICK" | "PAGE_VIEW" | "CHECKOUT_START";
+  ipHash: string | null;
+  createdAt: string;
+}
+
+export interface ReferralAttributionRecord {
+  id: string;
+  bookingId: string;
+  organizationId: string;
+  campaignId: string | null;
+  promoterId: string;
+  linkId: string | null;
+  couponCode: string | null;
+  attributionModel: AttributionModel;
+  attributionSource: AttributionSource;
+  placementId: string | null;
+  touchpointHistory: {
+    promoterId: string;
+    linkId: string | null;
+    source: string;
+    placementId: string | null;
+    touchedAt: string;
+  }[];
+  isSuspicious: boolean;
+  fraudReasons: string[];
+  createdAt: string;
+}
+
+export type CommissionStatus =
+  | "PENDING_PAYMENT"
+  | "ON_HOLD"
+  | "HELD_REVIEW"
+  | "ELIGIBLE"
+  | "PAID"
+  | "REVERSED"
+  | "NON_PAYABLE_DEMO";
+
+export interface PromoterCommissionRecord {
+  id: string;
+  bookingId: string;
+  attributionId: string | null;
+  organizationId: string;
+  campaignId: string | null;
+  promoterId: string;
+  grossBookingInr: number;
+  discountInr: number;
+  netEligibleInr: number;
+  ruleSnapshot: {
+    commissionMode: CommissionMode;
+    commissionPercent: number;
+    commissionFlatInr: number;
+    tierRates: PromoterTierRate[];
+    commissionCapInr: number | null;
+    holdDays: number;
+  };
+  baseCommissionInr: number;
+  bonusCommissionInr: number;
+  totalCommissionInr: number;
+  status: CommissionStatus;
+  eligibleAt: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  payoutId: string | null;
+  reversedReason: string | null;
+  reversedAt: string | null;
+  createdAt: string;
+}
+
+export interface CampaignAsset {
+  id: string;
+  organizationId: string;
+  campaignId: string | null;
+  eventId: string | null;
+  title: string;
+  assetType: "IMAGE" | "COPY" | "VIDEO" | "GUIDELINE";
+  url: string | null;
+  copyText: string | null;
+  dimensions: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface CommunicationConsentRecord {
+  id: string;
+  organizationId: string;
+  userId: string | null;
+  phone: string;
+  email: string | null;
+  channel: "WHATSAPP";
+  purpose: "TRANSACTIONAL" | "MARKETING";
+  status: "OPTED_IN" | "OPTED_OUT";
+  source: string;
+  noticeVersion: string;
+  consentedAt: string;
+  withdrawnAt: string | null;
+  updatedAt: string;
+}
+
+export interface CommunicationTemplateRecord {
+  id: string;
+  organizationId: string;
+  name: string;
+  category: "UTILITY" | "MARKETING" | "AUTHENTICATION";
+  language: string;
+  bodyTemplate: string;
+  variables: string[];
+  approvalStatus: "DRAFT" | "PENDING_META" | "APPROVED";
+  metaTemplateName: string;
+  createdAt: string;
+}
+
+export interface CommunicationOutboxRecord {
+  id: string;
+  organizationId: string;
+  eventId: string | null;
+  campaignId: string | null;
+  templateId: string | null;
+  recipientPhone: string;
+  recipientName: string;
+  purpose: "TRANSACTIONAL" | "MARKETING";
+  renderedBody: string;
+  variables: Record<string, string>;
+  idempotencyKey: string;
+  status:
+    | "SCHEDULED"
+    | "QUEUED"
+    | "SENT"
+    | "DELIVERED"
+    | "READ"
+    | "FAILED"
+    | "SUPPRESSED"
+    | "SIMULATED_SANDBOX";
+  provider: string;
+  providerMessageId: string | null;
+  attemptCount: number;
+  nextRetryAt: string | null;
+  scheduledFor: string | null;
+  timezone: string;
+  failureReason: string | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export type AttendeeSegmentKey =
+  | "FIRST_TIME"
+  | "REPEAT"
+  | "VIP"
+  | "HIGH_VALUE"
+  | "INACTIVE"
+  | "CATEGORY"
+  | "UPCOMING";
+
+export interface AttendeeCrmProfile {
+  profileKey: string;
+  userId: string | null;
+  fullName: string;
+  maskedEmail: string;
+  maskedPhone: string | null;
+  rawEmail?: string;
+  rawPhone?: string | null;
+  totalBookings: number;
+  paidBookings: number;
+  totalTickets: number;
+  attendedTickets: number;
+  lifetimeSpendInr: number;
+  averageSpendInr: number;
+  preferredCategories: string[];
+  preferredCities: string[];
+  preferredVenues: string[];
+  lastEventTitle: string | null;
+  lastEventAt: string | null;
+  hasUpcomingBooking: boolean;
+  segments: AttendeeSegmentKey[];
+  transactionalConsent: "OPTED_IN" | "OPTED_OUT" | "UNKNOWN";
+  marketingConsent: "OPTED_IN" | "OPTED_OUT" | "UNKNOWN";
 }
 
 export interface TripPickupPoint {
@@ -380,6 +663,7 @@ export interface PulseEvent {
   venueName: string;
   organizationId?: string | null;
   lifecycleStatus?: EventLifecycleStatus;
+  publishAt?: string | null;
   visibility?: EventVisibility;
   approvalRequired?: boolean;
   clonedFromEventId?: string | null;
@@ -580,6 +864,13 @@ export interface BookingRecord {
   cancellationReason?: string | null;
   cancelledAt?: string | null;
   referralCode?: string | null;
+  campaignId?: string | null;
+  promoterId?: string | null;
+  attributionId?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  placementId?: string | null;
   createdAt: string;
   items: BookingItem[];
   attendees?: BookingAttendeeRecord[];
@@ -615,7 +906,7 @@ export interface WorkspaceOption {
   key: string;
   role: AppRole;
   label: string;
-  path: "/account" | "/admin" | "/organiser" | "/venue-portal" | "/staff";
+  path: "/account" | "/admin" | "/organiser" | "/venue-portal" | "/staff" | "/promoter";
   organizationId: string | null;
   organizationName?: string | null;
   venueSlug: string | null;
@@ -695,7 +986,15 @@ export interface LedgerEntry {
   bookingId: string | null;
   refundId: string | null;
   settlementId: string | null;
-  entryType: "TICKET_SALE" | "PLATFORM_FEE" | "GST" | "REFUND_DEBIT" | "SETTLEMENT_PAYOUT";
+  entryType:
+    | "TICKET_SALE"
+    | "PLATFORM_FEE"
+    | "GST"
+    | "REFUND_DEBIT"
+    | "SETTLEMENT_PAYOUT"
+    | "PROMOTER_COMMISSION"
+    | "PROMOTER_PAYOUT"
+    | "PROMOTER_REVERSAL";
   amountInr: number;
   currency: "INR";
   mode: "DEMO_LEDGER";

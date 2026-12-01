@@ -15,6 +15,7 @@ import { signQrPayload } from "./auth.ts";
 import { recordAuditLog } from "./authStore.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
+import { evaluateCommissionForBookingTx, reverseCommissionForBookingTx } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { listBookings } from "./repository.ts";
 
@@ -556,6 +557,51 @@ export async function verifyOrganiserUpiPayment(
       booking.paymentRef = booking.paymentSubmittedRef || `DIRECT-UPI-${Date.now()}`;
       store.tickets.push(...tickets);
 
+      const netSale = Math.max(0, booking.subtotalInr - booking.discountInr);
+      store.ledger.unshift(
+        {
+          id: `led_${crypto.randomUUID().slice(0, 10)}`,
+          organizationId: booking.organizationId ?? null,
+          bookingId: booking.id,
+          refundId: null,
+          settlementId: null,
+          entryType: "TICKET_SALE",
+          amountInr: netSale,
+          currency: "INR",
+          mode: "DEMO_LEDGER",
+          note: `Direct UPI verified sale ${booking.referenceCode}`,
+          createdAt: nowIso
+        },
+        {
+          id: `led_${crypto.randomUUID().slice(0, 10)}`,
+          organizationId: booking.organizationId ?? null,
+          bookingId: booking.id,
+          refundId: null,
+          settlementId: null,
+          entryType: "PLATFORM_FEE",
+          amountInr: booking.convenienceFeeInr,
+          currency: "INR",
+          mode: "DEMO_LEDGER",
+          note: `Platform convenience fee ${booking.referenceCode}`,
+          createdAt: nowIso
+        },
+        {
+          id: `led_${crypto.randomUUID().slice(0, 10)}`,
+          organizationId: booking.organizationId ?? null,
+          bookingId: booking.id,
+          refundId: null,
+          settlementId: null,
+          entryType: "GST",
+          amountInr: booking.gstInr,
+          currency: "INR",
+          mode: "DEMO_LEDGER",
+          note: `GST on platform fee ${booking.referenceCode}`,
+          createdAt: nowIso
+        }
+      );
+
+      await evaluateCommissionForBookingTx(booking);
+
       store.notifications.unshift({
         id: `ntf_${crypto.randomUUID().slice(0, 10)}`,
         userId: booking.userId ?? null,
@@ -590,6 +636,7 @@ export async function verifyOrganiserUpiPayment(
     booking.paymentVerifiedAt = nowIso;
     booking.paymentVerifiedBy = actor.id;
     booking.paymentRejectionReason = input.reason ?? "Payment not received by organiser";
+    await reverseCommissionForBookingTx(booking.id, booking.paymentRejectionReason);
 
     const evt = store.events.find((e) => e.id === booking.eventId);
     if (evt) {
@@ -706,6 +753,45 @@ export async function verifyOrganiserUpiPayment(
          VALUES ($1,$2,'DIRECT_UPI','DIRECT_ORGANISER_UPI',$3,'CONFIRMED',$4)`,
         [`pay_${crypto.randomUUID().slice(0, 10)}`, bookingId, totalInr, paymentRef]
       );
+      const netSale = Math.max(0, Number(row.subtotal_inr) - Number(row.discount_inr));
+      await client.query(
+        `INSERT INTO ledger_entries (id, organization_id, booking_id, entry_type, amount_inr, note)
+         VALUES ($1,$2,$3,'TICKET_SALE',$4,$5), ($6,$2,$3,'PLATFORM_FEE',$7,$8), ($9,$2,$3,'GST',$10,$11)`,
+        [
+          `led_${crypto.randomUUID().slice(0, 10)}`,
+          row.organization_id ? String(row.organization_id) : null,
+          bookingId,
+          netSale,
+          `Direct UPI verified sale ${String(row.reference_code)}`,
+          `led_${crypto.randomUUID().slice(0, 10)}`,
+          Number(row.convenience_fee_inr ?? 0),
+          `Platform convenience fee ${String(row.reference_code)}`,
+          `led_${crypto.randomUUID().slice(0, 10)}`,
+          Number(row.gst_inr ?? 0),
+          `GST on platform fee ${String(row.reference_code)}`
+        ]
+      );
+
+      await evaluateCommissionForBookingTx(
+        {
+          id: bookingId,
+          referenceCode: String(row.reference_code),
+          organizationId: row.organization_id ? String(row.organization_id) : null,
+          eventId: String(row.event_id),
+          subtotalInr: Number(row.subtotal_inr),
+          discountInr: Number(row.discount_inr),
+          items: itemRes.rows.map((it) => ({
+            tierId: String(it.tier_id),
+            tierName: String(it.tier_name),
+            quantity: Number(it.quantity),
+            unitPriceInr: Number(it.unit_price_inr)
+          })),
+          status: "CONFIRMED_DEMO",
+          paymentStatus: "CONFIRMED",
+          paymentChannel: (row.payment_channel as BookingRecord["paymentChannel"]) ?? "ORGANISER_UPI"
+        },
+        client
+      );
       await client.query(
         `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
          VALUES ($1,$2,'USER',$3,$4,'BOOKING',FALSE,$5)`,
@@ -729,6 +815,7 @@ export async function verifyOrganiserUpiPayment(
          WHERE id = $1`,
         [bookingId, nowIso, actor.id, reason]
       );
+      await reverseCommissionForBookingTx(bookingId, reason, client);
       for (const item of itemRes.rows) {
         await client.query(
           "UPDATE ticket_tiers SET remaining_quota = remaining_quota + $1 WHERE id = $2",

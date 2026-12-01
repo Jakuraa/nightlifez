@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import {
   isOrganiserRole,
   isPlatformRole,
+  isPromoterRole,
   isStaffRole,
   isVenueRole,
   maskPhoneNumber,
@@ -261,6 +262,22 @@ export function resolveWorkspaces(
           path: "/staff",
           organizationId: a.organizationId,
           venueSlug: a.venueSlug,
+          eventId: a.eventId
+        });
+      }
+    } else if (isPromoterRole(a.role)) {
+      const key = `promoter:${a.organizationId ?? "default"}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        const orgName = a.organizationId ? orgNamesById.get(a.organizationId) ?? a.organizationId : "Partner";
+        workspaces.push({
+          key,
+          role: a.role,
+          label: `Promoter Portal (${orgName})`,
+          path: "/promoter",
+          organizationId: a.organizationId,
+          organizationName: orgName,
+          venueSlug: null,
           eventId: a.eventId
         });
       }

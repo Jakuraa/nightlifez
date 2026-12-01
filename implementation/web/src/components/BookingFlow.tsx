@@ -65,6 +65,27 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
   >({});
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const urlRef = sp.get("ref")?.trim();
+      const cookieMatch = document.cookie.match(/(?:^|;\s*)nlz_ref_code=([^;]+)/);
+      const activeRef = urlRef || (cookieMatch?.[1] ? decodeURIComponent(cookieMatch[1]) : "");
+      if (activeRef) {
+        document.cookie = `nlz_ref_code=${encodeURIComponent(activeRef.toUpperCase())}; path=/; max-age=${60 * 60 * 24 * 14}; samesite=lax`;
+        void fetch("/api/tracking/touchpoint", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: activeRef,
+            eventId: event.id,
+            touchType: "CHECKOUT_START",
+            placementId: sp.get("placementId") || undefined,
+            utmSource: sp.get("utm_source") || undefined,
+            utmCampaign: sp.get("utm_campaign") || undefined
+          })
+        }).catch(() => {});
+      }
+    }
     fetch("/api/auth/me")
       .then((r) => r.json())
       .then((data) => {
@@ -259,7 +280,30 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
           idempotencyKey: simulateOutcome === "CONFIRMED" ? idempotencyKey : undefined,
           referralCode:
             typeof window !== "undefined"
-              ? new URLSearchParams(window.location.search).get("ref") || undefined
+              ? new URLSearchParams(window.location.search).get("ref") ||
+                (document.cookie.match(/(?:^|;\s*)nlz_ref_code=([^;]+)/)?.[1]
+                  ? decodeURIComponent(document.cookie.match(/(?:^|;\s*)nlz_ref_code=([^;]+)/)![1])
+                  : undefined)
+              : undefined,
+          campaignId:
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("campaignId") || undefined
+              : undefined,
+          placementId:
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("placementId") || undefined
+              : undefined,
+          utmSource:
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("utm_source") || undefined
+              : undefined,
+          utmMedium:
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("utm_medium") || undefined
+              : undefined,
+          utmCampaign:
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("utm_campaign") || undefined
               : undefined,
           simulatePaymentOutcome: simulateOutcome,
           paymentChannel: productionMode

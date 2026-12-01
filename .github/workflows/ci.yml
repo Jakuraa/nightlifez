@@ -2,9 +2,9 @@ name: NIGHTLIFEZ Web CI
 
 on:
   push:
-    branches: ["feature/**"]
+    branches: ["feature/**", "feat/**"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "qa/e2e-production-readiness"]
 
 jobs:
   verify:
@@ -47,4 +47,5 @@ jobs:
           node --experimental-strip-types --test implementation/web/tests/rate-limit-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/wallet-recovery-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/qa-production-readiness-pg.test.ts
+          node --experimental-strip-types --test implementation/web/tests/organizer-os-pg.test.ts
       - run: npm --prefix implementation/web run build

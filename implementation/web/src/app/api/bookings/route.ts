@@ -75,7 +75,12 @@ export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
   try {
     const body = await request.json();
-    const booking = await createDemoBooking(body, { userId: session.user?.id ?? null });
+    const visitorCookie = readCookieValue(request, "nlz_ref_visitor");
+    const booking = await createDemoBooking(body, {
+      userId: session.user?.id ?? null,
+      visitorToken: visitorCookie ?? null,
+      clientIp: ip
+    });
     const walletToken = createWalletAccessToken(booking.id, booking.referenceCode);
     const claimToken =
       booking.paymentChannel === "ORGANISER_UPI"

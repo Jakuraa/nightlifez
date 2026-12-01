@@ -185,6 +185,7 @@ export async function upsertOrganiserEvent(
       existing.durationLabel = input.durationLabel;
       existing.activePhase = input.activePhase ?? existing.activePhase;
       existing.lifecycleStatus = nextStatus;
+      if (input.publishAt !== undefined) existing.publishAt = input.publishAt;
       if (input.visibility !== undefined) existing.visibility = input.visibility;
       if (input.approvalRequired !== undefined) existing.approvalRequired = input.approvalRequired;
       if (input.goalTickets !== undefined) existing.goalTickets = input.goalTickets;
@@ -217,6 +218,7 @@ export async function upsertOrganiserEvent(
       venueName: venue.name,
       organizationId: org.id,
       lifecycleStatus: input.lifecycleStatus ?? "PUBLISHED",
+      publishAt: input.publishAt ?? null,
       visibility: input.visibility ?? "PUBLIC",
       approvalRequired: input.approvalRequired ?? false,
       clonedFromEventId: null,
@@ -290,6 +292,7 @@ export async function upsertOrganiserEvent(
            visibility = COALESCE($16, visibility), approval_required = COALESCE($17, approval_required),
            goal_tickets = COALESCE($18, goal_tickets), goal_revenue_inr = COALESCE($19, goal_revenue_inr),
            max_capacity = COALESCE($20, max_capacity),
+           publish_at = COALESCE($21, publish_at),
            updated_at = NOW()
          WHERE id = $1`,
         [
@@ -312,7 +315,8 @@ export async function upsertOrganiserEvent(
           input.approvalRequired ?? null,
           input.goalTickets ?? null,
           input.goalRevenueInr ?? null,
-          input.maxCapacity ?? null
+          input.maxCapacity ?? null,
+          input.publishAt ?? null
         ]
       );
     } else {
@@ -321,14 +325,14 @@ export async function upsertOrganiserEvent(
            id, slug, title, category, city_slug, venue_slug, venue_name,
            starts_at, ends_at, date_label, artwork_url, age_limit, language,
            duration_label, distance_km, organization_id, lifecycle_status,
-           visibility, approval_required,
+           visibility, approval_required, publish_at,
            organizer_name, organizer_rating, organizer_tenure, summary,
            highlights_json, facilities_json, policies_json, lineup_json,
            sales_timeline_json, active_phase, partial_reserve_percent,
            is_featured, accent_color, created_by
          ) VALUES (
            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'/art/evt-solstice.svg',$11,$12,$13,$14,$15,$16,
-           $17,$18,$19,$20,$21,$22,$23::jsonb,$24::jsonb,$25::jsonb,'[]'::jsonb,$26::jsonb,$27,NULL,FALSE,'#5B3DF5',$28
+           $17,$18,$19,$20,$21,$22,$23,$24::jsonb,$25::jsonb,$26::jsonb,'[]'::jsonb,$27::jsonb,$28,NULL,FALSE,'#5B3DF5',$29
          )`,
         [
           eventId,
@@ -349,6 +353,7 @@ export async function upsertOrganiserEvent(
           input.lifecycleStatus ?? "PUBLISHED",
           input.visibility ?? "PUBLIC",
           input.approvalRequired ?? false,
+          input.publishAt ?? null,
           org.name,
           org.rating,
           org.tenureLabel,
@@ -417,6 +422,14 @@ export async function upsertEventOffer(rawInput: unknown) {
   if (!detail) throw new Error("Event not found.");
   const offer = {
     id: `off_${crypto.randomUUID().slice(0, 10)}`,
+    eventId: detail.event.id,
+    organizationId: detail.event.organizationId ?? null,
+    campaignId: input.campaignId ?? null,
+    promoterId: input.promoterId ?? null,
+    tierIds: input.tierIds ?? [],
+    maxRedemptions: input.maxRedemptions ?? null,
+    perUserLimit: input.perUserLimit ?? 1,
+    usedCount: 0,
     code: input.code,
     title: input.title,
     description: input.description,
@@ -436,12 +449,17 @@ export async function upsertEventOffer(rawInput: unknown) {
     return offer;
   }
   await pool.query(
-    `INSERT INTO offers (id, event_id, organization_id, code, title, description, kind, discount_value, max_discount_inr, min_order_inr, min_qty, expires_at, is_active)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,TRUE)`,
+    `INSERT INTO offers (id, event_id, organization_id, campaign_id, promoter_id, tier_ids_json, max_redemptions, per_user_limit, code, title, description, kind, discount_value, max_discount_inr, min_order_inr, min_qty, expires_at, is_active)
+     VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,TRUE)`,
     [
       offer.id,
       detail.event.id,
       detail.event.organizationId ?? null,
+      offer.campaignId,
+      offer.promoterId,
+      JSON.stringify(offer.tierIds),
+      offer.maxRedemptions,
+      offer.perUserLimit,
       offer.code,
       offer.title,
       offer.description,
@@ -661,10 +679,13 @@ export async function verifyAndCheckInTicket(
   const eventEndsAt = detail?.event.endsAt ?? null;
 
   let codeLookup = input.ticketCodeOrToken.trim();
+  const scanRefTime = input.scanMode === "OFFLINE_SYNC" ? new Date(scannedAt) : new Date();
+  const checkedInByLabel = actor.email ?? actor.id;
+  let invalidTokenLog: TicketScanLog | null = null;
   if (codeLookup.startsWith("NLZ1.")) {
     const verified = verifyQrPayload(codeLookup);
     if (!verified.validFormat || !verified.ticketCode) {
-      const scanLog: TicketScanLog = {
+      invalidTokenLog = {
         id: `scn_${crypto.randomUUID().slice(0, 12)}`,
         ticketId: null,
         ticketCode: codeLookup.slice(0, 40),
@@ -678,14 +699,18 @@ export async function verifyAndCheckInTicket(
         scannedAt,
         syncedAt: new Date().toISOString()
       };
-      return { valid: false, result: "INVALID", message: scanLog.message, ticket: null, scanLog };
+    } else {
+      codeLookup = verified.ticketCode;
     }
-    codeLookup = verified.ticketCode;
   }
 
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
+    if (invalidTokenLog) {
+      store.scanLogs.unshift(invalidTokenLog);
+      return { valid: false, result: "INVALID", message: invalidTokenLog.message, ticket: null, scanLog: invalidTokenLog };
+    }
     const dupLog = store.scanLogs.find(
       (l) => l.deviceId === input.deviceId && l.clientScanId === clientScanId
     );
@@ -702,7 +727,8 @@ export async function verifyAndCheckInTicket(
     const evalRes = evaluateTicketScanEligibility({
       ticket,
       expectedEventId: input.eventId,
-      eventEndsAt
+      eventEndsAt,
+      now: scanRefTime
     });
 
     let resultCode: ScanResultCode = evalRes.result;
@@ -712,7 +738,7 @@ export async function verifyAndCheckInTicket(
     if (valid && ticket) {
       ticket.status = "USED";
       ticket.checkedInAt = scannedAt;
-      ticket.checkedInBy = actor.email;
+      ticket.checkedInBy = checkedInByLabel;
     } else if (resultCode === "ALREADY_USED" && input.scanMode === "OFFLINE_SYNC") {
       resultCode = "CONFLICT";
       message = `Offline duplicate conflict: ${message}`;
@@ -740,12 +766,55 @@ export async function verifyAndCheckInTicket(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    if (invalidTokenLog) {
+      await client.query(
+        `INSERT INTO ticket_scan_logs (id, ticket_id, ticket_code, event_id, scanned_by, device_id, scan_mode, client_scan_id, result, message, scanned_at, synced_at)
+         VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,'INVALID',$8,$9,$10)
+         ON CONFLICT (device_id, client_scan_id) DO NOTHING`,
+        [
+          invalidTokenLog.id,
+          invalidTokenLog.ticketCode,
+          invalidTokenLog.eventId,
+          invalidTokenLog.scannedBy,
+          invalidTokenLog.deviceId,
+          invalidTokenLog.scanMode,
+          invalidTokenLog.clientScanId,
+          invalidTokenLog.message,
+          invalidTokenLog.scannedAt,
+          invalidTokenLog.syncedAt
+        ]
+      );
+      await client.query("COMMIT");
+      return { valid: false, result: "INVALID", message: invalidTokenLog.message, ticket: null, scanLog: invalidTokenLog };
+    }
     const existingLog = await client.query(
       "SELECT * FROM ticket_scan_logs WHERE device_id = $1 AND client_scan_id = $2 LIMIT 1",
       [input.deviceId, clientScanId]
     );
     if ((existingLog.rowCount ?? 0) > 0) {
       const r = existingLog.rows[0];
+      let cachedTicket: TicketPass | null = null;
+      if (r.ticket_id) {
+        const tkRes = await client.query("SELECT * FROM tickets WHERE id = $1 LIMIT 1", [String(r.ticket_id)]);
+        const tr = tkRes.rows[0];
+        if (tr) {
+          cachedTicket = {
+            id: String(tr.id),
+            bookingId: String(tr.booking_id),
+            eventId: String(tr.event_id),
+            tierId: String(tr.tier_id),
+            tierName: String(tr.tier_name),
+            holderName: String(tr.holder_name),
+            holderEmail: String(tr.holder_email),
+            ticketCode: String(tr.ticket_code),
+            qrToken: String(tr.qr_token),
+            seatLabel: tr.seat_label ? String(tr.seat_label) : null,
+            status: tr.status as TicketPass["status"],
+            checkedInAt: tr.checked_in_at ? new Date(String(tr.checked_in_at)).toISOString() : null,
+            checkedInBy: tr.checked_in_by ? String(tr.checked_in_by) : null
+          };
+        }
+      }
       await client.query("COMMIT");
       const scanLog: TicketScanLog = {
         id: String(r.id),
@@ -761,7 +830,7 @@ export async function verifyAndCheckInTicket(
         scannedAt: new Date(String(r.scanned_at)).toISOString(),
         syncedAt: r.synced_at ? new Date(String(r.synced_at)).toISOString() : null
       };
-      return { valid: scanLog.result === "VALID", result: scanLog.result, message: scanLog.message, ticket: null, scanLog };
+      return { valid: scanLog.result === "VALID", result: scanLog.result, message: scanLog.message, ticket: cachedTicket, scanLog };
     }
 
     const tRes = await client.query(
@@ -790,7 +859,8 @@ export async function verifyAndCheckInTicket(
     const evalRes = evaluateTicketScanEligibility({
       ticket,
       expectedEventId: input.eventId,
-      eventEndsAt
+      eventEndsAt,
+      now: scanRefTime
     });
     let resultCode: ScanResultCode = evalRes.result;
     let message = evalRes.message;
@@ -799,7 +869,7 @@ export async function verifyAndCheckInTicket(
     if (valid && ticket) {
       const upd = await client.query(
         "UPDATE tickets SET status = 'USED', checked_in_at = $2, checked_in_by = $3 WHERE id = $1 AND status = 'VALID' RETURNING *",
-        [ticket.id, scannedAt, actor.email]
+        [ticket.id, scannedAt, checkedInByLabel]
       );
       if ((upd.rowCount ?? 0) === 0) {
         valid = false;
@@ -808,7 +878,7 @@ export async function verifyAndCheckInTicket(
       } else {
         ticket.status = "USED";
         ticket.checkedInAt = scannedAt;
-        ticket.checkedInBy = actor.email;
+        ticket.checkedInBy = checkedInByLabel;
       }
     } else if (resultCode === "ALREADY_USED" && input.scanMode === "OFFLINE_SYNC") {
       resultCode = "CONFLICT";

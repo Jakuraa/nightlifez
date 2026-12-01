@@ -109,20 +109,51 @@ export function calculatePriceBreakdown(params: {
     );
     if (!matched) {
       offerRejectionReason = `Promo code "${trimmedCode.toUpperCase()}" is not valid for this event.`;
+    } else if (
+      matched.maxRedemptions !== undefined &&
+      matched.maxRedemptions !== null &&
+      (matched.usedCount ?? 0) >= matched.maxRedemptions
+    ) {
+      offerRejectionReason = `Promo code "${matched.code}" has reached its redemption limit.`;
     } else {
-      const evaluated = evaluateOfferDiscount(
-        matched,
-        subtotalInr,
-        totalQuantity,
-        Number.isFinite(cheapestUnit) ? cheapestUnit : 0,
-        params.now
-      );
-      if (evaluated.rejectionReason) {
-        offerRejectionReason = evaluated.rejectionReason;
+      const restrictedTiers =
+        matched.tierIds && matched.tierIds.length > 0 ? new Set(matched.tierIds) : null;
+      let eligibleSubtotal = subtotalInr;
+      let eligibleQty = totalQuantity;
+      let eligibleCheapestUnit = Number.isFinite(cheapestUnit) ? cheapestUnit : 0;
+
+      if (restrictedTiers) {
+        eligibleSubtotal = 0;
+        eligibleQty = 0;
+        eligibleCheapestUnit = Number.POSITIVE_INFINITY;
+        for (const sel of params.selections) {
+          if (sel.quantity <= 0 || !restrictedTiers.has(sel.tierId)) continue;
+          const tier = tierMap.get(sel.tierId);
+          if (!tier) continue;
+          eligibleQty += sel.quantity;
+          eligibleSubtotal += tier.priceInr * sel.quantity;
+          eligibleCheapestUnit = Math.min(eligibleCheapestUnit, tier.priceInr);
+        }
+        if (!Number.isFinite(eligibleCheapestUnit)) eligibleCheapestUnit = 0;
+      }
+
+      if (restrictedTiers && eligibleQty === 0) {
+        offerRejectionReason = `Promo code "${matched.code}" applies only to selected ticket tiers.`;
       } else {
-        discountInr = evaluated.discountInr;
-        appliedOfferCode = matched.code;
-        appliedOfferTitle = matched.title;
+        const evaluated = evaluateOfferDiscount(
+          matched,
+          eligibleSubtotal,
+          eligibleQty,
+          eligibleCheapestUnit,
+          params.now
+        );
+        if (evaluated.rejectionReason) {
+          offerRejectionReason = evaluated.rejectionReason;
+        } else {
+          discountInr = evaluated.discountInr;
+          appliedOfferCode = matched.code;
+          appliedOfferTitle = matched.title;
+        }
       }
     }
   }

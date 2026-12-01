@@ -12,10 +12,15 @@ import {
   type BookingAttendeeRecord,
   type BookingQuestion,
   type BookingRecord,
+  type CampaignAsset,
   type City,
+  type CommunicationConsentRecord,
+  type CommunicationOutboxRecord,
+  type CommunicationTemplateRecord,
   type FeatureFlag,
   type InventoryHold,
   type LedgerEntry,
+  type MarketingCampaign,
   type MembershipPlan,
   type MembershipRecord,
   type Organization,
@@ -23,8 +28,12 @@ import {
   type OtpPurpose,
   type PlatformNotification,
   type Promoter,
+  type PromoterCommissionRecord,
   type PromoterPayout,
   type PulseEvent,
+  type ReferralAttributionRecord,
+  type ReferralLink,
+  type ReferralTouchpoint,
   type RefundRequest,
   type RoleAssignmentRecord,
   type SavedItem,
@@ -96,6 +105,15 @@ export interface MemoryStore {
   auditLogs: AuditLogEntry[];
   promoters: Promoter[];
   promoterPayouts: PromoterPayout[];
+  campaigns: MarketingCampaign[];
+  referralLinks: ReferralLink[];
+  referralTouchpoints: ReferralTouchpoint[];
+  referralAttributions: ReferralAttributionRecord[];
+  promoterCommissions: PromoterCommissionRecord[];
+  campaignAssets: CampaignAsset[];
+  communicationConsents: CommunicationConsentRecord[];
+  communicationTemplates: CommunicationTemplateRecord[];
+  communicationOutbox: CommunicationOutboxRecord[];
   trips: TripListing[];
   tripBookings: TripBookingRecord[];
   membershipPlans: MembershipPlan[];
@@ -190,6 +208,15 @@ function createInitialStore(): MemoryStore {
     auditLogs: [],
     promoters: [],
     promoterPayouts: [],
+    campaigns: [],
+    referralLinks: [],
+    referralTouchpoints: [],
+    referralAttributions: [],
+    promoterCommissions: [],
+    campaignAssets: [],
+    communicationConsents: [],
+    communicationTemplates: [],
+    communicationOutbox: [],
     trips: [],
     tripBookings: [],
     membershipPlans: [],
