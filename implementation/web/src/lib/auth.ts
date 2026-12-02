@@ -7,12 +7,13 @@ import {
   type RoleAssignmentRecord,
   type RoleScope
 } from "@nightlifez/shared";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 
 export const SESSION_COOKIE_NAME = "nlz_session";
 
 function getSigningSecret(): string {
   const secret = process.env.NIGHTLIFEZ_SESSION_SECRET;
-  if (process.env.VERCEL_ENV === "production" && !secret) {
+  if (isProductionRuntime() && !secret) {
     throw new Error("NIGHTLIFEZ_SESSION_SECRET is required in Production.");
   }
   return secret || "nightlifez-local-development-only-signing-key";

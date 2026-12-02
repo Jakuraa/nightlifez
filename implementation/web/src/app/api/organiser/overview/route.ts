@@ -3,6 +3,7 @@ import { hasPermission } from "@nightlifez/shared";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import {
+  getOrganizationFinanceSummary,
   listLedgerEntries,
   listOrganizations,
   listSettlements,
@@ -95,6 +96,15 @@ export async function GET(request: Request) {
           organizationId: s.organizationId
         }))
   );
+  const financeOrgIds = permittedOrgs
+    .filter(
+      (o) =>
+        isPlatform ||
+        hasPermission(session.assignments, "org:settlements:read", { organizationId: o.id }) ||
+        hasPermission(session.assignments, "org:payments:manage", { organizationId: o.id })
+    )
+    .map((o) => o.id);
+  const financeSummaries = await Promise.all(financeOrgIds.map((id) => getOrganizationFinanceSummary(id)));
 
   return NextResponse.json({
     organizations: permittedOrgs,
@@ -105,6 +115,7 @@ export async function GET(request: Request) {
     refunds: orgRefunds,
     invitations: orgInvites,
     ledger: orgLedger,
-    settlements: orgSettlements
+    settlements: orgSettlements,
+    financeSummaries
   });
 }

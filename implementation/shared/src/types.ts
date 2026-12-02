@@ -109,12 +109,36 @@ export type RefundStatus =
 
 export type SupportCaseStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
 
+export type LocationType = "CITY" | "TOWN" | "LOCALITY";
+
 export interface City {
+  id?: string;
   slug: string;
   name: string;
+  localName?: string | null;
+  aliases?: string[];
+  countryCode?: string;
   state: string;
+  district?: string | null;
+  parentSlug?: string | null;
+  locationType?: LocationType;
+  lgdCode?: string | null;
+  censusCode?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   locality?: string;
+  isActive?: boolean;
   isPopular: boolean;
+  source?: string;
+  importedAt?: string | null;
+}
+
+export interface LocationDirectoryResponse {
+  popular: City[];
+  items: City[];
+  totalCount: number;
+  lettersPresent: string[];
+  resolvedMarket?: City | null;
 }
 
 export interface SeatRowSpec {
@@ -1009,11 +1033,25 @@ export interface SettlementBatch {
   grossInr: number;
   feesInr: number;
   refundsInr: number;
+  commissionDebitsInr?: number;
   netPayoutInr: number;
+  previousPayoutsInr?: number;
+  availableBalanceInr?: number;
   status: "PENDING" | "APPROVED" | "SETTLED_DEMO";
   approvedBy: string | null;
   createdAt: string;
   settledAt: string | null;
+}
+
+export interface OrganizationFinanceSummary {
+  organizationId: string;
+  unsettledGrossInr: number;
+  unsettledFeesInr: number;
+  unsettledRefundsInr: number;
+  unsettledCommissionDebitsInr: number;
+  currentAvailableBalanceInr: number;
+  previousPayoutsInr: number;
+  settlementCount: number;
 }
 
 export interface SupportCase {

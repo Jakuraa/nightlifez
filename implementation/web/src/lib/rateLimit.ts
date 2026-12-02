@@ -1,5 +1,6 @@
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 
 interface MemoryRateBucket {
   count: number;
@@ -33,7 +34,7 @@ export async function checkSharedRateLimit(
 ): Promise<boolean> {
   const pool = getPool();
   if (!pool) {
-    const isDeployed = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+    const isDeployed = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV) || isProductionRuntime();
     if (isDeployed) {
       throw new Error("DATABASE_URL is required for shared rate limiting in deployed environments.");
     }

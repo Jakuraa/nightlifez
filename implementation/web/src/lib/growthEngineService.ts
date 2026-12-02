@@ -1779,6 +1779,17 @@ export async function recordPromoterPayout(
     }
 
     store.promoterPayouts.unshift(payout);
+    let rem = input.amountInr;
+    const sortedElig = store.promoterCommissions
+      .filter((c) => c.organizationId === input.organizationId && c.promoterId === input.promoterId && c.status === "ELIGIBLE" && !c.payoutId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    for (const c of sortedElig) {
+      if (c.totalCommissionInr <= rem) {
+        c.status = "PAID";
+        c.payoutId = payout.id;
+        rem -= c.totalCommissionInr;
+      }
+    }
     store.ledger.unshift({
       id: `led_${crypto.randomUUID().slice(0, 10)}`,
       organizationId: payout.organizationId,

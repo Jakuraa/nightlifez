@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ALL_ROLES } from "./roles.ts";
 
 export const eventQuerySchema = z.object({
-  city: z.string().trim().min(1).max(60).optional(),
+  city: z.string().trim().min(1).max(120).optional(),
   category: z
     .enum([
       "all",

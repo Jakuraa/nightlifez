@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createWalletAccessToken } from "@/lib/organiserPaymentService";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
+import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 import {
   requestWalletRecoveryChallenge,
   verifyWalletRecoveryChallenge
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
     res.cookies.set(WALLET_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookie(request),
       path: "/",
       maxAge: 7 * 24 * 60 * 60
     });

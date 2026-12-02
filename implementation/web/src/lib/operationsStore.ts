@@ -18,6 +18,7 @@ import {
   type FeatureFlag,
   type LedgerEntry,
   type Organization,
+  type OrganizationFinanceSummary,
   type PlatformNotification,
   type PulseEvent,
   type RoleAssignmentRecord,
@@ -32,6 +33,7 @@ import {
 import { verifyQrPayload } from "./auth.ts";
 import { recordAuditLog } from "./authStore.ts";
 import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
+import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { getEventDetail, listBookings, listCitiesAndEvents, listRefundRequests, listVenues } from "./repository.ts";
 
@@ -1024,15 +1026,20 @@ export async function listRecentScans(eventId?: string): Promise<TicketScanLog[]
   }));
 }
 
-export async function listLedgerEntries(organizationId?: string): Promise<LedgerEntry[]> {
+export async function listLedgerEntries(organizationId?: string, limit = 500): Promise<LedgerEntry[]> {
   const pool = getPool();
   if (!pool) {
     const list = getMemoryStore().ledger;
-    return organizationId ? list.filter((l) => l.organizationId === organizationId) : list;
+    const filtered = organizationId ? list.filter((l) => l.organizationId === organizationId) : list;
+    return filtered.slice(0, limit);
   }
+  await ensureSchemaBootstrapped(pool);
   const res = organizationId
-    ? await pool.query("SELECT * FROM ledger_entries WHERE organization_id = $1 ORDER BY created_at DESC LIMIT 150", [organizationId])
-    : await pool.query("SELECT * FROM ledger_entries ORDER BY created_at DESC LIMIT 150");
+    ? await pool.query("SELECT * FROM ledger_entries WHERE organization_id = $1 ORDER BY created_at DESC LIMIT $2", [
+        organizationId,
+        limit
+      ])
+    : await pool.query("SELECT * FROM ledger_entries ORDER BY created_at DESC LIMIT $1", [limit]);
   return res.rows.map((r) => ({
     id: String(r.id),
     organizationId: r.organization_id ? String(r.organization_id) : null,
@@ -1048,28 +1055,83 @@ export async function listLedgerEntries(organizationId?: string): Promise<Ledger
   }));
 }
 
-export async function listSettlements(organizationId?: string): Promise<SettlementBatch[]> {
-  const pool = getPool();
-  if (!pool) {
-    const list = getMemoryStore().settlements;
-    return organizationId ? list.filter((s) => s.organizationId === organizationId) : list;
-  }
-  const res = organizationId
-    ? await pool.query("SELECT * FROM settlements WHERE organization_id = $1 ORDER BY created_at DESC", [organizationId])
-    : await pool.query("SELECT * FROM settlements ORDER BY created_at DESC");
-  return res.rows.map((r) => ({
+function mapSettlementRow(r: Record<string, unknown>): SettlementBatch {
+  return {
     id: String(r.id),
     organizationId: String(r.organization_id),
     periodLabel: String(r.period_label),
     grossInr: Number(r.gross_inr),
     feesInr: Number(r.fees_inr),
     refundsInr: Number(r.refunds_inr),
+    commissionDebitsInr: Number(r.commission_debits_inr ?? 0),
     netPayoutInr: Number(r.net_payout_inr),
+    previousPayoutsInr: Number(r.previous_payouts_inr ?? 0),
+    availableBalanceInr: Number(r.available_balance_inr ?? 0),
     status: r.status as SettlementBatch["status"],
     approvedBy: r.approved_by ? String(r.approved_by) : null,
     createdAt: new Date(String(r.created_at)).toISOString(),
     settledAt: r.settled_at ? new Date(String(r.settled_at)).toISOString() : null
-  }));
+  };
+}
+
+export async function listSettlements(organizationId?: string): Promise<SettlementBatch[]> {
+  const pool = getPool();
+  if (!pool) {
+    const list = getMemoryStore().settlements;
+    return organizationId ? list.filter((s) => s.organizationId === organizationId) : list;
+  }
+  await ensureSchemaBootstrapped(pool);
+  const res = organizationId
+    ? await pool.query("SELECT * FROM settlements WHERE organization_id = $1 ORDER BY created_at DESC", [organizationId])
+    : await pool.query("SELECT * FROM settlements ORDER BY created_at DESC");
+  return res.rows.map((r) => mapSettlementRow(r as Record<string, unknown>));
+}
+
+export function computeUnsettledSettlementTotals(entries: readonly Pick<LedgerEntry, "entryType" | "amountInr" | "settlementId">[]) {
+  const unsettled = entries.filter((l) => !l.settlementId);
+  const ticketSalesInr = unsettled
+    .filter((l) => l.entryType === "TICKET_SALE")
+    .reduce((a, b) => a + b.amountInr, 0);
+  const feesInr = unsettled
+    .filter((l) => l.entryType === "PLATFORM_FEE" || l.entryType === "GST")
+    .reduce((a, b) => a + b.amountInr, 0);
+  const grossInr = ticketSalesInr + feesInr;
+  const refundsInr = Math.abs(
+    unsettled.filter((l) => l.entryType === "REFUND_DEBIT").reduce((a, b) => a + b.amountInr, 0)
+  );
+  // PROMOTER_COMMISSION is negative; PROMOTER_REVERSAL is positive. Do NOT include PROMOTER_PAYOUT (cash disbursement of accrued commission) to prevent double-counting.
+  const commSignedSum = unsettled
+    .filter((l) => l.entryType === "PROMOTER_COMMISSION" || l.entryType === "PROMOTER_REVERSAL")
+    .reduce((a, b) => a + b.amountInr, 0);
+  const commissionDebitsInr = Math.max(0, -commSignedSum);
+  const netPayoutInr = Math.max(0, grossInr - feesInr - refundsInr - commissionDebitsInr);
+  return {
+    unsettledCount: unsettled.length,
+    grossInr,
+    feesInr,
+    refundsInr,
+    commissionDebitsInr,
+    netPayoutInr
+  };
+}
+
+export async function getOrganizationFinanceSummary(organizationId: string): Promise<OrganizationFinanceSummary> {
+  const [ledger, settlements] = await Promise.all([
+    listLedgerEntries(organizationId, 5000),
+    listSettlements(organizationId)
+  ]);
+  const totals = computeUnsettledSettlementTotals(ledger);
+  const previousPayoutsInr = settlements.reduce((sum, s) => sum + s.netPayoutInr, 0);
+  return {
+    organizationId,
+    unsettledGrossInr: totals.grossInr,
+    unsettledFeesInr: totals.feesInr,
+    unsettledRefundsInr: totals.refundsInr,
+    unsettledCommissionDebitsInr: totals.commissionDebitsInr,
+    currentAvailableBalanceInr: totals.netPayoutInr,
+    previousPayoutsInr,
+    settlementCount: settlements.length
+  };
 }
 
 export async function createSettlementBatch(
@@ -1077,45 +1139,207 @@ export async function createSettlementBatch(
   actor: { id: string; email: string | null; role: string }
 ): Promise<SettlementBatch> {
   const input = settlementCreateSchema.parse(rawInput);
-  const ledger = await listLedgerEntries(input.organizationId);
-  const grossInr = ledger.filter((l) => l.entryType === "TICKET_SALE").reduce((a, b) => a + b.amountInr, 0);
-  const feesInr = ledger.filter((l) => l.entryType === "PLATFORM_FEE" || l.entryType === "GST").reduce((a, b) => a + b.amountInr, 0);
-  const refundsInr = Math.abs(ledger.filter((l) => l.entryType === "REFUND_DEBIT").reduce((a, b) => a + b.amountInr, 0));
-  const netPayoutInr = Math.max(0, grossInr - refundsInr);
-  const batch: SettlementBatch = {
-    id: `stl_${crypto.randomUUID().slice(0, 10)}`,
-    organizationId: input.organizationId,
-    periodLabel: input.periodLabel,
-    grossInr,
-    feesInr,
-    refundsInr,
-    netPayoutInr,
-    status: "SETTLED_DEMO",
-    approvedBy: actor.id,
-    createdAt: new Date().toISOString(),
-    settledAt: new Date().toISOString()
-  };
+  const cleanPeriod = input.periodLabel.trim();
+  const nowIso = new Date().toISOString();
 
   const pool = getPool();
   if (!pool) {
-    getMemoryStore().settlements.unshift(batch);
-  } else {
-    await pool.query(
-      `INSERT INTO settlements (id, organization_id, period_label, gross_inr, fees_inr, refunds_inr, net_payout_inr, status, approved_by, created_at, settled_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [batch.id, batch.organizationId, batch.periodLabel, batch.grossInr, batch.feesInr, batch.refundsInr, batch.netPayoutInr, batch.status, batch.approvedBy, batch.createdAt, batch.settledAt]
+    const store = getMemoryStore();
+    if (!store.organizations.some((o) => o.id === input.organizationId)) {
+      throw new Error("Organization not found.");
+    }
+    if (
+      store.settlements.some(
+        (s) =>
+          s.organizationId === input.organizationId &&
+          s.periodLabel.trim().toLowerCase() === cleanPeriod.toLowerCase()
+      )
+    ) {
+      throw new Error(`Settlement batch already exists for period "${cleanPeriod}".`);
+    }
+
+    const unsettledEntries = store.ledger.filter(
+      (l) => l.organizationId === input.organizationId && !l.settlementId
     );
+    const totals = computeUnsettledSettlementTotals(unsettledEntries);
+    if (totals.unsettledCount === 0 || totals.netPayoutInr <= 0) {
+      throw new Error("No unsettled balance available for settlement.");
+    }
+
+    const previousPayoutsInr = store.settlements
+      .filter((s) => s.organizationId === input.organizationId)
+      .reduce((sum, s) => sum + s.netPayoutInr, 0);
+
+    const batch: SettlementBatch = {
+      id: `stl_${crypto.randomUUID().slice(0, 10)}`,
+      organizationId: input.organizationId,
+      periodLabel: cleanPeriod,
+      grossInr: totals.grossInr,
+      feesInr: totals.feesInr,
+      refundsInr: totals.refundsInr,
+      commissionDebitsInr: totals.commissionDebitsInr,
+      netPayoutInr: totals.netPayoutInr,
+      previousPayoutsInr,
+      availableBalanceInr: 0,
+      status: "SETTLED_DEMO",
+      approvedBy: actor.id,
+      createdAt: nowIso,
+      settledAt: nowIso
+    };
+
+    for (const entry of unsettledEntries) {
+      entry.settlementId = batch.id;
+    }
+    store.settlements.unshift(batch);
+    store.ledger.unshift({
+      id: `led_${crypto.randomUUID().slice(0, 10)}`,
+      organizationId: batch.organizationId,
+      bookingId: null,
+      refundId: null,
+      settlementId: batch.id,
+      entryType: "SETTLEMENT_PAYOUT",
+      amountInr: -batch.netPayoutInr,
+      currency: "INR",
+      mode: "DEMO_LEDGER",
+      note: `Settlement payout ${batch.periodLabel} (${batch.id})`,
+      createdAt: nowIso
+    });
+    await recordAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "SETTLEMENT_CREATED",
+      targetType: "settlement",
+      targetId: batch.id,
+      afterJson: batch
+    });
+    return batch;
   }
-  await recordAuditLog({
-    actorUserId: actor.id,
-    actorEmail: actor.email,
-    actorRole: actor.role,
-    action: "SETTLEMENT_CREATED",
-    targetType: "settlement",
-    targetId: batch.id,
-    afterJson: batch
-  });
-  return batch;
+
+  await ensureSchemaBootstrapped(pool);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`settlement:${input.organizationId}`]);
+
+    const orgCheck = await client.query("SELECT id FROM organizations WHERE id = $1 LIMIT 1", [input.organizationId]);
+    if (orgCheck.rowCount === 0) {
+      throw new Error("Organization not found.");
+    }
+
+    const dupPeriod = await client.query(
+      "SELECT id FROM settlements WHERE organization_id = $1 AND LOWER(period_label) = LOWER($2) LIMIT 1",
+      [input.organizationId, cleanPeriod]
+    );
+    if ((dupPeriod.rowCount ?? 0) > 0) {
+      throw new Error(`Settlement batch already exists for period "${cleanPeriod}".`);
+    }
+
+    const unsettledRes = await client.query(
+      `SELECT id, entry_type, amount_inr, settlement_id
+       FROM ledger_entries
+       WHERE organization_id = $1 AND settlement_id IS NULL
+       FOR UPDATE`,
+      [input.organizationId]
+    );
+    const unsettledEntries = unsettledRes.rows.map((r) => ({
+      id: String(r.id),
+      entryType: r.entry_type as LedgerEntry["entryType"],
+      amountInr: Number(r.amount_inr),
+      settlementId: r.settlement_id ? String(r.settlement_id) : null
+    }));
+
+    const totals = computeUnsettledSettlementTotals(unsettledEntries);
+    if (totals.unsettledCount === 0 || totals.netPayoutInr <= 0) {
+      throw new Error("No unsettled balance available for settlement.");
+    }
+
+    const prevRes = await client.query(
+      "SELECT COALESCE(SUM(net_payout_inr), 0)::int AS prev_total FROM settlements WHERE organization_id = $1",
+      [input.organizationId]
+    );
+    const previousPayoutsInr = Number(prevRes.rows[0]?.prev_total ?? 0);
+
+    const batch: SettlementBatch = {
+      id: `stl_${crypto.randomUUID().slice(0, 10)}`,
+      organizationId: input.organizationId,
+      periodLabel: cleanPeriod,
+      grossInr: totals.grossInr,
+      feesInr: totals.feesInr,
+      refundsInr: totals.refundsInr,
+      commissionDebitsInr: totals.commissionDebitsInr,
+      netPayoutInr: totals.netPayoutInr,
+      previousPayoutsInr,
+      availableBalanceInr: 0,
+      status: "SETTLED_DEMO",
+      approvedBy: actor.id,
+      createdAt: nowIso,
+      settledAt: nowIso
+    };
+
+    await client.query(
+      `INSERT INTO settlements (
+         id, organization_id, period_label, gross_inr, fees_inr, refunds_inr,
+         commission_debits_inr, net_payout_inr, previous_payouts_inr, available_balance_inr,
+         status, approved_by, created_at, settled_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [
+        batch.id,
+        batch.organizationId,
+        batch.periodLabel,
+        batch.grossInr,
+        batch.feesInr,
+        batch.refundsInr,
+        batch.commissionDebitsInr ?? 0,
+        batch.netPayoutInr,
+        batch.previousPayoutsInr ?? 0,
+        0,
+        batch.status,
+        batch.approvedBy,
+        batch.createdAt,
+        batch.settledAt
+      ]
+    );
+
+    const unsettledIds = unsettledEntries.map((e) => e.id);
+    await client.query(
+      "UPDATE ledger_entries SET settlement_id = $1 WHERE id = ANY($2::text[]) AND settlement_id IS NULL",
+      [batch.id, unsettledIds]
+    );
+
+    await client.query(
+      `INSERT INTO ledger_entries (id, organization_id, settlement_id, entry_type, amount_inr, note, created_at)
+       VALUES ($1,$2,$3,'SETTLEMENT_PAYOUT',$4,$5,$6)`,
+      [
+        `led_${crypto.randomUUID().slice(0, 10)}`,
+        batch.organizationId,
+        batch.id,
+        -batch.netPayoutInr,
+        `Settlement payout ${batch.periodLabel} (${batch.id})`,
+        nowIso
+      ]
+    );
+
+    await recordAuditLog(
+      {
+        actorUserId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: "SETTLEMENT_CREATED",
+        targetType: "settlement",
+        targetId: batch.id,
+        afterJson: batch
+      },
+      client
+    );
+    await client.query("COMMIT");
+    return batch;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function moderateTarget(

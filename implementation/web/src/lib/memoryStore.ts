@@ -1,6 +1,6 @@
 import {
   DISCOVERY_CATEGORIES,
-  SEED_CITIES,
+  INDIA_LOCATIONS_CATALOG,
   SEED_EVENTS,
   SEED_FEATURE_FLAGS,
   SEED_NOTIFICATIONS,
@@ -175,7 +175,7 @@ function createInitialStore(): MemoryStore {
   }));
 
   return {
-    cities: structuredClone(SEED_CITIES),
+    cities: structuredClone(INDIA_LOCATIONS_CATALOG),
     categories: DISCOVERY_CATEGORIES.map((c) => ({
       key: c.key,
       label: c.label,

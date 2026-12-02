@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { recordReferralTouchpoint } from "@/lib/growthEngineService";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
+import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 
 function readCookie(request: Request, name: string): string | undefined {
   const raw = request.headers.get("cookie");
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
     });
 
     const response = NextResponse.json({ tracked: Boolean(touch), touch });
-    const isProd = process.env.VERCEL_ENV === "production";
+    const isProd = shouldUseSecureCookie(request);
     if (!existingVisitor) {
       response.cookies.set("nlz_ref_visitor", visitorToken, {
         httpOnly: true,

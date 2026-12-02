@@ -12,6 +12,7 @@ import {
   type FeatureFlag,
   type LedgerEntry,
   type Organization,
+  type OrganizationFinanceSummary,
   type PulseEvent,
   type RefundRequest,
   type RoleAssignmentRecord,
@@ -20,7 +21,7 @@ import {
   type UserAccount,
   type Venue
 } from "@nightlifez/shared";
-import { AppHeader } from "@/components/AppHeader";
+import { AdminHeader } from "@/components/AdminHeader";
 
 interface AdminOverview {
   kpis: {
@@ -47,6 +48,7 @@ interface AdminOverview {
   refunds: RefundRequest[];
   ledger: LedgerEntry[];
   settlements: SettlementBatch[];
+  financeSummaries?: OrganizationFinanceSummary[];
   supportCases: SupportCase[];
   featureFlags: FeatureFlag[];
   auditLogs: AuditLogEntry[];
@@ -67,6 +69,7 @@ export default function AdminConsolePage() {
   const [citySlug, setCitySlug] = useState("");
   const [cityName, setCityName] = useState("");
   const [cityState, setCityState] = useState("");
+  const [settlementPeriodLabel, setSettlementPeriodLabel] = useState("Dec 2026 Cycle");
 
   async function loadOverview() {
     setLoading(true);
@@ -152,14 +155,18 @@ export default function AdminConsolePage() {
   }
 
   async function createSettlement(orgId: string) {
+    setNotice(null);
     const res = await fetch("/api/admin/settlements", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ organizationId: orgId, periodLabel: "Nov 2026 Sandbox Cycle" })
+      body: JSON.stringify({ organizationId: orgId, periodLabel: settlementPeriodLabel.trim() || `Cycle ${new Date().toISOString().slice(0, 10)}` })
     });
+    const json = await res.json().catch(() => null);
     if (res.ok) {
-      setNotice(`Created demo settlement batch for ${orgId}.`);
+      setNotice(`Created settlement batch for ${orgId} (${json?.settlement?.periodLabel ?? settlementPeriodLabel}).`);
       await loadOverview();
+    } else {
+      setNotice(json?.error ?? "Could not create settlement batch");
     }
   }
 
@@ -213,7 +220,7 @@ export default function AdminConsolePage() {
 
   return (
     <div className="min-h-screen pb-14">
-      <AppHeader cities={data?.cities ?? SEED_CITIES} />
+      <AdminHeader activePath="/admin" />
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-6 sm:px-6">
         <div>
           <span className="inline-block rounded-full bg-[#111319] px-3 py-1 text-[11px] font-bold text-white">
@@ -414,8 +421,16 @@ export default function AdminConsolePage() {
             {tab === "finance" ? (
               <section className="space-y-4 rounded-2xl border border-[#e4e6f0] bg-white p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-extrabold text-[#111319]">Settlements & Ledger</h2>
-                  <div className="flex gap-2">
+                  <h2 className="text-base font-extrabold text-[#111319]">Settlements &amp; Financial Reconciliation</h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={settlementPeriodLabel}
+                      onChange={(e) => setSettlementPeriodLabel(e.target.value)}
+                      placeholder="Settlement period label"
+                      aria-label="Settlement period label"
+                      className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 text-xs"
+                    />
                     {data.organizations.map((o) => (
                       <button key={o.id} type="button" onClick={() => void createSettlement(o.id)} className="rounded-xl bg-[#5b3df5] px-3 py-1.5 text-xs font-bold text-white">
                         Settle {o.name}
@@ -423,11 +438,33 @@ export default function AdminConsolePage() {
                     ))}
                   </div>
                 </div>
+                {data.financeSummaries && data.financeSummaries.length > 0 ? (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {data.financeSummaries.map((fs) => (
+                      <div key={fs.organizationId} className="rounded-xl border border-[#e4e6f0] bg-[#f6f7fb] p-3 text-xs">
+                        <div className="font-extrabold text-[#111319]">{fs.organizationId}</div>
+                        <div className="mt-1 grid grid-cols-2 gap-1 text-[#5e6473]">
+                          <span>Unsettled Gross: <strong>{formatInr(fs.unsettledGrossInr)}</strong></span>
+                          <span>Fees &amp; GST: <strong>{formatInr(fs.unsettledFeesInr)}</strong></span>
+                          <span>Refunds: <strong>{formatInr(fs.unsettledRefundsInr)}</strong></span>
+                          <span>Commission Debits: <strong>{formatInr(fs.unsettledCommissionDebitsInr)}</strong></span>
+                          <span>Previous Payouts: <strong>{formatInr(fs.previousPayoutsInr)}</strong></span>
+                          <span className="text-[#16a34a]">Available Balance: <strong>{formatInr(fs.currentAvailableBalanceInr)}</strong></span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 <div className="space-y-2 text-xs">
                   {data.settlements.map((s) => (
-                    <div key={s.id} className="flex justify-between rounded-xl bg-[#f6f7fb] p-3">
-                      <span className="font-bold">{s.organizationId} · {s.periodLabel} · {s.status}</span>
-                      <span className="font-extrabold text-[#16a34a]">Net: {formatInr(s.netPayoutInr)}</span>
+                    <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f6f7fb] p-3">
+                      <div>
+                        <div className="font-bold">{s.organizationId} · {s.periodLabel} · {s.status}</div>
+                        <div className="text-[11px] text-[#5e6473]">
+                          Gross {formatInr(s.grossInr)} − Fees {formatInr(s.feesInr)} − Refunds {formatInr(s.refundsInr)} − Commission Debits {formatInr(s.commissionDebitsInr ?? 0)} · Prior Payouts {formatInr(s.previousPayoutsInr ?? 0)}
+                        </div>
+                      </div>
+                      <span className="font-extrabold text-[#16a34a]">Net Payout: {formatInr(s.netPayoutInr)}</span>
                     </div>
                   ))}
                 </div>

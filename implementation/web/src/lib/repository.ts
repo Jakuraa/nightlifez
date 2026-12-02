@@ -7,7 +7,10 @@ import {
   createHoldSchema,
   createRefundRequestSchema,
   decideRefundSchema,
+  findNearestLocation,
   getMinTierPrice,
+  queryLocationDirectory,
+  resolveLocationMarketSlug,
   SEED_ACTIVITIES,
   SEED_ARTISTS,
   SEED_CITIES,
@@ -26,6 +29,8 @@ import {
   type EditorialCollection,
   type EventQueryInput,
   type InventoryHold,
+  type LocationDirectoryResponse,
+  type LocationType,
   type Movie,
   type Offer,
   type PulseEvent,
@@ -43,6 +48,7 @@ import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { executeDemoPaymentAdapter, getOrganiserPaymentAdapter } from "./paymentAdapter.ts";
 import { expireStaleUpiBookings, getPublicOrganiserPaymentInfo } from "./organiserPaymentService.ts";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 import {
   evaluateCommissionForBookingTx,
   resolveAndRecordBookingAttributionTx,
@@ -174,7 +180,104 @@ function mapTicketRow(row: Record<string, unknown>): TicketPass {
   };
 }
 
-function filterAndSortEvents(events: PulseEvent[], query: EventQueryInput, includeNonPublished = false): PulseEvent[] {
+function mapCityRow(r: Record<string, unknown>): City {
+  const slug = String(r.slug);
+  const aliasesRaw = r.aliases_json;
+  const aliases = Array.isArray(aliasesRaw)
+    ? aliasesRaw.map((a) => String(a))
+    : typeof aliasesRaw === "string"
+    ? (JSON.parse(aliasesRaw) as string[])
+    : [];
+  return {
+    id: r.id ? String(r.id) : slug,
+    slug,
+    name: String(r.name),
+    localName: r.local_name ? String(r.local_name) : null,
+    aliases,
+    countryCode: r.country_code ? String(r.country_code) : "IN",
+    state: String(r.state),
+    district: r.district ? String(r.district) : null,
+    parentSlug: r.parent_slug ? String(r.parent_slug) : null,
+    locationType: (r.location_type as LocationType) ?? "CITY",
+    lgdCode: r.lgd_code ? String(r.lgd_code) : null,
+    censusCode: r.census_code ? String(r.census_code) : null,
+    latitude: r.latitude !== null && r.latitude !== undefined ? Number(r.latitude) : null,
+    longitude: r.longitude !== null && r.longitude !== undefined ? Number(r.longitude) : null,
+    locality: r.locality ? String(r.locality) : seedCityMap.get(slug)?.locality,
+    isActive: r.is_active === undefined ? true : Boolean(r.is_active),
+    isPopular: Boolean(r.is_popular),
+    source: r.source ? String(r.source) : "LGD_2026_12_01",
+    importedAt: r.imported_at ? new Date(String(r.imported_at)).toISOString() : null
+  };
+}
+
+export async function listAllLocations(): Promise<City[]> {
+  const pool = getPool();
+  if (!pool) {
+    return getMemoryStore().cities;
+  }
+  await ensureSchemaBootstrapped(pool);
+  const res = await pool.query(
+    `SELECT * FROM cities WHERE is_active = TRUE ORDER BY is_popular DESC, name ASC`
+  );
+  return res.rows.map((r) => mapCityRow(r as Record<string, unknown>));
+}
+
+export async function listLocationDirectory(params: {
+  q?: string;
+  letter?: string;
+  type?: LocationType | "ALL";
+  countryCode?: string;
+  popularOnly?: boolean;
+  lat?: number | null;
+  lng?: number | null;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<LocationDirectoryResponse> {
+  const catalog = await listAllLocations();
+  const base = queryLocationDirectory(catalog, {
+    q: params.q,
+    letter: params.letter,
+    type: params.type,
+    countryCode: params.countryCode ?? "IN",
+    popularOnly: params.popularOnly,
+    limit: params.limit,
+    offset: params.offset
+  });
+  let resolvedMarket: City | null = null;
+  if (typeof params.lat === "number" && typeof params.lng === "number") {
+    const nearest = findNearestLocation(params.lat, params.lng, catalog);
+    if (nearest) {
+      const targetSlug = nearest.location.parentSlug ?? nearest.location.slug;
+      resolvedMarket = catalog.find((c) => c.slug === targetSlug) ?? nearest.location;
+    }
+  }
+  return { ...base, resolvedMarket };
+}
+
+function getHeaderCities(allCities: readonly City[], selectedSlug?: string): City[] {
+  const selected = selectedSlug && selectedSlug !== "all" ? selectedSlug.toLowerCase() : null;
+  return allCities.filter(
+    (c) =>
+      c.isActive !== false &&
+      (c.isPopular ||
+        c.slug === selected ||
+        c.source === "ADMIN_MANUAL" ||
+        c.slug === "bengaluru" ||
+        c.slug === "mumbai" ||
+        c.slug === "coimbatore" ||
+        c.slug === "goa" ||
+        c.slug === "chennai" ||
+        c.slug === "hyderabad")
+  );
+}
+
+function filterAndSortEvents(
+  events: PulseEvent[],
+  query: EventQueryInput,
+  includeNonPublished = false,
+  catalog: readonly City[] = []
+): PulseEvent[] {
   const nowMs = Date.now();
   let result = events.filter(
     (e) =>
@@ -184,7 +287,8 @@ function filterAndSortEvents(events: PulseEvent[], query: EventQueryInput, inclu
         (!e.publishAt || new Date(e.publishAt).getTime() <= nowMs))
   );
   if (query.city && query.city !== "all") {
-    result = result.filter((e) => e.citySlug === query.city);
+    const marketSlug = resolveLocationMarketSlug(query.city, catalog);
+    result = result.filter((e) => e.citySlug === marketSlug || e.citySlug === query.city);
   }
   if (query.category && query.category !== "all") {
     result = result.filter((e) => e.category === query.category);
@@ -238,14 +342,14 @@ export async function listCitiesAndEvents(
   if (!pool) {
     const store = getMemoryStore();
     return {
-      cities: store.cities,
-      events: filterAndSortEvents(store.events, query, options.includeNonPublished)
+      cities: getHeaderCities(store.cities, query.city),
+      events: filterAndSortEvents(store.events, query, options.includeNonPublished, store.cities)
     };
   }
   await ensureSchemaBootstrapped(pool);
 
   const [cityRes, evtRes, tierRes, offerRes] = await Promise.all([
-    pool.query("SELECT slug, name, state, locality, is_popular FROM cities ORDER BY is_popular DESC, name ASC"),
+    pool.query("SELECT * FROM cities WHERE is_active = TRUE ORDER BY is_popular DESC, name ASC"),
     pool.query("SELECT * FROM events ORDER BY is_featured DESC, starts_at ASC"),
     pool.query("SELECT * FROM ticket_tiers ORDER BY price_inr ASC"),
     pool.query("SELECT * FROM offers ORDER BY min_order_inr ASC")
@@ -267,24 +371,15 @@ export async function listCitiesAndEvents(
     offersByEvt.set(eid, arr);
   }
 
-  const cities: City[] = cityRes.rows.map((r) => {
-    const slug = String(r.slug);
-    return {
-      slug,
-      name: String(r.name),
-      state: String(r.state),
-      locality: r.locality ? String(r.locality) : seedCityMap.get(slug)?.locality,
-      isPopular: Boolean(r.is_popular)
-    };
-  });
+  const allCities: City[] = cityRes.rows.map((r) => mapCityRow(r as Record<string, unknown>));
 
   const events = evtRes.rows.map((r) =>
     mapRowToEvent(r, tiersByEvt.get(String(r.id)) ?? [], offersByEvt.get(String(r.id)) ?? [])
   );
 
   return {
-    cities,
-    events: filterAndSortEvents(events, query, options.includeNonPublished)
+    cities: getHeaderCities(allCities, query.city),
+    events: filterAndSortEvents(events, query, options.includeNonPublished, allCities)
   };
 }
 
@@ -293,7 +388,7 @@ export async function getEventDetail(
   options?: { includeNonPublished?: boolean }
 ): Promise<{ event: PulseEvent; venue: Venue | null } | null> {
   const { events } = await listCitiesAndEvents({}, {
-    includeNonPublished: options?.includeNonPublished ?? process.env.VERCEL_ENV !== "production"
+    includeNonPublished: options?.includeNonPublished ?? !isProductionRuntime()
   });
   const event = events.find((e) => e.slug === slug || e.id === slug);
   if (!event) return null;
@@ -303,26 +398,27 @@ export async function getEventDetail(
 }
 
 export async function listVenues(citySlug?: string): Promise<Venue[]> {
+  const resolvedMarket = citySlug && citySlug !== "all" ? resolveLocationMarketSlug(citySlug) : undefined;
   const pool = getPool();
   if (!pool) {
     const venues = getMemoryStore().venues;
-    if (!citySlug || citySlug === "all") return venues;
-    return venues.filter((v) => v.citySlug === citySlug);
+    if (!resolvedMarket) return venues;
+    return venues.filter((v) => v.citySlug === resolvedMarket || v.citySlug === citySlug);
   }
   await ensureSchemaBootstrapped(pool);
 
   const res =
-    !citySlug || citySlug === "all"
+    !resolvedMarket
       ? await pool.query(
-          process.env.VERCEL_ENV === "production"
+          isProductionRuntime()
             ? "SELECT * FROM venues WHERE approval_status = 'APPROVED' ORDER BY name ASC"
             : "SELECT * FROM venues ORDER BY name ASC"
         )
       : await pool.query(
-          process.env.VERCEL_ENV === "production"
-            ? "SELECT * FROM venues WHERE city_slug = $1 AND approval_status = 'APPROVED' ORDER BY name ASC"
-            : "SELECT * FROM venues WHERE city_slug = $1 ORDER BY name ASC",
-          [citySlug]
+          isProductionRuntime()
+            ? "SELECT * FROM venues WHERE (city_slug = $1 OR city_slug = $2) AND approval_status = 'APPROVED' ORDER BY name ASC"
+            : "SELECT * FROM venues WHERE (city_slug = $1 OR city_slug = $2) ORDER BY name ASC",
+          [resolvedMarket, citySlug]
         );
 
   return res.rows.map((r) => {
@@ -366,9 +462,10 @@ export async function getVenueDetail(
 }
 
 export async function listArtists(city?: string): Promise<Artist[]> {
-  if (process.env.VERCEL_ENV === "production") return [];
+  if (isProductionRuntime()) return [];
   if (!city || city === "all") return SEED_ARTISTS;
-  return SEED_ARTISTS.filter((a) => a.citySlug === city);
+  const resolved = resolveLocationMarketSlug(city);
+  return SEED_ARTISTS.filter((a) => a.citySlug === resolved || a.citySlug === city);
 }
 
 export async function getArtistDetail(
@@ -482,7 +579,7 @@ export async function getActivityDetail(slug: string): Promise<Activity | null> 
 }
 
 export async function listCollections(): Promise<EditorialCollection[]> {
-  return process.env.VERCEL_ENV === "production" ? [] : SEED_COLLECTIONS;
+  return isProductionRuntime() ? [] : SEED_COLLECTIONS;
 }
 
 export async function expireStaleHolds(): Promise<number> {
@@ -894,7 +991,7 @@ export async function createDemoBooking(
     });
     paymentAttempt = { state: initRes.state as "PENDING", transactionRef: initRes.transactionRef, message: initRes.message };
   } else {
-    if (process.env.VERCEL_ENV === "production") {
+    if (isProductionRuntime()) {
       throw new Error("Organiser Direct UPI payment is required in production.");
     }
     const demoRes = await executeDemoPaymentAdapter({

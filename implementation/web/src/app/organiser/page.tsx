@@ -9,13 +9,14 @@ import {
   type City,
   type LedgerEntry,
   type Organization,
+  type OrganizationFinanceSummary,
   type PulseEvent,
   type RefundRequest,
   type SettlementBatch,
   type StaffInvitation,
   type Venue
 } from "@nightlifez/shared";
-import { AppHeader } from "@/components/AppHeader";
+import { PartnerHeader } from "@/components/PartnerHeader";
 import {
   OrganiserMembershipsPanel,
   OrganiserTripsPanel
@@ -45,6 +46,7 @@ interface OrganiserOverview {
   invitations: StaffInvitation[];
   ledger: LedgerEntry[];
   settlements: SettlementBatch[];
+  financeSummaries?: OrganizationFinanceSummary[];
 }
 
 type OsSection =
@@ -471,7 +473,7 @@ export default function OrganiserPortalPage() {
 
   return (
     <div className="min-h-screen pb-14">
-      <AppHeader cities={data?.cities ?? SEED_CITIES} />
+      <PartnerHeader surfaceLabel="Organizer OS" />
       <main className="mx-auto max-w-7xl space-y-5 px-3 py-6 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -886,12 +888,49 @@ export default function OrganiserPortalPage() {
 
             {section === "finance" ? (
               <section className="space-y-4">
+                {(() => {
+                  const summary = (data.financeSummaries ?? []).find((fs) => !activeOrg || fs.organizationId === activeOrg.id);
+                  if (!summary) return null;
+                  return (
+                    <div className="grid gap-3 rounded-2xl border border-[#e4e6f0] bg-white p-5 sm:grid-cols-3 lg:grid-cols-6">
+                      <div>
+                        <div className="text-[11px] font-bold text-[#5e6473]">Unsettled Gross</div>
+                        <div className="text-base font-extrabold text-[#111319]">{formatInr(summary.unsettledGrossInr)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-bold text-[#5e6473]">Fees &amp; GST</div>
+                        <div className="text-base font-extrabold text-[#111319]">{formatInr(summary.unsettledFeesInr)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-bold text-[#5e6473]">Refunds</div>
+                        <div className="text-base font-extrabold text-[#dc2626]">{formatInr(summary.unsettledRefundsInr)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-bold text-[#5e6473]">Commission Debits</div>
+                        <div className="text-base font-extrabold text-[#d97706]">{formatInr(summary.unsettledCommissionDebitsInr)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-bold text-[#5e6473]">Previous Payouts</div>
+                        <div className="text-base font-extrabold text-[#111319]">{formatInr(summary.previousPayoutsInr)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-bold text-[#5e6473]">Available Balance</div>
+                        <div className="text-base font-extrabold text-[#16a34a]">{formatInr(summary.currentAvailableBalanceInr)}</div>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
                   <h2 className="text-base font-extrabold text-[#111319]">Settlement Batches ({orgSettlements.length})</h2>
                   <div className="mt-3 space-y-2 text-xs">
                     {orgSettlements.map((s) => (
-                      <div key={s.id} className="flex justify-between rounded-xl bg-[#f6f7fb] p-3">
-                        <span className="font-bold">{s.periodLabel} · {s.status}</span>
+                      <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f6f7fb] p-3">
+                        <div>
+                          <div className="font-bold">{s.periodLabel} · {s.status}</div>
+                          <div className="text-[11px] text-[#5e6473]">
+                            Gross {formatInr(s.grossInr)} − Fees {formatInr(s.feesInr)} − Refunds {formatInr(s.refundsInr)} − Commissions {formatInr(s.commissionDebitsInr ?? 0)}
+                          </div>
+                        </div>
                         <span className="font-extrabold text-[#16a34a]">Net: {formatInr(s.netPayoutInr)}</span>
                       </div>
                     ))}

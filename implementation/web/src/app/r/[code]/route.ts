@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { recordReferralTouchpoint, resolveReferralDestination } from "@/lib/growthEngineService";
 import { getTrustedClientIp } from "@/lib/rateLimit";
+import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 
 function readCookie(request: Request, name: string): string | undefined {
   const raw = request.headers.get("cookie");
@@ -42,7 +43,7 @@ export async function GET(
   );
 
   const response = NextResponse.redirect(`${baseUrl}${resolved.destinationUrl}`, { status: 302 });
-  const isProd = process.env.VERCEL_ENV === "production";
+  const isProd = shouldUseSecureCookie(request);
   if (!existingVisitor) {
     response.cookies.set("nlz_ref_visitor", visitorToken, {
       httpOnly: true,

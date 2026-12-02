@@ -68,13 +68,44 @@ ALTER TABLE organizations ADD COLUMN IF NOT EXISTS promoted_event_slugs_json JSO
 
 CREATE TABLE IF NOT EXISTS cities (
   slug TEXT PRIMARY KEY,
+  id TEXT,
   name TEXT NOT NULL,
+  local_name TEXT,
+  aliases_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  country_code TEXT NOT NULL DEFAULT 'IN',
   state TEXT NOT NULL,
+  district TEXT,
+  parent_slug TEXT,
+  location_type TEXT NOT NULL DEFAULT 'CITY',
+  lgd_code TEXT,
+  census_code TEXT,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
   locality TEXT,
-  is_popular BOOLEAN NOT NULL DEFAULT FALSE
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_popular BOOLEAN NOT NULL DEFAULT FALSE,
+  source TEXT NOT NULL DEFAULT 'LGD_2026_12_01',
+  imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS id TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS local_name TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS aliases_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS country_code TEXT NOT NULL DEFAULT 'IN';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS district TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS parent_slug TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS location_type TEXT NOT NULL DEFAULT 'CITY';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS lgd_code TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS census_code TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
 ALTER TABLE cities ADD COLUMN IF NOT EXISTS locality TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'LGD_2026_12_01';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS idx_cities_active_name ON cities (is_active, is_popular DESC, name ASC);
+CREATE INDEX IF NOT EXISTS idx_cities_parent_slug ON cities (parent_slug);
+CREATE INDEX IF NOT EXISTS idx_cities_country_state ON cities (country_code, state);
 
 CREATE TABLE IF NOT EXISTS venues (
   slug TEXT PRIMARY KEY,
@@ -420,6 +451,9 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_ledger_entries_org_unsettled
+  ON ledger_entries (organization_id, settlement_id, created_at);
+
 CREATE TABLE IF NOT EXISTS settlements (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL REFERENCES organizations(id),
@@ -427,12 +461,21 @@ CREATE TABLE IF NOT EXISTS settlements (
   gross_inr INTEGER NOT NULL,
   fees_inr INTEGER NOT NULL,
   refunds_inr INTEGER NOT NULL,
+  commission_debits_inr INTEGER NOT NULL DEFAULT 0,
   net_payout_inr INTEGER NOT NULL,
+  previous_payouts_inr INTEGER NOT NULL DEFAULT 0,
+  available_balance_inr INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'PENDING',
   approved_by TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   settled_at TIMESTAMPTZ
 );
+
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS commission_debits_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS previous_payouts_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS available_balance_inr INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_settlements_org_period
+  ON settlements (organization_id, LOWER(period_label));
 
 CREATE TABLE IF NOT EXISTS support_cases (
   id TEXT PRIMARY KEY,

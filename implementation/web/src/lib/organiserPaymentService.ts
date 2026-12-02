@@ -18,6 +18,7 @@ import { getPool } from "./db.ts";
 import { evaluateCommissionForBookingTx, reverseCommissionForBookingTx } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { listBookings } from "./repository.ts";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 
 export async function getOrganiserPaymentProfile(organizationId: string): Promise<OrganiserPaymentProfile> {
   const pool = getPool();
@@ -262,7 +263,7 @@ export function getClaimTokenSecret(): string {
   const isDeployedOrProd =
     process.env.VERCEL === "1" ||
     Boolean(process.env.VERCEL_ENV) ||
-    process.env.NODE_ENV === "production";
+    isProductionRuntime();
   if (configured) {
     if (Buffer.byteLength(configured, "utf8") < 32) {
       throw new Error("NIGHTLIFEZ_AUTH_SECRET must be at least 32 bytes.");

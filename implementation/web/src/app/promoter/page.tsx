@@ -11,7 +11,7 @@ import {
   type PromoterPayout,
   type ReferralLink
 } from "@nightlifez/shared";
-import { AppHeader } from "@/components/AppHeader";
+import { PartnerHeader } from "@/components/PartnerHeader";
 
 interface PortalPayload {
   promoters: Promoter[];
@@ -92,7 +92,7 @@ export default function PromoterSelfServicePortalPage() {
 
   return (
     <div className="min-h-screen pb-14">
-      <AppHeader cities={SEED_CITIES} />
+      <PartnerHeader surfaceLabel="Promoter Partner Portal" />
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-6 sm:px-6">
         <div>
           <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">

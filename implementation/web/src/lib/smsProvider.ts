@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import { isNonProductionEnvironment, isProductionRuntime } from "./runtimeEnv.ts";
+
+export { isNonProductionEnvironment, isProductionRuntime };
 
 export interface SmsOtpDeliveryParams {
   phone: string;
@@ -15,14 +18,6 @@ export interface SmsOtpDeliveryResult {
 export interface SmsOtpProvider {
   readonly name: string;
   sendOtp(params: SmsOtpDeliveryParams): Promise<SmsOtpDeliveryResult>;
-}
-
-export function isProductionRuntime(): boolean {
-  return process.env.VERCEL_ENV === "production";
-}
-
-export function isNonProductionEnvironment(): boolean {
-  return !isProductionRuntime();
 }
 
 export interface SentMockOtpRecord {

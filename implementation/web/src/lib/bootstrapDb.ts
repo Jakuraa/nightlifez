@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import {
   DISCOVERY_CATEGORIES,
-  SEED_CITIES,
+  INDIA_LOCATIONS_CATALOG,
   SEED_EVENTS,
   SEED_FEATURE_FLAGS,
   SEED_NOTIFICATIONS,
@@ -11,6 +11,7 @@ import {
   SYNTHETIC_QA_IDENTITIES
 } from "@nightlifez/shared";
 import { hashPassword } from "./auth.ts";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 
 declare global {
   var __nightlifezSchemaBootstrapped: Promise<void> | undefined;
@@ -85,13 +86,43 @@ ALTER TABLE organizations ADD COLUMN IF NOT EXISTS promoted_event_slugs_json JSO
 
 CREATE TABLE IF NOT EXISTS cities (
   slug TEXT PRIMARY KEY,
+  id TEXT,
   name TEXT NOT NULL,
+  local_name TEXT,
+  aliases_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  country_code TEXT NOT NULL DEFAULT 'IN',
   state TEXT NOT NULL,
+  district TEXT,
+  parent_slug TEXT,
+  location_type TEXT NOT NULL DEFAULT 'CITY',
+  lgd_code TEXT,
+  census_code TEXT,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
   locality TEXT,
-  is_popular BOOLEAN NOT NULL DEFAULT FALSE
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_popular BOOLEAN NOT NULL DEFAULT FALSE,
+  source TEXT NOT NULL DEFAULT 'LGD_2026_12_01',
+  imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS id TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS local_name TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS aliases_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS country_code TEXT NOT NULL DEFAULT 'IN';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS district TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS parent_slug TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS location_type TEXT NOT NULL DEFAULT 'CITY';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS lgd_code TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS census_code TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
 ALTER TABLE cities ADD COLUMN IF NOT EXISTS locality TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'LGD_2026_12_01';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS idx_cities_active_name ON cities (is_active, is_popular DESC, name ASC);
+CREATE INDEX IF NOT EXISTS idx_cities_parent_slug ON cities (parent_slug);
 
 CREATE TABLE IF NOT EXISTS venues (
   slug TEXT PRIMARY KEY,
@@ -454,6 +485,9 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_ledger_entries_org_unsettled
+  ON ledger_entries (organization_id, settlement_id, created_at);
+
 CREATE TABLE IF NOT EXISTS settlements (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL REFERENCES organizations(id),
@@ -461,12 +495,21 @@ CREATE TABLE IF NOT EXISTS settlements (
   gross_inr INTEGER NOT NULL,
   fees_inr INTEGER NOT NULL,
   refunds_inr INTEGER NOT NULL,
+  commission_debits_inr INTEGER NOT NULL DEFAULT 0,
   net_payout_inr INTEGER NOT NULL,
+  previous_payouts_inr INTEGER NOT NULL DEFAULT 0,
+  available_balance_inr INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'PENDING',
   approved_by TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   settled_at TIMESTAMPTZ
 );
+
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS commission_debits_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS previous_payouts_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS available_balance_inr INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_settlements_org_period
+  ON settlements (organization_id, LOWER(period_label));
 
 CREATE TABLE IF NOT EXISTS support_cases (
   id TEXT PRIMARY KEY,
@@ -853,13 +896,64 @@ async function runBootstrap(pool: Pool): Promise<void> {
     await client.query("SELECT pg_advisory_xact_lock(9283746501)");
     await client.query(DDL_STATEMENTS);
 
-    for (const city of SEED_CITIES) {
-      await client.query(
-        `INSERT INTO cities (slug, name, state, locality, is_popular)
-         VALUES ($1,$2,$3,$4,$5)
-         ON CONFLICT (slug) DO UPDATE SET locality = COALESCE(cities.locality, EXCLUDED.locality)`,
-        [city.slug, city.name, city.state, city.locality ?? null, city.isPopular]
-      );
+    const existingCityCountRes = await client.query(
+      "SELECT COUNT(*)::int AS cnt FROM cities WHERE source LIKE 'LGD_%' OR source = 'CURATED_LOCALITY'"
+    );
+    const existingLgdCount = Number(existingCityCountRes.rows[0]?.cnt ?? 0);
+    if (existingLgdCount < INDIA_LOCATIONS_CATALOG.length - 10) {
+      const chunkSize = 800;
+      for (let i = 0; i < INDIA_LOCATIONS_CATALOG.length; i += chunkSize) {
+        const slice = INDIA_LOCATIONS_CATALOG.slice(i, i + chunkSize);
+        const vals: unknown[] = [];
+        const phs: string[] = [];
+        slice.forEach((c, idx) => {
+          const off = idx * 17;
+          phs.push(
+            `($${off + 1},$${off + 2},$${off + 3},$${off + 4},$${off + 5}::jsonb,$${off + 6},$${off + 7},$${off + 8},$${off + 9},$${off + 10},$${off + 11},$${off + 12},$${off + 13},$${off + 14},$${off + 15},$${off + 16},$${off + 17})`
+          );
+          vals.push(
+            c.id ?? c.slug,
+            c.slug,
+            c.name,
+            c.localName ?? null,
+            JSON.stringify(c.aliases ?? []),
+            c.countryCode ?? "IN",
+            c.state,
+            c.district ?? null,
+            c.parentSlug ?? null,
+            c.locationType ?? "TOWN",
+            c.lgdCode ?? null,
+            c.censusCode ?? null,
+            c.latitude ?? null,
+            c.longitude ?? null,
+            c.locality ?? null,
+            c.isPopular,
+            c.source ?? "LGD_2026_12_01"
+          );
+        });
+        await client.query(
+          `INSERT INTO cities (
+             id, slug, name, local_name, aliases_json, country_code, state, district,
+             parent_slug, location_type, lgd_code, census_code, latitude, longitude,
+             locality, is_popular, source
+           ) VALUES ${phs.join(",")}
+           ON CONFLICT (slug) DO UPDATE SET
+             id = COALESCE(cities.id, EXCLUDED.id),
+             local_name = COALESCE(cities.local_name, EXCLUDED.local_name),
+             aliases_json = CASE WHEN jsonb_array_length(cities.aliases_json) = 0 THEN EXCLUDED.aliases_json ELSE cities.aliases_json END,
+             district = COALESCE(cities.district, EXCLUDED.district),
+             parent_slug = COALESCE(cities.parent_slug, EXCLUDED.parent_slug),
+             location_type = COALESCE(EXCLUDED.location_type, cities.location_type),
+             lgd_code = COALESCE(cities.lgd_code, EXCLUDED.lgd_code),
+             census_code = COALESCE(cities.census_code, EXCLUDED.census_code),
+             latitude = COALESCE(cities.latitude, EXCLUDED.latitude),
+             longitude = COALESCE(cities.longitude, EXCLUDED.longitude),
+             locality = COALESCE(cities.locality, EXCLUDED.locality),
+             is_popular = EXCLUDED.is_popular OR cities.is_popular,
+             source = EXCLUDED.source`,
+          vals
+        );
+      }
     }
 
     for (const cat of DISCOVERY_CATEGORIES) {
@@ -869,7 +963,7 @@ async function runBootstrap(pool: Pool): Promise<void> {
       );
     }
 
-    if (process.env.VERCEL_ENV === "production") {
+    if (isProductionRuntime()) {
       const qaUserIds = SYNTHETIC_QA_IDENTITIES.map((user) => user.id);
       await client.query("DELETE FROM sessions WHERE user_id = ANY($1::text[])", [qaUserIds]);
       await client.query("DELETE FROM role_assignments WHERE user_id = ANY($1::text[])", [qaUserIds]);

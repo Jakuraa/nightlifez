@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SEED_CITIES, type PulseEvent, type TicketPass, type TicketScanLog } from "@nightlifez/shared";
-import { AppHeader } from "@/components/AppHeader";
+import { PartnerHeader } from "@/components/PartnerHeader";
 
 interface OfflineQueueItem {
   clientScanId: string;
@@ -185,7 +185,7 @@ export default function StaffScannerPage() {
 
   return (
     <div className="min-h-screen pb-14">
-      <AppHeader cities={SEED_CITIES} />
+      <PartnerHeader surfaceLabel="Staff & Box-Office Scanner" />
       <main className="mx-auto max-w-5xl space-y-6 px-3 py-6 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
