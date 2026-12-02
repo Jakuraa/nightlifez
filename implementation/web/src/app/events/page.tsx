@@ -3,7 +3,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { ArtistCard, EmptyState } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
 import { listArtists, listCitiesAndEvents } from "@/lib/repository";
-import type { EventQueryInput } from "@nightlifez/shared";
+import { findLocationBySlug, type EventQueryInput } from "@nightlifez/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +90,9 @@ export default async function EventsPage({
     return `/events?${params.toString()}`;
   }
 
+  const activeLoc = city === "all" ? null : cities.find((c) => c.slug === city) ?? findLocationBySlug(city);
+  const parentLoc = activeLoc?.parentSlug ? findLocationBySlug(activeLoc.parentSlug) : null;
+
   return (
     <div className="min-h-screen pb-14">
       <AppHeader cities={cities} selectedCity={city} />
@@ -101,7 +104,11 @@ export default async function EventsPage({
               Discover Live Events
             </h1>
             <p className="mt-1 text-sm text-[#5e6473]">
-              Concerts, festivals, comedy specials & nightlife curated for you.
+              {activeLoc
+                ? parentLoc
+                  ? `${activeLoc.name} · Showing live events in ${parentLoc.name}, ${activeLoc.state}`
+                  : `${activeLoc.name}${activeLoc.state ? `, ${activeLoc.state}` : ""} · Concerts, festivals, comedy & nightlife`
+                : "Concerts, festivals, comedy specials & nightlife curated for you."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import type { City } from "@nightlifez/shared";
+import { findLocationBySlug, type City } from "@nightlifez/shared";
+import { LocationDirectoryModal } from "./LocationDirectoryModal";
 
 interface AppHeaderProps {
     cities: City[];
@@ -25,18 +26,22 @@ export function AppHeader({ cities, selectedCity = "all" }: AppHeaderProps) {
     const [searchQuery, setSearchQuery] = useState("");
     const [searchScope, setSearchScope] = useState("all");
 
-    const activeCity = cities.find((c) => c.slug === selectedCity);
+    const activeCity = cities.find((c) => c.slug === selectedCity) ?? findLocationBySlug(selectedCity);
+    const parentCity = activeCity?.parentSlug ? findLocationBySlug(activeCity.parentSlug) : null;
     const activeCityLabel = selectedCity === "all" ? "All Cities" : activeCity?.name ?? selectedCity;
     const activeLocality =
         selectedCity === "all"
             ? "India · Pan-city discovery"
-            : activeCity?.locality ?? activeCity?.state ?? "";
+            : parentCity
+                ? `${parentCity.name} · ${activeCity?.state ?? ""}`
+                : activeCity?.locality ?? (activeCity?.district && activeCity.district !== activeCity.name ? `${activeCity.district}, ${activeCity.state}` : activeCity?.state ?? "");
 
     function chooseCity(slug: string) {
         setCityModalOpen(false);
-        const base = pathname === "/events" || pathname === "/trips" || pathname === "/memberships"
-            ? pathname
-            : "/";
+        const base =
+            pathname === "/events" || pathname === "/trips" || pathname === "/memberships" || pathname === "/search"
+                ? pathname
+                : "/";
         router.push(slug === "all" ? base : `${base}?city=${encodeURIComponent(slug)}`);
     }
 
@@ -50,6 +55,7 @@ export function AppHeader({ cities, selectedCity = "all" }: AppHeaderProps) {
     }
 
     return (
+        <>
         <header className="sticky top-0 z-40 border-b border-[#e4e6f0] bg-white/95 backdrop-blur-md">
             {/* Primary Header Row */}
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 sm:px-6 lg:flex-nowrap lg:gap-4">
@@ -190,59 +196,16 @@ export function AppHeader({ cities, selectedCity = "all" }: AppHeaderProps) {
                     );
                 })}
             </nav>
-
-            {/* City Selector Dialog / Bottom Sheet */}
-            {cityModalOpen ? (
-                <div
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="Select City"
-                    className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
-                >
-                    <div className="w-full max-w-lg rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
-                        <div className="flex items-center justify-between border-b border-[#e4e6f0] pb-3">
-                            <div>
-                                <h2 className="text-base font-extrabold text-[#111319]">Select Location</h2>
-                                <p className="text-xs text-[#5e6473]">Personalize events, nightlife &amp; live experiences</p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setCityModalOpen(false)}
-                                className="rounded-full bg-[#f6f7fb] px-3 py-1.5 text-xs font-bold text-[#111319] hover:bg-[#e4e6f0]"
-                            >
-                                Close
-                            </button>
-                        </div>
-                        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                            <button
-                                type="button"
-                                onClick={() => chooseCity("all")}
-                                className={`rounded-2xl border p-3 text-left transition ${selectedCity === "all"
-                                    ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
-                                    : "border-[#e4e6f0] hover:border-[#5b3df5]"
-                                    }`}
-                            >
-                                <div className="text-sm font-bold">All Cities</div>
-                                <div className="text-[11px] text-[#5e6473]">Pan-India</div>
-                            </button>
-                            {cities.map((c) => (
-                                <button
-                                    key={c.slug}
-                                    type="button"
-                                    onClick={() => chooseCity(c.slug)}
-                                    className={`rounded-2xl border p-3 text-left transition ${selectedCity === c.slug
-                                        ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
-                                        : "border-[#e4e6f0] hover:border-[#5b3df5]"
-                                        }`}
-                                >
-                                    <div className="text-sm font-bold">{c.name}</div>
-                                    <div className="truncate text-[11px] text-[#5e6473]">{c.locality ?? c.state}</div>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                </div>
-            ) : null}
         </header>
+
+        {/* City Selector Dialog / A-Z India Directory (outside backdrop-blur header so fixed inset-0 is viewport-relative) */}
+        <LocationDirectoryModal
+            open={cityModalOpen}
+            onClose={() => setCityModalOpen(false)}
+            selectedCity={selectedCity}
+            initialPopular={cities}
+            onSelectCity={(slug) => chooseCity(slug)}
+        />
+        </>
     );
 }

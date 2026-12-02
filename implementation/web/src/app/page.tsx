@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { DISCOVERY_CATEGORIES, formatInr } from "@nightlifez/shared";
+import { DISCOVERY_CATEGORIES, findLocationBySlug, formatInr } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 import {
   ArtistCard,
@@ -41,8 +41,14 @@ export default async function HomePage({
     listCollections()
   ]);
 
+  const activeLoc = city === "all" ? null : cities.find((c) => c.slug === city) ?? findLocationBySlug(city);
+  const parentLoc = activeLoc?.parentSlug ? findLocationBySlug(activeLoc.parentSlug) : null;
   const activeCityName =
-    city === "all" ? "Your City" : cities.find((c) => c.slug === city)?.name ?? city;
+    city === "all"
+      ? "Your City"
+      : parentLoc
+      ? `${activeLoc?.name ?? city} (${parentLoc.name})`
+      : activeLoc?.name ?? city;
 
   const featured = events.filter((e) => e.isFeatured);
   const featuredIds = new Set(featured.map((e) => e.id));
