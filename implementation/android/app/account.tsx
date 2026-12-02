@@ -5,12 +5,12 @@ import {
   COUNTRY_DIAL_CODES,
   DEFAULT_COUNTRY_CODE,
   DISCOVERY_CATEGORIES,
-  hasPermission,
   NIGHTLIFEZ_TOKENS,
-  SEED_CITIES,
+  type City,
   type OtpRequestResult,
   type QaIdentitySpec
 } from "@nightlifez/shared";
+import { resolveAndroidRoleEntryPoints } from "../src/lib/roles";
 import { useNativeSession } from "../src/lib/session";
 
 type AuthStep = "phone" | "otp" | "onboarding";
@@ -18,8 +18,11 @@ type AuthStep = "phone" | "otp" | "onboarding";
 export default function AndroidAccountScreen() {
   const router = useRouter();
   const {
+    client,
     session,
     apiBaseUrl,
+    configError,
+    qaToolsEnabled,
     setApiBaseUrl,
     savedEventSlugs,
     notifications,
@@ -41,8 +44,9 @@ export default function AndroidAccountScreen() {
   const [fullName, setFullName] = useState(session.user?.fullName ?? "");
   const [email, setEmail] = useState(session.user?.email ?? "");
   const [citySlug, setCitySlug] = useState(session.user?.preferredCitySlug ?? "bengaluru");
+  const [popularCities, setPopularCities] = useState<City[]>([]);
   const [interests, setInterests] = useState<string[]>(
-    session.user?.favoriteCategories ?? ["concerts", "dining"]
+    session.user?.favoriteCategories ?? ["concerts", "nightlife"]
   );
   const [serverUrlInput, setServerUrlInput] = useState(apiBaseUrl);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -51,8 +55,7 @@ export default function AndroidAccountScreen() {
 
   const otpInputRef = useRef<TextInput>(null);
 
-  const canAccessStaff =
-    session.user !== null && hasPermission(session.assignments, "staff:events:read");
+  const roleRouting = resolveAndroidRoleEntryPoints(session.assignments, session.roles);
 
   useEffect(() => {
     if (resendCountdown <= 0) return;
@@ -63,6 +66,18 @@ export default function AndroidAccountScreen() {
   }, [resendCountdown]);
 
   useEffect(() => {
+    if (!apiBaseUrl || configError) return;
+    client
+      .getLocations({ popular: true, country: "IN", limit: 14 })
+      .then((res) => setPopularCities(res.popular ?? []))
+      .catch(() => {});
+  }, [client, apiBaseUrl, configError]);
+
+  useEffect(() => {
+    if (!qaToolsEnabled || !apiBaseUrl) {
+      setQaDirectory([]);
+      return;
+    }
     (async () => {
       try {
         const res = await fetch(`${apiBaseUrl}/api/auth/qa-directory`);
@@ -74,7 +89,7 @@ export default function AndroidAccountScreen() {
         // Ignore if offline or production
       }
     })();
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, qaToolsEnabled]);
 
   function toggleInterest(key: string) {
     setInterests((prev) =>
@@ -166,6 +181,11 @@ export default function AndroidAccountScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {configError ? (
+        <View style={styles.card}>
+          <Text style={styles.errorText}>{configError}</Text>
+        </View>
+      ) : null}
       {authStep === "onboarding" && session.user ? (
         <View style={styles.card}>
           <Text style={styles.badge}>PHONE VERIFIED · {session.user.phone}</Text>
@@ -276,7 +296,7 @@ export default function AndroidAccountScreen() {
                   </Pressable>
                 </View>
 
-                {challenge?.previewSyntheticOtp ? (
+                {qaToolsEnabled && challenge?.previewSyntheticOtp ? (
                   <View style={styles.previewOtpBox}>
                     <Text style={styles.previewOtpText}>
                       Preview QA OTP: {challenge.previewSyntheticOtp}
@@ -327,7 +347,7 @@ export default function AndroidAccountScreen() {
             )}
           </View>
 
-          {qaDirectory.length > 0 ? (
+          {qaToolsEnabled && qaDirectory.length > 0 ? (
             <View style={styles.card}>
               <Text style={styles.badge}>NON-PRODUCTION QA DIRECTORY</Text>
               <Text style={styles.sectionTitle}>Tap an identity to test</Text>
@@ -363,15 +383,27 @@ export default function AndroidAccountScreen() {
             {session.user.email ? ` · ${session.user.email}` : ""}
           </Text>
 
+          {roleRouting.hasWebOnlyPlatformRole ? (
+            <View style={styles.previewOtpBox}>
+              <Text style={styles.previewOtpText}>
+                Super Admin &amp; platform governance stays web-only on admin.nightlifez.com.
+              </Text>
+            </View>
+          ) : null}
+
+          <Text style={styles.label}>Role Workspaces</Text>
           <View style={styles.actionsRow}>
-            <Pressable onPress={() => router.push("/bookings")} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>Ticket Wallet</Text>
-            </Pressable>
-            {canAccessStaff ? (
-              <Pressable onPress={() => router.push("/staff")} style={styles.primaryPillBtn}>
-                <Text style={styles.primaryPillText}>Open Staff QR Scanner</Text>
+            {roleRouting.entries.map((entry) => (
+              <Pressable
+                key={entry.key}
+                onPress={() => router.push(entry.route as never)}
+                style={entry.roleGroup === "ATTENDEE" ? styles.secondaryBtn : styles.primaryPillBtn}
+              >
+                <Text style={entry.roleGroup === "ATTENDEE" ? styles.secondaryBtnText : styles.primaryPillText}>
+                  {entry.label}
+                </Text>
               </Pressable>
-            ) : null}
+            ))}
           </View>
 
           <Pressable
@@ -391,7 +423,7 @@ export default function AndroidAccountScreen() {
       <View style={styles.card}>
         <Text style={styles.label}>Preferred City</Text>
         <View style={styles.chips}>
-          {SEED_CITIES.map((c) => (
+          {popularCities.map((c) => (
             <Pressable
               key={c.slug}
               onPress={() => setCitySlug(c.slug)}
@@ -444,24 +476,27 @@ export default function AndroidAccountScreen() {
         ))}
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.label}>API Endpoint (Preview / Sandbox)</Text>
-        <TextInput
-          value={serverUrlInput}
-          onChangeText={setServerUrlInput}
-          autoCapitalize="none"
-          style={styles.input}
-        />
-        <Pressable
-          onPress={() => {
-            void setApiBaseUrl(serverUrlInput);
-            setStatusMsg("API endpoint updated.");
-          }}
-          style={styles.secondaryBtn}
-        >
-          <Text style={styles.secondaryBtnText}>Save Endpoint</Text>
-        </Pressable>
-      </View>
+      {qaToolsEnabled ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>API Endpoint (Dev / QA Only)</Text>
+          <TextInput
+            value={serverUrlInput}
+            onChangeText={setServerUrlInput}
+            autoCapitalize="none"
+            style={styles.input}
+          />
+          <Pressable
+            onPress={() => {
+              void setApiBaseUrl(serverUrlInput)
+                .then(() => setStatusMsg("API endpoint updated."))
+                .catch((err) => setErrorMsg(err instanceof Error ? err.message : "Failed"));
+            }}
+            style={styles.secondaryBtn}
+          >
+            <Text style={styles.secondaryBtnText}>Save Endpoint</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -545,7 +580,7 @@ const styles = StyleSheet.create({
   },
   btnDisabled: { opacity: 0.5 },
   saveBtnText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
-  actionsRow: { flexDirection: "row", gap: 8, marginTop: 4 },
+  actionsRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
   secondaryBtn: {
     borderWidth: 1,
     borderColor: NIGHTLIFEZ_TOKENS.colors.border,

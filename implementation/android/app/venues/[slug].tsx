@@ -1,13 +1,62 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { NIGHTLIFEZ_TOKENS, SEED_EVENTS, SEED_VENUES } from "@nightlifez/shared";
+import { NIGHTLIFEZ_TOKENS, type PulseEvent, type Venue } from "@nightlifez/shared";
 import { NativeEventCard } from "../../src/components/NativeDiscovery";
+import { useNativeSession } from "../../src/lib/session";
 
 export default function NativeVenueDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
-  const venue = SEED_VENUES.find((v) => v.slug === slug) ?? SEED_VENUES[0];
-  const upcoming = SEED_EVENTS.filter((e) => e.venueSlug === venue.slug);
+  const { client, configError } = useNativeSession();
+  const [venue, setVenue] = useState<Venue | null>(null);
+  const [upcoming, setUpcoming] = useState<PulseEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  async function loadVenue() {
+    if (!slug) return;
+    if (configError) {
+      setError(configError);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await client.getVenueBySlug(slug);
+      setVenue(res.venue);
+      setUpcoming(res.upcomingEvents ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load venue guide");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadVenue();
+  }, [slug, client, configError]);
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color={NIGHTLIFEZ_TOKENS.colors.primary} />
+        <Text style={styles.meta}>Loading venue guide...</Text>
+      </View>
+    );
+  }
+
+  if (error || !venue) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorText}>{error ?? "Venue not found."}</Text>
+        <Pressable onPress={() => void loadVenue()} style={styles.retryBtn}>
+          <Text style={styles.retryText}>Retry</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -63,6 +112,10 @@ export default function NativeVenueDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 },
+  errorText: { fontSize: 13, fontWeight: "700", color: "#DC2626", textAlign: "center" },
+  retryBtn: { backgroundColor: NIGHTLIFEZ_TOKENS.colors.primary, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8 },
+  retryText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
   container: { flex: 1, backgroundColor: NIGHTLIFEZ_TOKENS.colors.surfaceMuted },
   content: { padding: 16, gap: 14, paddingBottom: 36 },
   card: {

@@ -30,7 +30,7 @@ function NativeQrMatrix({ code }: { code: string }) {
 
 export default function AndroidBookingsWalletScreen() {
   const router = useRouter();
-  const { client, session, localBookings, cancelLocalOrRemoteBooking } = useNativeSession();
+  const { client, session, localBookings, cancelRemoteBooking } = useNativeSession();
   const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
   const [remoteBookings, setRemoteBookings] = useState<BookingRecord[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -45,8 +45,25 @@ export default function AndroidBookingsWalletScreen() {
 
   const merged = [...remoteBookings, ...localBookings.filter((lb) => !remoteBookings.some((rb) => rb.id === lb.id))];
   const visible = merged.filter((b) =>
-    tab === "upcoming" ? b.status === "CONFIRMED_DEMO" || b.status === "REFUND_PENDING" : b.status === "CANCELLED" || b.status === "REFUNDED"
+    tab === "upcoming"
+      ? b.status === "CONFIRMED_DEMO" ||
+        b.status === "AWAITING_PAYMENT_VERIFICATION" ||
+        b.status === "APPROVED_AWAITING_PAYMENT" ||
+        b.status === "PENDING_APPROVAL" ||
+        b.status === "REFUND_PENDING"
+      : b.status === "CANCELLED" || b.status === "REFUNDED" || b.status === "REJECTED" || b.status === "EXPIRED"
   );
+
+  async function handleCancel(bookingId: string) {
+    setNotice(null);
+    try {
+      const updated = await cancelRemoteBooking(bookingId);
+      setRemoteBookings((prev) => prev.map((b) => (b.id === bookingId ? updated : b)));
+      setNotice("Booking cancelled on server.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not cancel booking on server.");
+    }
+  }
 
   async function requestRefund(bookingId: string) {
     setNotice(null);
@@ -54,7 +71,7 @@ export default function AndroidBookingsWalletScreen() {
       await client.requestRefund(bookingId, "Requested from Android ticket wallet");
       setNotice("Refund request submitted.");
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not submit refund offline.");
+      setNotice(err instanceof Error ? err.message : "Could not submit refund on server.");
     }
   }
 
@@ -135,7 +152,7 @@ export default function AndroidBookingsWalletScreen() {
                     <Text style={styles.refundText}>Refund</Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => void cancelLocalOrRemoteBooking(b.id)}
+                    onPress={() => void handleCancel(b.id)}
                     style={styles.cancelBtn}
                   >
                     <Text style={styles.cancelText}>Cancel</Text>
