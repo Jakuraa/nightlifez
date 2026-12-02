@@ -1,5 +1,5 @@
-import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { launchPortableChromium } from "./e2e-browser.mjs";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const DEMO_PASS = process.env.NIGHTLIFEZ_SANDBOX_DEMO_PASSWORD ?? "NightlifezDemo#2026";
@@ -17,8 +17,7 @@ const VIEWPORTS = [
 ];
 
 async function run() {
-  const executablePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const browser = await launchPortableChromium();
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import jsQR from "jsqr";
 import { PNG } from "pngjs";
-import { chromium } from "playwright";
+import { launchPortableChromium } from "./e2e-browser.mjs";
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3100";
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR || "";
@@ -25,7 +25,7 @@ async function loginWithPhoneOtp(page, phone) {
 }
 
 async function runOrganizerOsE2E() {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchPortableChromium();
   const uniq = String(Date.now()).slice(-5);
   const promoCode = `OSPRO${uniq}`;
   const vanitySlug = `os-link-${uniq}`;
