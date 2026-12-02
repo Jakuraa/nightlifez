@@ -8,6 +8,7 @@ import {
   type BookingQuestion,
   type BookingQuestionType,
   type BookingRecord,
+  type EventRsvpRecord,
   type Organization,
   type PulseEvent
 } from "@nightlifez/shared";
@@ -293,6 +294,7 @@ export function OrganiserGuestListPanel({
   const [guestType, setGuestType] = useState<"WALK_IN_CASH" | "VIP" | "COMPLIMENTARY">("WALK_IN_CASH");
   const [csvText, setCsvText] = useState("name,email,phone,tier,type\n");
   const [eventQuestions, setEventQuestions] = useState<BookingQuestion[]>([]);
+  const [eventRsvps, setEventRsvps] = useState<EventRsvpRecord[]>([]);
   const [importSummary, setImportSummary] = useState<string | null>(null);
   const [importRowErrors, setImportRowErrors] = useState<{ lineNumber: number; message: string }[]>([]);
   const [importDuplicates, setImportDuplicates] = useState<{ lineNumber: number; email: string; reason: string }[]>([]);
@@ -312,6 +314,12 @@ export function OrganiserGuestListPanel({
           setEventQuestions(qs);
         })
         .catch(() => setEventQuestions([]));
+      fetch(`/api/organiser/events/${encodeURIComponent(activeEvent.id)}/rsvps`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          setEventRsvps(Array.isArray(json?.rsvps) ? (json.rsvps as EventRsvpRecord[]) : []);
+        })
+        .catch(() => setEventRsvps([]));
     }
   }, [activeEvent, tierId]);
 
@@ -543,6 +551,48 @@ export function OrganiserGuestListPanel({
             Validate & Import Guest List
           </button>
         </form>
+      </div>
+
+      <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
+        <h3 className="text-base font-extrabold text-[#111319]">
+          Free RSVP &amp; Waitlist Roster ({eventRsvps.length})
+        </h3>
+        <div className="mt-3 space-y-2 text-xs">
+          {eventRsvps.length === 0 ? (
+            <p className="text-[#5e6473]">No free RSVPs recorded for this event yet.</p>
+          ) : (
+            eventRsvps.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f6f7fb] p-3">
+                <div>
+                  <span className="font-mono font-bold text-[#111322]">{r.passCode}</span> ·{" "}
+                  <span>{r.phone}</span> · {r.guestCount} guest(s) ·{" "}
+                  <span className="font-bold text-[#5b3df5]">{r.status}</span>
+                </div>
+                {r.status === "CONFIRMED" || r.status === "WAITLISTED" ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!activeEvent) return;
+                      const res = await fetch(`/api/organiser/events/${encodeURIComponent(activeEvent.id)}/rsvps`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ rsvpId: r.id, action: "CANCEL" })
+                      });
+                      if (res.ok) {
+                        const refresh = await fetch(`/api/organiser/events/${encodeURIComponent(activeEvent.id)}/rsvps`).then((x) => x.json());
+                        setEventRsvps(refresh.rsvps ?? []);
+                        await onUpdated("RSVP cancelled (waitlist auto-promoted if eligible).");
+                      }
+                    }}
+                    className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-bold text-red-700"
+                  >
+                    Cancel RSVP
+                  </button>
+                ) : null}
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </section>
   );

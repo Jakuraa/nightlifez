@@ -330,14 +330,23 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
   const [members, setMembers] = useState<MembershipRecord[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("Nightlife & Social");
+  const [colourTag, setColourTag] = useState("#5B3DF5");
+  const [capacity, setCapacity] = useState("");
+  const [status, setStatus] = useState<"PUBLISHED" | "DRAFT">("PUBLISHED");
   const [priceInr, setPriceInr] = useState("1999");
   const [durationDays, setDurationDays] = useState("90");
-  const [perksText, setPerksText] = useState("Priority entry, Member-only drops, Private WhatsApp group");
+  const [perksText, setPerksText] = useState("Priority entry, Member-only drops, Private community circle");
   const [inviteUrl, setInviteUrl] = useState("https://chat.whatsapp.com/nightlifez-vip-circle");
+  const [telegramUrl, setTelegramUrl] = useState("");
+  const [discordUrl, setDiscordUrl] = useState("");
+  const [linkDraftByPlan, setLinkDraftByPlan] = useState<
+    Record<string, { platform: "WHATSAPP_GROUP" | "TELEGRAM_GROUP" | "DISCORD_SERVER" | "CUSTOM"; label: string; inviteUrl: string }>
+  >({});
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/organiser/memberships?organizationId=${encodeURIComponent(org.id)}`);
+    const res = await fetch(`/api/organiser/exclusive-access?organizationId=${encodeURIComponent(org.id)}`);
     if (res.ok) {
       const data = await res.json();
       setPlans(data.plans ?? []);
@@ -352,70 +361,275 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
   async function handleCreatePlan(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const res = await fetch("/api/organiser/memberships", {
+    const accessLinks = [
+      {
+        platform: "WHATSAPP_GROUP",
+        label: "WhatsApp Inner Circle",
+        inviteUrl,
+        isActive: true
+      },
+      ...(telegramUrl.trim()
+        ? [{ platform: "TELEGRAM_GROUP", label: "Telegram Channel", inviteUrl: telegramUrl.trim(), isActive: true }]
+        : []),
+      ...(discordUrl.trim()
+        ? [{ platform: "DISCORD_SERVER", label: "Discord Lounge", inviteUrl: discordUrl.trim(), isActive: true }]
+        : [])
+    ];
+    const res = await fetch("/api/organiser/exclusive-access", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         organizationId: org.id,
         name,
         description,
+        category,
+        colourTag,
+        capacity: capacity.trim() ? Number(capacity) : null,
+        status,
         priceInr: Number(priceInr),
         durationDays: Number(durationDays),
         perks: perksText.split(",").map((s) => s.trim()).filter(Boolean),
-        privateInviteUrl: inviteUrl
+        privateInviteUrl: inviteUrl,
+        accessLinks
       })
     });
     const json = await res.json();
     if (!res.ok) {
-      setError(json?.error ?? "Could not create plan");
+      setError(json?.error ?? "Could not create Exclusive Access plan");
       return;
     }
     setName("");
     setDescription("");
+    setTelegramUrl("");
+    setDiscordUrl("");
     await load();
-    await onUpdated(`Membership plan "${json.plan.name}" created.`);
+    await onUpdated(`Exclusive Access plan "${json.plan.name}" created.`);
   }
 
-  async function handleMemberAction(membershipId: string, action: "ACTIVATE" | "REJECT" | "SEND_REMINDER" | "EXPIRE") {
-    const res = await fetch("/api/organiser/memberships", {
+  async function handlePlanLifecycle(planId: string, planAction: "PUBLISH" | "UNPUBLISH" | "ARCHIVE" | "DELETE") {
+    setError(null);
+    const res = await fetch("/api/organiser/exclusive-access", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ organizationId: org.id, planId, planAction })
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error ?? "Plan lifecycle update failed.");
+      return;
+    }
+    await load();
+    await onUpdated(`Exclusive Access plan updated (${planAction}).`);
+  }
+
+  async function handleLinkAction(
+    planId: string,
+    linkAction: "ADD" | "ROTATE" | "TOGGLE" | "REMOVE",
+    linkId?: string,
+    overrideUrl?: string
+  ) {
+    setError(null);
+    const draft = linkDraftByPlan[planId];
+    const res = await fetch("/api/organiser/exclusive-access", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        organizationId: org.id,
+        planId,
+        linkAction,
+        linkId,
+        linkInput:
+          linkAction === "ADD" && draft
+            ? { ...draft, isActive: true }
+            : linkAction === "ROTATE" && overrideUrl
+            ? { platform: "CUSTOM", label: "Rotated Link", inviteUrl: overrideUrl, isActive: true }
+            : undefined
+      })
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error ?? "Link update failed.");
+      return;
+    }
+    await load();
+    await onUpdated(`Protected access links updated (${linkAction}).`);
+  }
+
+  async function handleMemberAction(
+    membershipId: string,
+    action: "ACTIVATE" | "REJECT" | "REVOKE" | "SEND_REMINDER" | "EXPIRE"
+  ) {
+    const res = await fetch("/api/organiser/exclusive-access", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ organizationId: org.id, membershipId, action })
     });
     if (res.ok) {
       await load();
-      await onUpdated(`Membership updated (${action}).`);
+      await onUpdated(`Exclusive Access member updated (${action}).`);
     }
   }
 
   return (
     <section className="space-y-4">
       <form onSubmit={handleCreatePlan} className="space-y-3 rounded-2xl border border-[#e4e6f0] bg-white p-5">
-        <h2 className="text-base font-extrabold text-[#111319]">Create Membership Plan &amp; Gated Invite Link</h2>
+        <h2 className="text-base font-extrabold text-[#111319]">
+          Create Exclusive Access Plan &amp; Protected Community Links
+        </h2>
         {error ? <p className="text-xs font-bold text-[#dc2626]">{error}</p> : null}
         <div className="grid gap-2.5 sm:grid-cols-3">
           <input type="text" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Plan name (e.g. Inner Circle)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
           <input type="number" required value={priceInr} onChange={(e) => setPriceInr(e.target.value)} placeholder="Price INR" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
           <input type="number" required value={durationDays} onChange={(e) => setDurationDays(e.target.value)} placeholder="Duration (days)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
         </div>
-        <input type="text" required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Plan description" className="w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <input type="text" required value={perksText} onChange={(e) => setPerksText(e.target.value)} placeholder="Perks (comma-separated)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
-          <input type="url" required value={inviteUrl} onChange={(e) => setInviteUrl(e.target.value)} placeholder="Gated private invite URL (unlocked only when active)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
+        <div className="grid gap-2.5 sm:grid-cols-4">
+          <input type="text" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category (e.g. Music, Art)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
+          <label className="flex items-center gap-2 rounded-xl border border-[#e4e6f0] px-3 py-1.5 text-xs">
+            <span className="text-[#5e6473]">Tag Colour</span>
+            <input type="color" value={colourTag} onChange={(e) => setColourTag(e.target.value)} className="h-6 w-8 cursor-pointer rounded" />
+          </label>
+          <input type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} placeholder="Capacity (optional)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
+          <select value={status} onChange={(e) => setStatus(e.target.value as "PUBLISHED" | "DRAFT")} className="rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-xs font-bold">
+            <option value="PUBLISHED">Publish Immediately</option>
+            <option value="DRAFT">Save as Draft</option>
+          </select>
         </div>
-        <button type="submit" className="rounded-xl bg-[#5b3df5] px-5 py-2 text-xs font-extrabold text-white">Create Membership Plan</button>
+        <input type="text" required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Plan description" className="w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
+        <input type="text" required value={perksText} onChange={(e) => setPerksText(e.target.value)} placeholder="Perks (comma-separated)" className="w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <input type="url" required value={inviteUrl} onChange={(e) => setInviteUrl(e.target.value)} placeholder="Primary WhatsApp group URL" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
+          <input type="url" value={telegramUrl} onChange={(e) => setTelegramUrl(e.target.value)} placeholder="Optional Telegram invite URL" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
+          <input type="url" value={discordUrl} onChange={(e) => setDiscordUrl(e.target.value)} placeholder="Optional Discord invite URL" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
+        </div>
+        <button type="submit" className="rounded-xl bg-[#5b3df5] px-5 py-2 text-xs font-extrabold text-white">
+          Create Exclusive Access Plan
+        </button>
       </form>
 
       <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
-        <h3 className="text-sm font-extrabold text-[#111319]">Plans ({plans.length}) &amp; Members ({members.length})</h3>
+        <h3 className="text-sm font-extrabold text-[#111319]">
+          Exclusive Access Plans ({plans.length}) &amp; Protected Link Management
+        </h3>
+        <div className="mt-3 space-y-3 text-xs">
+          {plans.map((p) => {
+            const draft = linkDraftByPlan[p.id] ?? { platform: "WHATSAPP_GROUP", label: "", inviteUrl: "" };
+            return (
+              <div key={p.id} className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-[#f7f6fc] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: p.colourTag || "#5B3DF5" }} />
+                    <span className="font-extrabold text-[#111319]">{p.name}</span>
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold">{p.category}</span>
+                    <span className="rounded-full bg-[#efeafe] px-2 py-0.5 text-[10px] font-bold text-[#5b3df5]">{p.status}</span>
+                    <span className="text-[#5e6473]">{formatInr(p.priceInr)} · {p.durationDays}d</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {p.status !== "PUBLISHED" ? (
+                      <button type="button" onClick={() => void handlePlanLifecycle(p.id, "PUBLISH")} className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white">Publish</button>
+                    ) : (
+                      <button type="button" onClick={() => void handlePlanLifecycle(p.id, "UNPUBLISH")} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-bold">Unpublish</button>
+                    )}
+                    <button type="button" onClick={() => void handlePlanLifecycle(p.id, "ARCHIVE")} className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-bold text-amber-900">Archive</button>
+                    <button type="button" onClick={() => void handlePlanLifecycle(p.id, "DELETE")} className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-bold text-red-700">Delete</button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {(p.accessLinks ?? []).map((lnk) => (
+                    <div key={lnk.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-1.5">
+                      <div className="truncate">
+                        <span className="font-bold">{lnk.label}</span>{" "}
+                        <span className="text-[10px] text-[#5e6473]">({lnk.platform})</span>{" "}
+                        <span className="font-mono text-[11px] text-[#5b3df5]">{lnk.inviteUrl}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button type="button" onClick={() => void handleLinkAction(p.id, "TOGGLE", lnk.id)} className="rounded border px-2 py-0.5 font-semibold">
+                          {lnk.isActive ? "Active" : "Paused"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rotated = `${lnk.inviteUrl.split("?")[0]}?v=${Date.now().toString(36)}`;
+                            void handleLinkAction(p.id, "ROTATE", lnk.id, rotated);
+                          }}
+                          className="rounded border px-2 py-0.5 font-semibold"
+                        >
+                          Rotate Link
+                        </button>
+                        <button type="button" onClick={() => void handleLinkAction(p.id, "REMOVE", lnk.id)} className="rounded border border-red-200 px-2 py-0.5 font-semibold text-red-700">
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <select
+                    value={draft.platform}
+                    onChange={(e) =>
+                      setLinkDraftByPlan((prev) => ({
+                        ...prev,
+                        [p.id]: { ...draft, platform: e.target.value as typeof draft.platform }
+                      }))
+                    }
+                    className="rounded-lg border border-[#e4e6f0] bg-white px-2 py-1"
+                  >
+                    <option value="WHATSAPP_GROUP">WhatsApp Group</option>
+                    <option value="TELEGRAM_GROUP">Telegram</option>
+                    <option value="DISCORD_SERVER">Discord</option>
+                    <option value="CUSTOM">Custom Community</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Link label"
+                    value={draft.label}
+                    onChange={(e) =>
+                      setLinkDraftByPlan((prev) => ({
+                        ...prev,
+                        [p.id]: { ...draft, label: e.target.value }
+                      }))
+                    }
+                    className="rounded-lg border border-[#e4e6f0] bg-white px-2.5 py-1"
+                  />
+                  <input
+                    type="url"
+                    placeholder="https://..."
+                    value={draft.inviteUrl}
+                    onChange={(e) =>
+                      setLinkDraftByPlan((prev) => ({
+                        ...prev,
+                        [p.id]: { ...draft, inviteUrl: e.target.value }
+                      }))
+                    }
+                    className="min-w-[180px] flex-1 rounded-lg border border-[#e4e6f0] bg-white px-2.5 py-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleLinkAction(p.id, "ADD")}
+                    className="rounded-lg bg-[#111322] px-3 py-1 font-bold text-white"
+                  >
+                    + Add Link
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
+        <h3 className="text-sm font-extrabold text-[#111319]">Exclusive Access Members ({members.length})</h3>
         <div className="mt-3 space-y-2 text-xs">
           {members.length === 0 ? (
-            <p className="text-[#5e6473]">No membership requests yet.</p>
+            <p className="text-[#5e6473]">No Exclusive Access requests yet.</p>
           ) : (
             members.map((m) => (
               <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f6f7fb] p-3">
                 <div>
-                  <div className="font-extrabold text-[#111319]">{m.referenceCode} · {m.memberName} ({m.memberEmail})</div>
+                  <div className="font-extrabold text-[#111319]">
+                    {m.referenceCode} · {m.memberName} ({m.memberPhone})
+                  </div>
                   <div className="text-[#5e6473]">
                     {m.planName ?? m.planId} · Status: <span className="font-bold">{m.status}</span> · UTR: {m.upiTxRef ?? "—"}
                     {m.expiresAt ? ` · Expires: ${new Date(m.expiresAt).toLocaleDateString("en-IN")}` : ""}
@@ -432,6 +646,7 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
                   {m.status === "ACTIVE" ? (
                     <>
                       <button type="button" onClick={() => void handleMemberAction(m.id, "SEND_REMINDER")} className="rounded-lg bg-[#5b3df5] px-2.5 py-1 font-bold text-white">Send Renewal Reminder</button>
+                      <button type="button" onClick={() => void handleMemberAction(m.id, "REVOKE")} className="rounded-lg bg-[#dc2626] px-2.5 py-1 font-bold text-white">Revoke Access</button>
                       <button type="button" onClick={() => void handleMemberAction(m.id, "EXPIRE")} className="rounded-lg border border-[#dc2626] px-2.5 py-1 font-bold text-[#dc2626]">Expire</button>
                     </>
                   ) : null}

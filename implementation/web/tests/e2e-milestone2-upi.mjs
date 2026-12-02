@@ -41,7 +41,11 @@ async function runDesktopFlow(browser) {
 
   // Select Direct UPI payment option (defaults to ORGANISER_UPI when enabled)
   await attPage.getByLabel(/Payment Method/i).selectOption("ORGANISER_UPI");
-  await attPage.locator('button[type="submit"]:has-text("Reserve & Pay Organiser via UPI")').click();
+  await attPage.getByTestId("booking-submit-btn").click();
+  await attPage.getByTestId("checkout-otp-phone-input").fill("+919876500001");
+  await attPage.getByTestId("checkout-otp-send-btn").click();
+  await attPage.getByTestId("checkout-otp-synthetic-otp").click();
+  await attPage.getByTestId("checkout-otp-verify-btn").click();
 
   // 3. Attendee sees genuine QR + deep link, NO issued tickets yet, submits "I've Paid"
   await attPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
@@ -80,24 +84,26 @@ async function runDesktopFlow(browser) {
   await card.getByText("CONFIRMED_DEMO").waitFor({ timeout: 10000 });
 
   // 5. Unauthenticated ?email=, ?walletToken=, and x-wallet-token header must be rejected (401)
-  const unauthRes = await attPage.request.get(
+  const unauthRes = await fetch(
     `${BASE_URL}/api/bookings?email=${encodeURIComponent("upi.e2e@nightlifez.test")}`
   );
-  assert.equal(unauthRes.status(), 401, "Unauthenticated email-based wallet lookup must return 401");
+  assert.equal(unauthRes.status, 401, "Unauthenticated email-based wallet lookup must return 401");
 
-  const queryTokenRes = await attPage.request.get(`${BASE_URL}/api/bookings?walletToken=fake.token`);
-  assert.equal(queryTokenRes.status(), 401, "Query-string walletToken fallback must be rejected");
+  const queryTokenRes = await fetch(`${BASE_URL}/api/bookings?walletToken=fake.token`);
+  assert.equal(queryTokenRes.status, 401, "Query-string walletToken fallback must be rejected");
 
-  const headerTokenRes = await attPage.request.get(`${BASE_URL}/api/bookings`, {
+  const headerTokenRes = await fetch(`${BASE_URL}/api/bookings`, {
     headers: { "x-wallet-token": "fake.token" }
   });
-  assert.equal(headerTokenRes.status(), 401, "x-wallet-token header fallback must be rejected");
+  assert.equal(headerTokenRes.status, 401, "x-wallet-token header fallback must be rejected");
 
   // Unverified wallet-recover without email provider fails closed (503) and never issues cookie
-  const recoverRes = await attPage.request.post(`${BASE_URL}/api/bookings/wallet-recover`, {
-    data: { referenceCode, attendeeEmail: "upi.e2e@nightlifez.test" }
+  const recoverRes = await fetch(`${BASE_URL}/api/bookings/wallet-recover`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ referenceCode, attendeeEmail: "upi.e2e@nightlifez.test" })
   });
-  assert.equal(recoverRes.status(), 503, "wallet-recover must fail closed when email provider is unconfigured");
+  assert.equal(recoverRes.status, 503, "wallet-recover must fail closed when email provider is unconfigured");
 
   const walletHref = await attPage.getByTestId("view-wallet-link").getAttribute("href");
   assert.ok(walletHref?.startsWith("/bookings#walletToken="), "Expected fragment #walletToken= link for guest booking");

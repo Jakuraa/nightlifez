@@ -630,6 +630,97 @@ export interface TripBookingRecord {
   createdAt: string;
 }
 
+export type RsvpStatus = "CONFIRMED" | "WAITLISTED" | "CANCELLED" | "CHECKED_IN" | "EXPIRED";
+
+export interface EventRsvpRecord {
+  id: string;
+  referenceCode: string;
+  eventId: string;
+  eventSlug?: string;
+  eventTitle?: string;
+  dateLabel?: string;
+  venueName?: string;
+  organizationId: string | null;
+  userId: string | null;
+  phone: string;
+  guestName: string | null;
+  guestEmail: string | null;
+  guestCount: number;
+  status: RsvpStatus;
+  passCode: string;
+  qrToken: string;
+  checkedInAt: string | null;
+  checkedInBy: string | null;
+  cancelledAt: string | null;
+  promotedAt: string | null;
+  createdAt: string;
+}
+
+export type CreatorApplicationStatus = "APPLIED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED";
+
+export interface CreatorApplication {
+  id: string;
+  userId: string;
+  organizationId: string | null;
+  phone: string;
+  displayName: string;
+  email: string | null;
+  primaryPlatform: "INSTAGRAM" | "YOUTUBE" | "OTHER";
+  instagramUrl: string | null;
+  youtubeUrl: string | null;
+  otherUrls: string[];
+  followerCount: number;
+  avgViews: number;
+  niche: string | null;
+  bio: string | null;
+  termsAccepted: boolean;
+  termsVersion: string;
+  status: CreatorApplicationStatus;
+  reviewNotes: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  promoterId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ExclusiveAccessLinkPlatform =
+  | "WHATSAPP_GROUP"
+  | "TELEGRAM_CHANNEL"
+  | "TELEGRAM_GROUP"
+  | "DISCORD_SERVER"
+  | "CUSTOM";
+
+export interface MembershipAccessLink {
+  id: string;
+  planId: string;
+  organizationId: string;
+  platform: ExclusiveAccessLinkPlatform;
+  label: string;
+  inviteUrl: string;
+  isActive: boolean;
+  rotatedAt: string | null;
+  createdAt: string;
+}
+
+export interface PaymentOrderRecord {
+  id: string;
+  bookingId: string | null;
+  membershipId: string | null;
+  orderRef: string;
+  provider: "RAZORPAY" | "DIRECT_UPI" | "DEMO_SANDBOX";
+  providerOrderId: string | null;
+  providerPaymentId: string | null;
+  amountInr: number;
+  currency: string;
+  status: "CREATED" | "PENDING" | "CAPTURED" | "FAILED" | "REFUNDED" | "EXPIRED";
+  upiIntentUri: string | null;
+  signatureVerified: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MembershipPlan {
   id: string;
   organizationId: string;
@@ -637,10 +728,15 @@ export interface MembershipPlan {
   slug: string;
   name: string;
   description: string;
+  category?: string;
+  colourTag?: string;
+  capacity?: number | null;
+  status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
   priceInr: number;
   durationDays: number;
   perks: string[];
   privateInviteUrl: string;
+  accessLinks?: MembershipAccessLink[];
   isActive: boolean;
   createdAt: string;
 }
@@ -649,8 +745,12 @@ export interface MembershipRecord {
   id: string;
   planId: string;
   planName?: string;
+  planCategory?: string;
+  planColourTag?: string;
   organizationId: string;
+  userId?: string | null;
   referenceCode: string;
+  passCode?: string | null;
   memberName: string;
   memberEmail: string;
   memberPhone: string;
@@ -659,7 +759,10 @@ export interface MembershipRecord {
   startsAt: string | null;
   expiresAt: string | null;
   reminderSentAt: string | null;
+  revokedAt?: string | null;
+  revokedReason?: string | null;
   privateInviteUrl?: string | null;
+  accessLinks?: MembershipAccessLink[];
   createdAt: string;
 }
 
@@ -695,6 +798,9 @@ export interface PulseEvent {
   goalTickets?: number | null;
   goalRevenueInr?: number | null;
   maxCapacity?: number | null;
+  rsvpEnabled?: boolean;
+  rsvpCapacity?: number | null;
+  rsvpMaxGuests?: number;
   startsAt: string;
   endsAt: string;
   dateLabel: string;
@@ -855,6 +961,7 @@ export interface BookingRecord {
   organizationId?: string | null;
   attendeeEmail: string;
   attendeeName: string;
+  attendeePhone?: string | null;
   eventId: string;
   eventSlug: string;
   eventTitle: string;

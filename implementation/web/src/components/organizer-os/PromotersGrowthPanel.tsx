@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   formatInr,
+  type CreatorApplication,
   type Organization,
   type Promoter,
   type PromoterCommissionRecord,
@@ -20,8 +21,11 @@ export function PromotersGrowthPanel({
   onUpdated: (msg: string) => Promise<void>;
 }) {
   const [promoters, setPromoters] = useState<Promoter[]>([]);
+  const [applications, setApplications] = useState<CreatorApplication[]>([]);
   const [payouts, setPayouts] = useState<PromoterPayout[]>([]);
   const [commissions, setCommissions] = useState<PromoterCommissionRecord[]>([]);
+  const [assignEventByPromoter, setAssignEventByPromoter] = useState<Record<string, string>>({});
+  const [reviewRateByApp, setReviewRateByApp] = useState<Record<string, string>>({});
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -41,14 +45,72 @@ export function PromotersGrowthPanel({
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/organiser/promoters?organizationId=${encodeURIComponent(org.id)}`);
-    if (res.ok) {
-      const data = await res.json();
+    const [promRes, appRes] = await Promise.all([
+      fetch(`/api/organiser/promoters?organizationId=${encodeURIComponent(org.id)}`),
+      fetch(`/api/organiser/creators?organizationId=${encodeURIComponent(org.id)}`)
+    ]);
+    if (promRes.ok) {
+      const data = await promRes.json();
       setPromoters(data.promoters ?? []);
       setPayouts(data.payouts ?? []);
       setCommissions(data.commissions ?? []);
     }
+    if (appRes.ok) {
+      const appData = await appRes.json();
+      setApplications(appData.applications ?? []);
+    }
   }, [org.id]);
+
+  async function handleReviewCreator(
+    applicationId: string,
+    decision: "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED"
+  ) {
+    setError(null);
+    const res = await fetch("/api/organiser/creators", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        applicationId,
+        organizationId: org.id,
+        decision,
+        commissionPercent: Number(reviewRateByApp[applicationId] ?? "10") || 10,
+        eventIds: events[0] ? [events[0].id] : []
+      })
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json?.error ?? "Could not review creator application.");
+      return;
+    }
+    await load();
+    await onUpdated(`Creator application updated (${decision}).`);
+  }
+
+  async function handlePromoterEventAssignment(
+    promoterId: string,
+    action: "ASSIGN" | "REMOVE",
+    targetEventId: string
+  ) {
+    if (!targetEventId) return;
+    const res = await fetch("/api/organiser/creators", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action,
+        organizationId: org.id,
+        promoterId,
+        eventId: targetEventId
+      })
+    });
+    if (res.ok) {
+      await load();
+      await onUpdated(
+        action === "ASSIGN"
+          ? "Promoter assigned to event."
+          : "Promoter removed from event (historical commissions & analytics preserved)."
+      );
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -177,6 +239,73 @@ export function PromotersGrowthPanel({
       </div>
 
       <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
+        <h3 className="text-sm font-extrabold text-[#111319]">
+          Creator Self-Onboarding Applications ({applications.length})
+        </h3>
+        <div className="mt-3 space-y-2.5 text-xs">
+          {applications.length === 0 ? (
+            <p className="text-[#5e6473]">No creator applications awaiting review.</p>
+          ) : (
+            applications.map((app) => (
+              <div
+                key={app.id}
+                data-testid={`creator-app-row-${app.id}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e4e6f0] bg-[#f7f6fc] p-3"
+              >
+                <div>
+                  <div className="font-extrabold text-[#111322]">
+                    {app.displayName} · {app.phone}
+                    <span className="ml-2 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#5b3df5]">
+                      {app.status}
+                    </span>
+                  </div>
+                  <div className="text-[#5e6473]">
+                    {app.primaryPlatform} · {app.followerCount.toLocaleString("en-IN")} followers · {app.avgViews.toLocaleString("en-IN")} avg views
+                    {app.instagramUrl ? ` · IG: ${app.instagramUrl}` : ""}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={reviewRateByApp[app.id] ?? "10"}
+                    onChange={(e) => setReviewRateByApp((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                    placeholder="%"
+                    className="w-16 rounded-lg border border-[#e4e6f0] bg-white px-2 py-1 text-xs"
+                  />
+                  {app.status !== "APPROVED" ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleReviewCreator(app.id, "APPROVED")}
+                      className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white"
+                    >
+                      Approve
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleReviewCreator(app.id, "SUSPENDED")}
+                      className="rounded-lg bg-amber-600 px-2.5 py-1 font-bold text-white"
+                    >
+                      Suspend
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleReviewCreator(app.id, "REJECTED")}
+                    className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-bold text-red-700"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
         <h3 className="text-sm font-extrabold text-[#111319]">Partner Leaderboard &amp; Balances ({promoters.length})</h3>
         <div className="mt-3 space-y-2.5 text-xs">
           {promoters.length === 0 ? (
@@ -206,6 +335,43 @@ export function PromotersGrowthPanel({
                       Record Payout
                     </button>
                   </div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[#e4e6f0] pt-2">
+                  <select
+                    value={assignEventByPromoter[p.id] ?? events[0]?.id ?? ""}
+                    onChange={(e) => setAssignEventByPromoter((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                    className="rounded-lg border border-[#e4e6f0] bg-white px-2 py-1 text-xs"
+                  >
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>{ev.title}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handlePromoterEventAssignment(
+                        p.id,
+                        "ASSIGN",
+                        assignEventByPromoter[p.id] ?? events[0]?.id ?? ""
+                      )
+                    }
+                    className="rounded-lg bg-[#5b3df5] px-2.5 py-1 text-[11px] font-bold text-white"
+                  >
+                    Assign Event
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handlePromoterEventAssignment(
+                        p.id,
+                        "REMOVE",
+                        assignEventByPromoter[p.id] ?? events[0]?.id ?? ""
+                      )
+                    }
+                    className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] font-bold text-red-700"
+                  >
+                    Remove (Keep History)
+                  </button>
                 </div>
                 {payoutTarget === p.id ? (
                   <div className="mt-2 flex flex-wrap gap-2 border-t border-[#e4e6f0] pt-2">

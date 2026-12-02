@@ -1,5 +1,5 @@
 import { Pool, type PoolClient } from "pg";
-import { isProductionRuntime } from "./runtimeEnv.ts";
+import { assertDemoDatabaseIsolation, isProductionRuntime } from "./runtimeEnv.ts";
 
 export const SUPER_ADMIN_MUTATION_LOCK_KEY = "nightlifez:super-admin:mutation-lock";
 
@@ -17,6 +17,7 @@ declare global {
 }
 
 export function getPool(): Pool | null {
+  assertDemoDatabaseIsolation();
   const url = process.env.DATABASE_URL;
   if (!url) {
     if (isProductionRuntime()) {
@@ -28,7 +29,9 @@ export function getPool(): Pool | null {
   if (!globalThis.__nightlifezPool) {
     globalThis.__nightlifezPool = new Pool({
       connectionString: url,
-      max: 5,
+      max: 10,
+      idleTimeoutMillis: 15_000,
+      connectionTimeoutMillis: 5_000,
       ssl: url.includes("localhost") || url.includes("127.0.0.1") ? false : { rejectUnauthorized: false }
     });
   }

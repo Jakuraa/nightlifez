@@ -212,7 +212,7 @@ export default function AccountPage() {
       setOtpCode("");
       setAuthStep("phone");
       await refreshAccount();
-      setNotice(verified.isNewUser ? "Welcome to NIGHTLIFEZ!" : "Signed in with verified phone.");
+      setNotice(verified.isNewUser ? "Welcome to nightlifez!" : "Signed in with verified phone.");
       if (verified.defaultWorkspacePath && verified.defaultWorkspacePath !== "/account") {
         // Keep user on /account if they have multiple workspaces so they can choose,
         // or show instant workspace banner.
@@ -243,7 +243,7 @@ export default function AccountPage() {
     setOtpCode("");
     setAuthStep("phone");
     await refreshAccount();
-    setNotice("Profile completed! Your NIGHTLIFEZ account is ready.");
+    setNotice("Profile completed! Your nightlifez account is ready.");
   }
 
   async function handleSignOut(allSessions = false) {
@@ -423,7 +423,7 @@ export default function AccountPage() {
           <div className="space-y-6">
             <section className="mx-auto max-w-md rounded-3xl border border-[#e4e6f0] bg-white p-6 shadow-sm">
               <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">
-                NIGHTLIFEZ Unified Login
+                nightlifez Unified Login
               </span>
               <h1 className="mt-2 text-2xl font-extrabold text-[#111319]">
                 {authStep === "phone" ? "Log in or sign up" : "Verify your phone"}
@@ -482,7 +482,7 @@ export default function AccountPage() {
                   </button>
 
                   <p className="text-center text-[11px] leading-relaxed text-[#5e6473]">
-                    By continuing, you agree to NIGHTLIFEZ&apos;s{" "}
+                    By continuing, you agree to nightlifez&apos;s{" "}
                     <Link href="/policies/terms-of-service" className="font-semibold text-[#5b3df5] underline">
                       Terms of Service
                     </Link>{" "}

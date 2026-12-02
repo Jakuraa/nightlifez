@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatInr, getMinTierPrice } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { EventRsvpPanel } from "@/components/EventRsvpPanel";
 import { ReferralTracker } from "@/components/ReferralTracker";
 import { SaveItemButton } from "@/components/SaveItemButton";
 import { getEventDetail, listCitiesAndEvents } from "@/lib/repository";
+import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
 export const dynamic = "force-dynamic";
 
@@ -238,11 +240,24 @@ export default async function EventDetailPage({
                   Book tickets
                 </Link>
                 <p className="mt-2 text-center text-[11px] text-[#5e6473]">
-                  {process.env.VERCEL_ENV === "production"
+                  {isDemoMode()
+                    ? "Demo mode · Simulated checkout & RSVP"
+                    : isProductionRuntime()
                     ? "Organiser-managed availability"
-                    : "Demo mode · Server-authoritative inventory"}
+                    : "Preview · Server-authoritative inventory"}
                 </p>
               </div>
+
+              {event.rsvpEnabled ? (
+                <EventRsvpPanel
+                  eventId={event.id}
+                  eventSlug={event.slug}
+                  eventTitle={event.title}
+                  initialEnabled={Boolean(event.rsvpEnabled)}
+                  initialCapacity={event.rsvpCapacity ?? null}
+                  initialMaxGuests={event.rsvpMaxGuests ?? 2}
+                />
+              ) : null}
 
               <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
                 <h2 className="text-base font-extrabold text-[#111319]">Available Offers</h2>
@@ -283,13 +298,13 @@ export default async function EventDetailPage({
       </main>
 
       {/* Mobile Sticky Bottom Booking Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e4e6f0] bg-white p-3 shadow-2xl lg:hidden">
+      <div className="fixed inset-x-0 bottom-[62px] z-30 border-t border-[#e4e6f0] bg-white p-3 shadow-2xl lg:hidden">
         {topOffer ? (
           <div className="mb-2 rounded-lg bg-[#efeafe] px-3 py-1.5 text-xs font-bold text-[#5b3df5]">
             {topOffer.title} · Code {topOffer.code}
           </div>
         ) : null}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2">
           <div>
             <div className="text-base font-extrabold text-[#111319]">
               {formatInr(minPrice)} onwards
@@ -298,12 +313,22 @@ export default async function EventDetailPage({
               {event.offers.length} {event.offers.length === 1 ? "offer" : "offers"} available
             </div>
           </div>
-          <Link
-            href={bookHref}
-            className="rounded-full bg-[#111319] px-6 py-2.5 text-sm font-bold text-white"
-          >
-            Book tickets
-          </Link>
+          <div className="flex items-center gap-2">
+            {event.rsvpEnabled ? (
+              <a
+                href="#rsvp-panel"
+                className="rounded-full border border-[#5b3df5] bg-[#efeafe] px-4 py-2.5 text-xs font-bold text-[#5b3df5]"
+              >
+                Free RSVP
+              </a>
+            ) : null}
+            <Link
+              href={bookHref}
+              className="rounded-full bg-[#111319] px-5 py-2.5 text-sm font-bold text-white"
+            >
+              Book tickets
+            </Link>
+          </div>
         </div>
       </div>
     </div>

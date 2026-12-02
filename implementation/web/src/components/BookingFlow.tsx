@@ -17,14 +17,21 @@ import {
   type Venue
 } from "@nightlifez/shared";
 import { VenueSectionMap } from "./VenueSectionMap";
+import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "./InlinePhoneOtpGate";
 
 interface BookingFlowProps {
   event: PulseEvent;
   venue: Venue | null;
   productionMode?: boolean;
+  demoMode?: boolean;
 }
 
-export function BookingFlow({ event, venue, productionMode = false }: BookingFlowProps) {
+export function BookingFlow({
+  event,
+  venue,
+  productionMode = false,
+  demoMode = false
+}: BookingFlowProps) {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     event.sessions?.[0]?.id ?? null
   );
@@ -60,12 +67,19 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string | null>(null);
   const [upiClaimSaving, setUpiClaimSaving] = useState(false);
   const [upiClaimMessage, setUpiClaimMessage] = useState<string | null>(null);
+  const [verifiedUser, setVerifiedUser] = useState<VerifiedPhoneUser | null>(null);
+  const [showPhoneOtpGate, setShowPhoneOtpGate] = useState(false);
+  const [isAndroidMobile, setIsAndroidMobile] = useState(false);
+  const [upiIntentPending, setUpiIntentPending] = useState(false);
+  const [showUpiFallback, setShowUpiFallback] = useState(false);
   const [attendeeDrafts, setAttendeeDrafts] = useState<
     Record<number, { fullName?: string; email?: string; phone?: string; answers: Record<string, string | number | boolean | string[]> }>
   >({});
 
   useEffect(() => {
     if (typeof window !== "undefined") {
+      const ua = window.navigator.userAgent || "";
+      setIsAndroidMobile(/Android/i.test(ua));
       const sp = new URLSearchParams(window.location.search);
       const urlRef = sp.get("ref")?.trim();
       const cookieMatch = document.cookie.match(/(?:^|;\s*)nlz_ref_code=([^;]+)/);
@@ -90,7 +104,18 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
       .then((r) => r.json())
       .then((data) => {
         if (data?.user) {
-          setAttendeeName((prev) => prev || data.user.fullName || "");
+          if (data.user.phone) {
+            setVerifiedUser({
+              id: data.user.id,
+              phone: data.user.phone,
+              fullName: data.user.fullName,
+              email: data.user.email,
+              role: data.user.role
+            });
+          }
+          setAttendeeName((prev) =>
+            prev || (data.user.fullName && data.user.fullName !== "NIGHTLIFEZ Member" ? data.user.fullName : "")
+          );
           setAttendeeEmail((prev) => prev || data.user.email || "");
         }
       })
@@ -232,11 +257,15 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
     }
   }
 
-  async function submitDemoReservation(e: React.FormEvent) {
-    e.preventDefault();
+  async function executeBookingSubmission(phoneUser?: VerifiedPhoneUser) {
+    const activePhoneUser = phoneUser ?? verifiedUser;
     setSubmitError(null);
     if (selections.length === 0) {
       setSubmitError("Select at least 1 ticket before reserving.");
+      return;
+    }
+    if (!activePhoneUser?.phone) {
+      setShowPhoneOtpGate(true);
       return;
     }
     setSubmitting(true);
@@ -261,19 +290,27 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
                 tierId: resolvedTierId,
                 fullName: (draft?.fullName || attendeeName).trim(),
                 email: (draft?.email || attendeeEmail).trim(),
-                phone: draft?.phone?.trim() || null,
+                phone: draft?.phone?.trim() || activePhoneUser.phone || null,
                 answers: draft?.answers ?? {}
               };
             })
           : undefined;
+
+      const resolvedChannel =
+        productionMode && !demoMode
+          ? "ORGANISER_UPI"
+          : event.approvalRequired
+            ? "DEMO_SANDBOX"
+            : selectedPaymentChannel;
 
       const res = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           eventSlug: event.slug,
-          attendeeName,
-          attendeeEmail,
+          attendeeName: attendeeName.trim(),
+          attendeeEmail: attendeeEmail.trim(),
+          attendeePhone: activePhoneUser.phone,
           offerCode: breakdown.appliedOfferCode,
           sessionId: selectedSessionId,
           holdId: activeHold?.id ?? null,
@@ -306,11 +343,7 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
               ? new URLSearchParams(window.location.search).get("utm_campaign") || undefined
               : undefined,
           simulatePaymentOutcome: simulateOutcome,
-          paymentChannel: productionMode
-            ? "ORGANISER_UPI"
-            : event.approvalRequired
-              ? "DEMO_SANDBOX"
-              : selectedPaymentChannel,
+          paymentChannel: resolvedChannel,
           items: selections,
           attendees: attendeesPayload
         })
@@ -338,6 +371,11 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function submitDemoReservation(e: React.FormEvent) {
+    e.preventDefault();
+    await executeBookingSubmission();
   }
 
   async function handleSubmitUpiClaim(e: React.FormEvent) {
@@ -456,24 +494,26 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
               Direct-to-Organiser UPI Payment
             </h3>
             <p className="mt-1 text-xs text-[#78350f]">
-              Your payment goes directly to the organiser&apos;s UPI account. NIGHTLIFEZ does not collect, hold, or route these funds.
+              Your payment goes directly to the organiser&apos;s UPI account. nightlifez does not collect, hold, or route these funds.
               Passes are issued only after the organiser verifies receipt in their banking app.
             </p>
             <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div className="shrink-0 rounded-xl border border-[#e4e6f0] bg-white p-2">
-                {upiQrDataUrl ? (
-                  <img
-                    src={upiQrDataUrl}
-                    alt={`UPI QR code for ${directUpiInfo.upiId}`}
-                    data-testid="upi-qr-img"
-                    className="h-32 w-32 rounded-lg"
-                  />
-                ) : (
-                  <div className="flex h-32 w-32 items-center justify-center text-[11px] text-[#5e6473]">
-                    Generating QR...
-                  </div>
-                )}
-              </div>
+              {!isAndroidMobile ? (
+                <div className="shrink-0 rounded-xl border border-[#e4e6f0] bg-white p-2" data-testid="upi-qr-container">
+                  {upiQrDataUrl ? (
+                    <img
+                      src={upiQrDataUrl}
+                      alt={`UPI QR code for ${directUpiInfo.upiId}`}
+                      data-testid="upi-qr-img"
+                      className="h-32 w-32 rounded-lg"
+                    />
+                  ) : (
+                    <div className="flex h-32 w-32 items-center justify-center text-[11px] text-[#5e6473]">
+                      Generating QR...
+                    </div>
+                  )}
+                </div>
+              ) : null}
               <div className="min-w-0 flex-1 space-y-1.5 text-xs text-[#111319]">
                 <p>
                   <span className="font-semibold text-[#5e6473]">Payee:</span>{" "}
@@ -495,18 +535,57 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
                   <p className="text-[#5e6473]">{directUpiInfo.paymentInstructions}</p>
                 ) : null}
                 {upiUri ? (
-                  <div className="pt-1">
+                  <div className="space-y-2 pt-1">
                     <a
                       href={upiUri}
                       data-testid="upi-deep-link"
-                      className="inline-flex items-center rounded-xl bg-[#111319] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2a2e39]"
+                      onClick={() => setUpiIntentPending(true)}
+                      className={`inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-xs font-bold text-white transition ${
+                        isAndroidMobile
+                          ? "w-full bg-[#5b3df5] text-sm shadow-sm hover:bg-[#4b2fe0]"
+                          : "bg-[#111319] hover:bg-[#2a2e39]"
+                      }`}
                     >
-                      Open UPI App ({formatInr(confirmedBooking.totalInr)})
+                      {isAndroidMobile
+                        ? `Pay via Installed UPI App (${formatInr(confirmedBooking.totalInr)})`
+                        : `Open UPI App (${formatInr(confirmedBooking.totalInr)})`}
                     </a>
+                    {isAndroidMobile && upiIntentPending ? (
+                      <div
+                        className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs text-indigo-950"
+                        data-testid="upi-intent-pending"
+                      >
+                        <p className="font-semibold">Waiting for return from your UPI app...</p>
+                        <p className="mt-0.5 text-[11px] text-slate-600">
+                          If your UPI app didn&apos;t open or you closed it without paying, retry above or use the manual VPA fallback below.
+                        </p>
+                      </div>
+                    ) : null}
+                    {isAndroidMobile ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowUpiFallback((v) => !v)}
+                        data-testid="upi-fallback-toggle"
+                        className="text-[11px] font-semibold text-[#5b3df5] underline"
+                      >
+                        {showUpiFallback ? "Hide alternate UPI payment option" : "UPI Intent didn't open? Show VPA & fallback options"}
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
             </div>
+
+            {isAndroidMobile && showUpiFallback ? (
+              <div className="mt-3 rounded-xl border border-[#e4e6f0] bg-white p-3 text-xs text-slate-700" data-testid="upi-fallback-panel">
+                <p className="font-semibold text-[#111322]">Manual UPI Transfer Fallback</p>
+                <p className="mt-1">
+                  Send <strong>{formatInr(confirmedBooking.totalInr)}</strong> directly to{" "}
+                  <span className="font-mono font-bold">{directUpiInfo.upiId}</span> with remark{" "}
+                  <span className="font-mono">{confirmedBooking.referenceCode}</span>, then enter your UTR below.
+                </p>
+              </div>
+            ) : null}
 
             <form onSubmit={handleSubmitUpiClaim} className="mt-4 space-y-2 border-t border-[#fde68a] pt-3">
               <label className="block text-xs font-bold text-[#111319]">
@@ -906,10 +985,9 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
                 </div>
               ) : null}
               <label className="block text-xs font-bold text-[#5e6473]">
-                Attendee Name
+                Attendee Name (Optional)
                 <input
                   type="text"
-                  required
                   value={attendeeName}
                   onChange={(e) => setAttendeeName(e.target.value)}
                   placeholder="Asha Rao"
@@ -917,10 +995,9 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
                 />
               </label>
               <label className="block text-xs font-bold text-[#5e6473]">
-                Attendee Email
+                Attendee Email (Optional)
                 <input
                   type="email"
-                  required
                   value={attendeeEmail}
                   onChange={(e) => setAttendeeEmail(e.target.value)}
                   placeholder="asha@example.com"
@@ -1092,26 +1169,55 @@ export function BookingFlow({ event, venue, productionMode = false }: BookingFlo
               ) : null}
             </div>
 
+            {(showPhoneOtpGate || verifiedUser) && !event.approvalRequired ? (
+              <div className="pt-1">
+                <InlinePhoneOtpGate
+                  title="Verify your mobile number to complete booking"
+                  subtitle="Phone OTP is required at checkout to issue your digital ticket — email & name stay optional."
+                  actionLabel="Verify Phone & Continue"
+                  verifiedUser={verifiedUser}
+                  onVerified={(u) => {
+                    setVerifiedUser(u);
+                    if (showPhoneOtpGate) {
+                      setShowPhoneOtpGate(false);
+                      void executeBookingSubmission(u);
+                    }
+                  }}
+                  compact
+                  testIdPrefix="checkout-otp"
+                />
+              </div>
+            ) : null}
+
+            {demoMode ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                DEMO DATA: Simulated checkout mode — no real money will be charged.
+              </div>
+            ) : null}
+
             {submitError ? (
               <p className="text-xs font-bold text-[#dc2626]">{submitError}</p>
             ) : null}
 
             <button
               type="submit"
+              data-testid="booking-submit-btn"
               disabled={
                 submitting ||
                 breakdown.totalQuantity === 0 ||
-                (productionMode && !event.approvalRequired && !directUpiInfo?.upiEnabled)
+                (productionMode && !demoMode && !event.approvalRequired && !directUpiInfo?.upiEnabled)
               }
               className="w-full rounded-xl bg-[#5b3df5] py-3.5 text-sm font-extrabold text-white transition hover:bg-[#4328d6] disabled:cursor-not-allowed disabled:bg-[#cbd5e1]"
             >
               {submitting
                 ? "Submitting..."
+                : !verifiedUser
+                ? "Verify Phone & Complete Booking"
                 : event.approvalRequired
                 ? "Request Spot (Approval Required · No Charge)"
                 : selectedPaymentChannel === "ORGANISER_UPI"
                 ? "Reserve & Pay Organiser via UPI"
-                : productionMode
+                : productionMode && !demoMode
                   ? "Sales temporarily unavailable"
                   : "Confirm Demo Reservation (No Charge)"}
             </button>

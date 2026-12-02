@@ -27,7 +27,7 @@ async function loginOtpUi(page, origin, phone) {
   const otp = (await page.getByTestId("preview-synthetic-otp").innerText()).trim();
   await page.locator("#nlz-otp-input").fill(otp);
   await page.getByRole("button", { name: "Verify & Continue", exact: true }).click();
-  await page.getByText(/Sign Out/i).waitFor({ timeout: 10000 });
+  await page.locator("main").getByRole("button", { name: /Sign Out/i }).waitFor({ timeout: 10000 });
 }
 
 async function run() {

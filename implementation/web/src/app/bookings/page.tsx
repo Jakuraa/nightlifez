@@ -3,16 +3,16 @@
 import Link from "next/link";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-import { formatInr, SEED_CITIES, type BookingRecord, type RefundRequest } from "@nightlifez/shared";
+import { formatInr, SEED_CITIES, type BookingRecord, type EventRsvpRecord, type RefundRequest } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 
-function TicketQrGraphic({ code, token }: { code: string; token?: string }) {
+function TicketQrGraphic({ code, token, eventTitle }: { code: string; token?: string; eventTitle?: string }) {
   const payload = token || code;
   const [dataUrl, setDataUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    QRCode.toDataURL(payload, { width: 140, margin: 1, errorCorrectionLevel: "M" })
+    QRCode.toDataURL(payload, { width: 220, margin: 1, errorCorrectionLevel: "M" })
       .then((url) => {
         if (!cancelled) setDataUrl(url);
       })
@@ -24,24 +24,65 @@ function TicketQrGraphic({ code, token }: { code: string; token?: string }) {
     };
   }, [payload]);
 
+  function downloadPass() {
+    if (!dataUrl) return;
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `nightlifez-pass-${code}.png`;
+    a.click();
+  }
+
   return (
     <div className="inline-flex flex-col items-center rounded-2xl border border-[#e4e6f0] bg-white p-3">
       {dataUrl ? (
-        <img src={dataUrl} alt={`QR pass for ${code}`} className="h-24 w-24 rounded-lg" />
+        <img src={dataUrl} alt={`QR pass for ${eventTitle ?? code}`} className="h-24 w-24 rounded-lg" />
       ) : (
         <div className="flex h-24 w-24 items-center justify-center rounded-lg bg-[#f6f7fb] text-[10px] text-[#5e6473]">
           QR loading...
         </div>
       )}
       <span className="mt-2 font-mono text-[10px] font-bold text-[#5e6473]">{code}</span>
+      {dataUrl ? (
+        <button
+          type="button"
+          onClick={downloadPass}
+          data-testid={`download-pass-${code}`}
+          className="mt-1.5 rounded-lg bg-[#efeafe] px-2.5 py-1 text-[10px] font-bold text-[#5b3df5] hover:bg-[#e1d7fe]"
+        >
+          Download QR
+        </button>
+      ) : null}
     </div>
   );
 }
 
+function downloadBookingReceipt(b: BookingRecord) {
+  const lines = [
+    `nightlifez · Digital Ticket & Receipt`,
+    `Reference: ${b.referenceCode}`,
+    `Event: ${b.eventTitle}`,
+    `Date: ${b.dateLabel}`,
+    `Venue: ${b.venueName}`,
+    `Status: ${b.status}`,
+    `Total: ${formatInr(b.totalInr)} (Fees/GST: ${formatInr(b.convenienceFeeInr + b.gstInr)})`,
+    `Items:`,
+    ...b.items.map((it) => `  - ${it.quantity} x ${it.tierName} (${formatInr(it.unitPriceInr)})`),
+    ...(b.tickets ?? []).map((t) => `Pass: ${t.ticketCode} [${t.status}]`)
+  ].join("\n");
+  const blob = new Blob([lines], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `nightlifez-receipt-${b.referenceCode}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function BookingsPage() {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
+  const [rsvps, setRsvps] = useState<EventRsvpRecord[]>([]);
   const [refunds, setRefunds] = useState<RefundRequest[]>([]);
-  const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
+  const [tab, setTab] = useState<"upcoming" | "rsvps" | "past">("upcoming");
   const [loading, setLoading] = useState(true);
   const [refundReasonByBooking, setRefundReasonByBooking] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
@@ -54,9 +95,10 @@ export default function BookingsPage() {
   async function loadBookings() {
     setLoading(true);
     try {
-      const [bRes, rRes] = await Promise.all([
+      const [bRes, rRes, rsvpRes] = await Promise.all([
         fetch("/api/bookings", { cache: "no-store" }),
-        fetch("/api/refunds", { cache: "no-store" })
+        fetch("/api/refunds", { cache: "no-store" }),
+        fetch("/api/rsvps", { cache: "no-store" })
       ]);
       if (bRes.ok) {
         const bJson = await bRes.json();
@@ -67,6 +109,12 @@ export default function BookingsPage() {
       if (rRes.ok) {
         const rJson = await rRes.json();
         setRefunds(rJson.refunds ?? []);
+      }
+      if (rsvpRes.ok) {
+        const rsvpJson = await rsvpRes.json();
+        setRsvps(rsvpJson.rsvps ?? []);
+      } else {
+        setRsvps([]);
       }
     } finally {
       setLoading(false);
@@ -162,12 +210,12 @@ export default function BookingsPage() {
       <main className="mx-auto max-w-4xl space-y-6 px-3 py-6 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold text-[#111319]">Digital Ticket Wallet</h1>
+            <h1 className="text-2xl font-extrabold text-[#111319]">My Tickets & Digital Passes</h1>
             <p className="text-sm text-[#5e6473]">
-              Signed QR passes, validation statuses, cancellations & refund requests (Sandbox Mode).
+              Signed QR passes, Free RSVPs, validation statuses, receipts & refund requests.
             </p>
           </div>
-          <div className="flex rounded-full border border-[#e4e6f0] bg-white p-1 text-xs font-bold">
+          <div className="flex flex-wrap rounded-full border border-[#e4e6f0] bg-white p-1 text-xs font-bold">
             <button
               type="button"
               onClick={() => setTab("upcoming")}
@@ -175,7 +223,17 @@ export default function BookingsPage() {
                 tab === "upcoming" ? "bg-[#5b3df5] text-white" : "text-[#5e6473]"
               }`}
             >
-              Active & Pending
+              Tickets ({bookings.filter((b) => b.status === "CONFIRMED_DEMO" || b.status === "REFUND_PENDING" || b.status === "PENDING_APPROVAL" || b.status === "AWAITING_PAYMENT_VERIFICATION").length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("rsvps")}
+              data-testid="my-rsvps-tab"
+              className={`rounded-full px-4 py-1.5 ${
+                tab === "rsvps" ? "bg-[#5b3df5] text-white" : "text-[#5e6473]"
+              }`}
+            >
+              My RSVPs ({rsvps.length})
             </button>
             <button
               type="button"
@@ -242,6 +300,79 @@ export default function BookingsPage() {
           <div className="rounded-2xl border border-[#e4e6f0] bg-white p-8 text-center text-sm text-[#5e6473]">
             Loading digital ticket wallet...
           </div>
+        ) : tab === "rsvps" ? (
+          <section id="my-rsvps" className="space-y-4" data-testid="my-rsvps-section">
+            {rsvps.length === 0 ? (
+              <div className="rounded-3xl border border-[#e4e6f0] bg-white p-8 text-center">
+                <p className="text-sm text-[#5e6473]">No Free RSVPs found for your verified mobile number yet.</p>
+                <Link
+                  href="/events"
+                  className="mt-4 inline-block rounded-full bg-[#5b3df5] px-5 py-2.5 text-xs font-bold text-white"
+                >
+                  Discover Events with Free RSVP
+                </Link>
+              </div>
+            ) : (
+              rsvps.map((r) => (
+                <div key={r.id} className="rounded-3xl border border-[#e4e6f0] bg-white p-5 shadow-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <span
+                        className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          r.status === "CONFIRMED"
+                            ? "bg-[#dcfce7] text-[#16a34a]"
+                            : r.status === "WAITLISTED"
+                            ? "bg-[#fef3c7] text-[#d97706]"
+                            : r.status === "CHECKED_IN"
+                            ? "bg-[#e0e7ff] text-[#4338ca]"
+                            : "bg-[#fee2e2] text-[#dc2626]"
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                      <h2 className="mt-2 text-lg font-extrabold text-[#111319]">
+                        {r.eventTitle ?? r.eventSlug ?? "Event RSVP"}
+                      </h2>
+                      <p className="text-xs text-[#5e6473]">
+                        {r.dateLabel ?? "Upcoming"} {r.venueName ? `· ${r.venueName}` : ""}
+                      </p>
+                      <p className="mt-1 text-xs font-bold text-[#111319]">
+                        {r.guestCount} {r.guestCount === 1 ? "guest" : "guests"} · {r.phone} · Ref {r.referenceCode}
+                      </p>
+                    </div>
+                    {r.status === "CONFIRMED" || r.status === "CHECKED_IN" ? (
+                      <TicketQrGraphic code={r.passCode} token={r.qrToken} eventTitle={r.eventTitle} />
+                    ) : null}
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e4e6f0] pt-3">
+                    {r.eventSlug ? (
+                      <Link
+                        href={`/events/${r.eventSlug}`}
+                        className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 text-xs font-bold text-[#111319]"
+                      >
+                        Event Details
+                      </Link>
+                    ) : <span />}
+                    {r.status !== "CANCELLED" && r.status !== "CHECKED_IN" ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await fetch(`/api/rsvps/${encodeURIComponent(r.id)}/cancel`, { method: "POST" });
+                          if (res.ok) {
+                            setNotice("RSVP cancelled.");
+                            await loadBookings();
+                          }
+                        }}
+                        className="rounded-xl border border-[#dc2626] px-3 py-1.5 text-xs font-bold text-[#dc2626] hover:bg-[#fee2e2]"
+                      >
+                        Cancel RSVP
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
         ) : visibleBookings.length === 0 ? (
           <div className="rounded-3xl border border-[#e4e6f0] bg-white p-8 text-center">
             <p className="text-sm text-[#5e6473]">
@@ -301,6 +432,7 @@ export default function BookingsPage() {
                       <TicketQrGraphic
                         code={b.tickets?.[0]?.ticketCode ?? b.referenceCode}
                         token={b.tickets?.[0]?.qrToken}
+                        eventTitle={b.eventTitle}
                       />
                     ) : null}
                   </div>
@@ -343,6 +475,13 @@ export default function BookingsPage() {
                       <span className="ml-2 text-[11px] text-[#5e6473]">Sandbox total (no charge)</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => downloadBookingReceipt(b)}
+                        className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 text-xs font-bold text-[#111319] hover:bg-[#f6f7fb]"
+                      >
+                        Download Receipt
+                      </button>
                       <Link
                         href={`/events/${b.eventSlug}`}
                         className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 text-xs font-bold text-[#111319]"

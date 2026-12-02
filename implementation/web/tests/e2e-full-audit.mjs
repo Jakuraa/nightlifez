@@ -275,7 +275,7 @@ async function runBrowserFlows() {
     await page.goto(`${BASE_URL}/trips`, { waitUntil: "networkidle" });
     await page.getByText(/Curated Group Trips/i).waitFor({ timeout: 10000 });
     await page.goto(`${BASE_URL}/memberships`, { waitUntil: "networkidle" });
-    await page.getByText(/Memberships & Private Communities/i).waitFor({ timeout: 10000 });
+    await page.getByText(/Curated Communities & Member Circles/i).waitFor({ timeout: 10000 });
 
     console.log("Playwright full role & portal browser flows passed.");
   } finally {

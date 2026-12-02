@@ -43,11 +43,16 @@ async function run() {
 
     await page.getByPlaceholder("Asha Rao").fill("Playwright QA User");
     await page.getByPlaceholder("asha@example.com").fill("qa@nightlifez.test");
-    await page.getByRole("button", { name: /Confirm Demo Reservation/i }).click();
+    await page.getByRole("button", { name: /Verify Phone & Complete Booking|Confirm Demo Reservation/i }).click();
+    await page.getByTestId("checkout-otp-phone-input").fill("+919876500001");
+    await page.getByTestId("checkout-otp-send-btn").click();
+    await page.getByTestId("checkout-otp-synthetic-otp").click();
+    await page.getByTestId("checkout-otp-verify-btn").click();
     await page.getByText(/DEMO RESERVATION CONFIRMED/i).waitFor({ timeout: 10000 });
     console.log("E2E attendee booking & hold flow passed.");
 
     // 2. Organiser portal phone-first OTP sign-in & verification
+    await context.clearCookies();
     await page.goto(`${BASE_URL}/account`, { waitUntil: "networkidle" });
     await page.locator("#nlz-phone-input").fill("9876500005");
     await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -64,7 +69,7 @@ async function run() {
     // 3. Responsive viewport horizontal-overflow checks across viewports
     for (const vp of VIEWPORTS) {
       await page.setViewportSize(vp);
-      for (const route of ["/", "/events", "/trips", "/memberships", "/events/solstice-soundwave-bengaluru-2026/book", "/organiser", "/promoter", "/admin", "/staff"]) {
+      for (const route of ["/", "/events", "/trips", "/exclusive-access", "/promoter/apply", "/events/solstice-soundwave-bengaluru-2026/book", "/organiser", "/promoter", "/admin", "/staff"]) {
         await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded" });
         const overflow = await page.evaluate(() => {
           return document.documentElement.scrollWidth > window.innerWidth + 1;

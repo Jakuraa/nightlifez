@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { extractSessionTokenFromRequest, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { extractSessionTokenFromRequest, getSessionCookieName } from "@/lib/auth";
 import { getSessionByToken, signOutAllUserSessions, signOutToken } from "@/lib/authStore";
 import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   }
 
   const res = NextResponse.json({ ok: true, allSessions });
-  res.cookies.set(SESSION_COOKIE_NAME, "", {
+  res.cookies.set(getSessionCookieName(), "", {
     httpOnly: true,
     sameSite: "lax",
     secure: shouldUseSecureCookie(request),

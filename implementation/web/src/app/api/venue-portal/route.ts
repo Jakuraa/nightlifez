@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { hasPermission } from "@nightlifez/shared";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
-import { listStaffInvitations, updateVenueDetails } from "@/lib/operationsStore";
-import { listBookings, listCitiesAndEvents, listVenues } from "@/lib/repository";
+import { listRecentScans, listStaffInvitations, updateVenueDetails } from "@/lib/operationsStore";
+import { listBookings, listCitiesAndEvents, listTickets, listVenues } from "@/lib/repository";
+import { listEventRsvps } from "@/lib/rsvpService";
 
 export async function GET(request: Request) {
   const session = await getSessionFromRequest(request);
@@ -11,11 +12,14 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   const isPlatform = hasPermission(session.assignments, "platform:kpi:read");
-  const [allVenues, { events }, bookings, invites] = await Promise.all([
+  const [allVenues, { events }, bookings, invites, allTickets, allRsvps, recentScans] = await Promise.all([
     listVenues(),
     listCitiesAndEvents({}, { includeNonPublished: true }),
     listBookings(),
-    listStaffInvitations()
+    listStaffInvitations(),
+    listTickets({}),
+    listEventRsvps({}),
+    listRecentScans()
   ]);
 
   const permittedVenues = isPlatform
@@ -30,11 +34,17 @@ export async function GET(request: Request) {
   const venueEvents = events.filter((e) => slugs.has(e.venueSlug));
   const venueEventIds = new Set(venueEvents.map((e) => e.id));
   const venueBookings = bookings.filter((b) => venueEventIds.has(b.eventId));
+  const venueTickets = allTickets.filter((t) => venueEventIds.has(t.eventId));
+  const venueRsvps = allRsvps.filter((r) => venueEventIds.has(r.eventId));
+  const venueScans = recentScans.filter((s) => venueEventIds.has(s.eventId));
 
   return NextResponse.json({
     venues: permittedVenues,
     events: venueEvents,
     bookings: venueBookings,
+    tickets: venueTickets,
+    rsvps: venueRsvps,
+    recentScans: venueScans,
     invitations: invites.filter((i) => i.venueSlug && slugs.has(i.venueSlug))
   });
 }

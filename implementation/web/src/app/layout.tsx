@@ -1,22 +1,39 @@
-import type { Metadata } from "next";
-import Link from "next/link";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { DemoModeBanner } from "@/components/DemoModeBanner";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { PwaRuntime } from "@/components/PwaRuntime";
+import { SiteFooter } from "@/components/SiteFooter";
+import { isDemoMode } from "@/lib/runtimeEnv";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#5B3DF5",
+  viewportFit: "cover"
+};
 
 export const metadata: Metadata = {
-  title: "NIGHTLIFEZ — Discover. Connect. Experience.",
+  title: "nightlifez — discover. connect. experience.",
   description:
-    "Discover and book concerts, parties, festivals, nightlife, comedy, music, sports, workshops and experiences on NIGHTLIFEZ.",
+    "Discover and book live events, free RSVPs, exclusive access clubs, trips and creator drops on nightlifez.",
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg"
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/icons/icon-16x16.png", sizes: "16x16", type: "image/png" },
+      { url: "/icons/icon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icons/icon-48x48.png", sizes: "48x48", type: "image/png" }
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }]
   },
   openGraph: {
-    title: "NIGHTLIFEZ — Discover. Connect. Experience.",
+    title: "nightlifez — discover. connect. experience.",
     description:
-      "Explore curated live events, concerts, festivals, nightlife and experiences on NIGHTLIFEZ.",
-    siteName: "NIGHTLIFEZ",
-    type: "website"
+      "Explore curated live events, free RSVPs, exclusive access clubs and creator drops on nightlifez.",
+    siteName: "nightlifez",
+    type: "website",
+    images: [{ url: "/og-nightlifez.png", width: 1200, height: 630, alt: "nightlifez" }]
   }
 };
 
@@ -25,35 +42,15 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const demoActive = isDemoMode();
   return (
     <html lang="en">
-      <body className="flex min-h-screen flex-col bg-[#f6f7fb] text-[#111319] antialiased selection:bg-[#efeafe] selection:text-[#5b3df5]">
-        <div className="flex-1">{children}</div>
-        <footer className="border-t border-[#e4e6f0] bg-white py-8 text-xs text-[#5e6473]">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6">
-            <div>
-              <span className="text-sm font-extrabold tracking-tight text-[#111319]">
-                NIGHTLIFEZ
-              </span>
-              <span className="ml-2 font-semibold text-[#5b3df5]">
-                Discover. Connect. Experience.
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-4 font-semibold">
-              <Link href="/events" className="hover:text-[#111319]">Events</Link>
-              <Link href="/movies" className="hover:text-[#111319]">Movies</Link>
-              <Link href="/dining" className="hover:text-[#111319]">Dining</Link>
-              <Link href="/play" className="hover:text-[#111319]">Play</Link>
-              <Link href="/bookings" className="hover:text-[#111319]">Ticket Wallet</Link>
-              <Link href="/account" className="hover:text-[#111319]">Account</Link>
-              <span className="text-[#cbd0e0]" aria-hidden="true">|</span>
-              <Link href="/organiser" className="text-[#5b3df5] hover:underline">Organiser</Link>
-              <Link href="/venue-portal" className="text-[#5b3df5] hover:underline">Venues</Link>
-              <Link href="/staff" className="text-[#5b3df5] hover:underline">Staff Scanner</Link>
-              <Link href="/admin" className="text-[#5b3df5] hover:underline">Admin</Link>
-            </div>
-          </div>
-        </footer>
+      <body className="flex min-h-screen flex-col bg-[#f7f6fc] text-[#111319] antialiased selection:bg-[#efeafe] selection:text-[#5b3df5]">
+        <DemoModeBanner serverDemoMode={demoActive} />
+        <div className="flex-1 pb-16 md:pb-0">{children}</div>
+        <SiteFooter />
+        <MobileBottomNav />
+        <PwaRuntime />
       </body>
     </html>
   );

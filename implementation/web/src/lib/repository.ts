@@ -108,6 +108,17 @@ function mapRowToEvent(
     })),
     salesTimeline: (row.sales_timeline_json as PulseEvent["salesTimeline"]) ?? [],
     activePhase: row.active_phase as PulseEvent["activePhase"],
+    goalTickets:
+      row.goal_tickets !== null && row.goal_tickets !== undefined ? Number(row.goal_tickets) : undefined,
+    goalRevenueInr:
+      row.goal_revenue_inr !== null && row.goal_revenue_inr !== undefined ? Number(row.goal_revenue_inr) : undefined,
+    maxCapacity:
+      row.max_capacity !== null && row.max_capacity !== undefined ? Number(row.max_capacity) : undefined,
+    rsvpEnabled: Boolean(row.rsvp_enabled),
+    rsvpCapacity:
+      row.rsvp_capacity !== null && row.rsvp_capacity !== undefined ? Number(row.rsvp_capacity) : null,
+    rsvpMaxGuests:
+      row.rsvp_max_guests !== null && row.rsvp_max_guests !== undefined ? Number(row.rsvp_max_guests) : 2,
     partialReservePercent:
       row.partial_reserve_percent === null || row.partial_reserve_percent === undefined
         ? null
@@ -814,6 +825,7 @@ export async function listBookings(filters?: {
     organizationId: r.organization_id ? String(r.organization_id) : null,
     attendeeEmail: String(r.attendee_email),
     attendeeName: String(r.attendee_name),
+    attendeePhone: r.attendee_phone ? String(r.attendee_phone) : null,
     eventId: String(r.event_id),
     eventSlug: String(r.event_slug),
     eventTitle: String(r.event_title),
@@ -930,15 +942,19 @@ export async function createDemoBooking(
     throw new Error(breakdown.offerRejectionReason);
   }
 
+  const safeName = input.attendeeName?.trim() || "Verified Guest";
+  const safeEmail = input.attendeeEmail?.trim() || "";
+  const safePhone = input.attendeePhone?.trim() || null;
+
   const questions = await listEventQuestions(event.id);
   const rawAttendees = input.attendees && input.attendees.length > 0
     ? input.attendees
     : input.items.flatMap((item) =>
         Array.from({ length: item.quantity }, () => ({
           tierId: item.tierId,
-          fullName: input.attendeeName,
-          email: input.attendeeEmail,
-          phone: null,
+          fullName: safeName,
+          email: safeEmail,
+          phone: safePhone,
           answers: {}
         }))
       );
@@ -950,7 +966,9 @@ export async function createDemoBooking(
   const validatedAttendees: Omit<BookingAttendeeRecord, "id" | "bookingId" | "ticketId" | "createdAt">[] = [];
   for (let idx = 0; idx < rawAttendees.length; idx++) {
     const att = rawAttendees[idx]!;
-    const qValidation = validateAttendeeQuestionAnswers(questions, att.answers, `Attendee ${idx + 1} (${att.fullName})`);
+    const attName = att.fullName?.trim() || safeName;
+    const attEmail = (att.email?.trim() || safeEmail).toLowerCase();
+    const qValidation = validateAttendeeQuestionAnswers(questions, att.answers, `Attendee ${idx + 1} (${attName})`);
     if (!qValidation.valid) {
       throw new Error(qValidation.errors.join(" "));
     }
@@ -958,21 +976,23 @@ export async function createDemoBooking(
       eventId: event.id,
       tierId: att.tierId,
       attendeeIndex: idx,
-      fullName: att.fullName,
-      email: att.email.toLowerCase(),
-      phone: att.phone ?? null,
+      fullName: attName,
+      email: attEmail,
+      phone: att.phone ?? safePhone,
       answers: qValidation.sanitized
     });
   }
 
   const requiresApproval = Boolean(event.approvalRequired);
   const isDirectUpi = !requiresApproval && input.paymentChannel === "ORGANISER_UPI";
-  const deferTickets = requiresApproval || isDirectUpi;
+  const isRazorpay = !requiresApproval && input.paymentChannel === "RAZORPAY";
+  const deferTickets = requiresApproval || isDirectUpi || isRazorpay;
   const orgId = event.organizationId ?? "org-nightlifez-originals";
   const bookingId = `bkg_${crypto.randomUUID().slice(0, 12)}`;
   const refCode = `NLZ-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
   const nowIso = new Date().toISOString();
-  const paymentExpiresAtIso = isDirectUpi ? new Date(Date.now() + 30 * 60 * 1000).toISOString() : null;
+  const paymentExpiresAtIso =
+    isDirectUpi || isRazorpay ? new Date(Date.now() + 30 * 60 * 1000).toISOString() : null;
 
   let paymentAttempt: { state: "PENDING" | "CONFIRMED" | "FAILED"; transactionRef: string | null; message: string };
   if (requiresApproval) {
@@ -990,9 +1010,15 @@ export async function createDemoBooking(
       payeeDisplayName: upiInfo.payeeDisplayName
     });
     paymentAttempt = { state: initRes.state as "PENDING", transactionRef: initRes.transactionRef, message: initRes.message };
+  } else if (isRazorpay) {
+    paymentAttempt = {
+      state: "PENDING",
+      transactionRef: null,
+      message: "Awaiting payment gateway order verification."
+    };
   } else {
     if (isProductionRuntime()) {
-      throw new Error("Organiser Direct UPI payment is required in production.");
+      throw new Error("Organiser Direct UPI or configured payment gateway is required in production.");
     }
     const demoRes = await executeDemoPaymentAdapter({
       amountInr: breakdown.totalInr,
@@ -1076,8 +1102,8 @@ export async function createDemoBooking(
             eventTitle: event.title,
             tierId: item.tierId,
             tierName: item.tierName,
-            holderName: vAtt?.fullName ?? input.attendeeName,
-            holderEmail: vAtt?.email ?? input.attendeeEmail,
+            holderName: vAtt?.fullName ?? safeName,
+            holderEmail: vAtt?.email ?? safeEmail,
             ticketCode,
             qrToken: signQrPayload(ticketId, event.id, ticketCode),
             seatLabel,
@@ -1113,8 +1139,9 @@ export async function createDemoBooking(
       referenceCode: refCode,
       userId: options.userId ?? null,
       organizationId: orgId,
-      attendeeEmail: input.attendeeEmail,
-      attendeeName: input.attendeeName,
+      attendeeEmail: safeEmail,
+      attendeeName: safeName,
+      attendeePhone: safePhone,
       eventId: event.id,
       eventSlug: event.slug,
       eventTitle: event.title,
@@ -1128,13 +1155,13 @@ export async function createDemoBooking(
       totalInr: breakdown.totalInr,
       status: requiresApproval
         ? "PENDING_APPROVAL"
-        : isDirectUpi
+        : isDirectUpi || isRazorpay
         ? "AWAITING_PAYMENT_VERIFICATION"
         : "CONFIRMED_DEMO",
       paymentMode: "DEMO_NO_CHARGE",
       paymentStatus: deferTickets ? "PENDING" : "CONFIRMED",
       paymentRef: paymentAttempt.transactionRef,
-      paymentChannel: isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
+      paymentChannel: isDirectUpi ? "ORGANISER_UPI" : isRazorpay ? "ORGANISER_UPI" : "DEMO_SANDBOX",
       paymentExpiresAt: paymentExpiresAtIso,
       referralCode: input.referralCode?.trim().toUpperCase() || null,
       bookingSource: "ONLINE",
@@ -1353,11 +1380,11 @@ export async function createDemoBooking(
     const insertRes = await client.query(
       `INSERT INTO bookings (
          id, reference_code, user_id, organization_id, idempotency_key, hold_id,
-         attendee_email, attendee_name, event_id, event_slug,
+         attendee_email, attendee_name, attendee_phone, event_id, event_slug,
          event_title, venue_name, date_label, offer_code, subtotal_inr, discount_inr,
          convenience_fee_inr, gst_inr, total_inr, status, payment_mode, payment_status, payment_ref,
          approval_status, booking_source, payment_channel, payment_expires_at, referral_code
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'DEMO_NO_CHARGE',$21,$22,$23,'ONLINE',$24,$25,$26)
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'DEMO_NO_CHARGE',$22,$23,$24,'ONLINE',$25,$26,$27)
        RETURNING created_at`,
       [
         bookingId,
@@ -1366,8 +1393,9 @@ export async function createDemoBooking(
         orgId,
         input.idempotencyKey ?? null,
         input.holdId ?? null,
-        input.attendeeEmail,
-        input.attendeeName,
+        safeEmail,
+        safeName,
+        safePhone,
         event.id,
         event.slug,
         event.title,
@@ -1381,13 +1409,13 @@ export async function createDemoBooking(
         breakdown.totalInr,
         requiresApproval
           ? "PENDING_APPROVAL"
-          : isDirectUpi
+          : isDirectUpi || isRazorpay
           ? "AWAITING_PAYMENT_VERIFICATION"
           : "CONFIRMED_DEMO",
         deferTickets ? "PENDING" : "CONFIRMED",
         paymentAttempt.transactionRef,
         requiresApproval ? "PENDING_APPROVAL" : "NOT_REQUIRED",
-        isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
+        isDirectUpi || isRazorpay ? "ORGANISER_UPI" : "DEMO_SANDBOX",
         paymentExpiresAtIso,
         input.referralCode?.trim().toUpperCase() || null
       ]
@@ -1414,7 +1442,7 @@ export async function createDemoBooking(
           await client.query(
             `INSERT INTO tickets (id, booking_id, event_id, tier_id, tier_name, holder_name, holder_email, ticket_code, qr_token, seat_label, status)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'VALID')`,
-            [ticketId, bookingId, event.id, item.tierId, item.tierName, vAtt?.fullName ?? input.attendeeName, vAtt?.email ?? input.attendeeEmail, ticketCode, qrToken, seatLabel]
+            [ticketId, bookingId, event.id, item.tierId, item.tierName, vAtt?.fullName ?? safeName, vAtt?.email ?? safeEmail, ticketCode, qrToken, seatLabel]
           );
           issuedTicketId = ticketId;
           tickets.push({
@@ -1424,8 +1452,8 @@ export async function createDemoBooking(
             eventTitle: event.title,
             tierId: item.tierId,
             tierName: item.tierName,
-            holderName: vAtt?.fullName ?? input.attendeeName,
-            holderEmail: vAtt?.email ?? input.attendeeEmail,
+            holderName: vAtt?.fullName ?? safeName,
+            holderEmail: vAtt?.email ?? safeEmail,
             ticketCode,
             qrToken,
             seatLabel,
@@ -1490,7 +1518,7 @@ export async function createDemoBooking(
         [
           `ntf_${crypto.randomUUID().slice(0, 10)}`,
           `Approval request: ${event.title}`,
-          `${input.attendeeName} (${refCode}) requested ${breakdown.totalQuantity} pass(es).`,
+          `${safeName} (${refCode}) requested ${breakdown.totalQuantity} pass(es).`,
           nowIso
         ]
       );
@@ -1501,8 +1529,9 @@ export async function createDemoBooking(
       referenceCode: refCode,
       userId: options.userId ?? null,
       organizationId: orgId,
-      attendeeEmail: input.attendeeEmail,
-      attendeeName: input.attendeeName,
+      attendeeEmail: safeEmail,
+      attendeeName: safeName,
+      attendeePhone: safePhone,
       eventId: event.id,
       eventSlug: event.slug,
       eventTitle: event.title,
@@ -1516,13 +1545,13 @@ export async function createDemoBooking(
       totalInr: breakdown.totalInr,
       status: requiresApproval
         ? "PENDING_APPROVAL"
-        : isDirectUpi
+        : isDirectUpi || isRazorpay
         ? "AWAITING_PAYMENT_VERIFICATION"
         : "CONFIRMED_DEMO",
       paymentMode: "DEMO_NO_CHARGE",
       paymentStatus: deferTickets ? "PENDING" : "CONFIRMED",
       paymentRef: paymentAttempt.transactionRef,
-      paymentChannel: isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
+      paymentChannel: isDirectUpi ? "ORGANISER_UPI" : isRazorpay ? "ORGANISER_UPI" : "DEMO_SANDBOX",
       paymentExpiresAt: paymentExpiresAtIso,
       referralCode: input.referralCode?.trim().toUpperCase() || null,
       bookingSource: "ONLINE",

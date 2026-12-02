@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME } from "@/lib/auth";
+import { getSessionCookieName } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import {
   createHostHandoffRedirect,
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
         ? `${proto}://${rawHost}${destinationPath}`
         : new URL(destinationPath, request.url);
     const redirectRes = NextResponse.redirect(redirectTarget, { status: 302 });
-    redirectRes.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
+    redirectRes.cookies.set(getSessionCookieName(), sessionToken, {
       httpOnly: true,
       sameSite: "lax",
       secure: shouldUseSecureCookie(request),

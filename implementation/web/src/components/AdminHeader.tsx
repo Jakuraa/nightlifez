@@ -14,7 +14,7 @@ export function AdminHeader({ activePath = "/admin" }: AdminHeaderProps) {
   async function handleOpenPublicSite() {
     if (typeof window === "undefined") return;
     const surface = classifyHost(window.location.host);
-    if (surface === "preview") {
+    if (surface === "preview" || surface === "demo") {
       router.push("/");
       return;
     }
@@ -45,15 +45,19 @@ export function AdminHeader({ activePath = "/admin" }: AdminHeaderProps) {
   return (
     <header
       data-testid="admin-surface-header"
-      className="sticky top-0 z-40 border-b border-[#e4e6f0] bg-[#111319] text-white"
+      className="sticky top-0 z-40 border-b border-white/10 bg-[#111319] text-white"
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <Link href="/admin" className="flex items-center gap-2 text-sm font-extrabold tracking-tight text-white sm:text-base">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#5b3df5] text-xs font-black text-white">
-              N
-            </span>
-            <span>NIGHTLIFEZ</span>
+            <img
+              src="/brand/nightlifez-header.png"
+              alt="nightlifez logo"
+              width={28}
+              height={28}
+              className="h-7 w-7 rounded-lg bg-[#0b0d14] object-contain"
+            />
+            <span className="lowercase">nightlifez</span>
           </Link>
           <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#c4b5fd]">
             Platform Admin Governance

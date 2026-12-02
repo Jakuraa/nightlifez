@@ -2,15 +2,18 @@
 
 import Link from "next/link";
 import QRCode from "qrcode";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   formatInr,
-  SEED_CITIES,
   type CampaignAsset,
   type Promoter,
   type PromoterPayout,
   type ReferralLink
 } from "@nightlifez/shared";
+import {
+  HorizontalBreakdownChart,
+  SvgAreaSeriesChart
+} from "@/components/AnalyticsCharts";
 import { PartnerHeader } from "@/components/PartnerHeader";
 
 interface PortalPayload {
@@ -22,6 +25,7 @@ interface PortalPayload {
   payouts: PromoterPayout[];
   commissions: {
     id: string;
+    eventId?: string;
     totalCommissionInr: number;
     baseCommissionInr: number;
     bonusCommissionInr: number;
@@ -38,6 +42,8 @@ export default function PromoterSelfServicePortalPage() {
   const [qrUrls, setQrUrls] = useState<Record<string, string>>({});
   const [supportMsg, setSupportMsg] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [eventFilter, setEventFilter] = useState("all");
+  const [fromDate, setFromDate] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -58,6 +64,36 @@ export default function PromoterSelfServicePortalPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const filteredCommissions = useMemo(() => {
+    if (!data) return [];
+    return data.commissions.filter((c) => {
+      if (eventFilter !== "all" && c.eventId && c.eventId !== eventFilter) return false;
+      if (fromDate && new Date(c.createdAt).toISOString().slice(0, 10) < fromDate) return false;
+      return true;
+    });
+  }, [data, eventFilter, fromDate]);
+
+  const commissionTrendPoints = useMemo(() => {
+    const byDay = new Map<string, number>();
+    for (const c of filteredCommissions) {
+      const day = new Date(c.createdAt).toISOString().slice(0, 10);
+      if (c.status !== "REVERSED") {
+        byDay.set(day, (byDay.get(day) ?? 0) + c.totalCommissionInr);
+      }
+    }
+    return Array.from(byDay.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([label, value]) => ({ label, value }));
+  }, [filteredCommissions]);
+
+  const commissionByStatus = useMemo(() => {
+    const groups = new Map<string, number>();
+    for (const c of filteredCommissions) {
+      groups.set(c.status, (groups.get(c.status) ?? 0) + c.totalCommissionInr);
+    }
+    return Array.from(groups.entries()).map(([label, value]) => ({ label, value }));
+  }, [filteredCommissions]);
 
   useEffect(() => {
     if (!data || typeof window === "undefined") return;
@@ -96,7 +132,7 @@ export default function PromoterSelfServicePortalPage() {
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-6 sm:px-6">
         <div>
           <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">
-            NIGHTLIFEZ Promoter &amp; Creator Portal
+            nightlifez Promoter &amp; Creator Portal
           </span>
           <h1 className="mt-1 text-2xl font-extrabold text-[#111319]">
             Referral Links, Performance &amp; Commission Earnings
@@ -114,9 +150,14 @@ export default function PromoterSelfServicePortalPage() {
           <div className="rounded-3xl border border-[#dc2626] bg-white p-6">
             <h2 className="text-base font-extrabold text-[#dc2626]">Protected Partner Portal</h2>
             <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
-            <Link href="/account" className="mt-4 inline-block rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
-              Sign in with Promoter Account →
-            </Link>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link href="/account" className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
+                Sign in with Promoter Account →
+              </Link>
+              <Link href="/promoter/apply" className="rounded-xl border border-[#5b3df5] px-4 py-2 text-xs font-bold text-[#5b3df5]">
+                Apply as a Creator / Promoter →
+              </Link>
+            </div>
           </div>
         ) : data ? (
           <>
@@ -196,11 +237,80 @@ export default function PromoterSelfServicePortalPage() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e4e6f0] bg-white p-4 text-xs">
+              <div className="font-bold text-[#111322]">Filter Creator Analytics</div>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={eventFilter}
+                  onChange={(e) => setEventFilter(e.target.value)}
+                  className="rounded-xl border border-[#e4e6f0] bg-white px-3 py-1.5 font-semibold"
+                >
+                  <option value="all">All Assigned Events</option>
+                  {data.assignedEvents.map((ev) => (
+                    <option key={ev.id} value={ev.id}>{ev.title}</option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="rounded-xl border border-[#e4e6f0] px-3 py-1.5"
+                />
+                {fromDate || eventFilter !== "all" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEventFilter("all");
+                      setFromDate("");
+                    }}
+                    className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 font-semibold text-[#5b3df5]"
+                  >
+                    Reset Filters
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <SvgAreaSeriesChart
+                title="Commission Earnings Trend"
+                subtitle="Daily credited & pending affiliate commissions (excluding reversed)"
+                points={commissionTrendPoints}
+                formatValue={(v) => formatInr(v)}
+              />
+              <HorizontalBreakdownChart
+                title="Commission Lifecycle Breakdown"
+                subtitle="Held, Eligible, Paid, and Clipped/Reversed commission amounts"
+                items={commissionByStatus}
+                formatValue={(v) => formatInr(v)}
+              />
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5 text-xs">
+                <h2 className="text-base font-extrabold text-[#111319]">How Your Metrics Are Calculated</h2>
+                <ul className="mt-2.5 space-y-1.5 text-[#5e6473]">
+                  <li><strong>Clicks &amp; Unique Visitors:</strong> Tracked first-party via <code className="text-[#111322]">/r/code</code> touchpoints with 14-day attribution cookie.</li>
+                  <li><strong>Paid Conversion Rate:</strong> Verified paid bookings ÷ unique referral visitors × 100.</li>
+                  <li><strong>Net Eligible Commission:</strong> Gross ticket base minus discounts × commission rate + tier bonuses.</li>
+                  <li><strong>Refund Clawback:</strong> Cancelled/refunded orders automatically transition held/pending commissions to <code className="text-[#111322]">REVERSED</code>.</li>
+                </ul>
+              </div>
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-xs text-amber-950">
+                <h2 className="text-base font-extrabold">Instagram &amp; YouTube Disclosure Compliance</h2>
+                <ul className="mt-2.5 space-y-1.5">
+                  <li><strong>Instagram Stories &amp; Reels:</strong> Enable the Paid Partnership label and include <em>&quot;#Ad · Affiliate link with nightlifez&quot;</em> visibly in caption/overlay.</li>
+                  <li><strong>YouTube Shorts &amp; Video Descriptions:</strong> Check YouTube Studio&apos;s <em>&quot;My video contains paid promotion&quot;</em> toggle and disclose commission in the first 3 lines of description.</li>
+                  <li><strong>Authenticity:</strong> Never claim guaranteed complimentary access or misrepresent event capacity or refund policy.</li>
+                </ul>
+              </div>
+            </div>
+
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5 text-xs">
                 <h2 className="text-base font-extrabold text-[#111319]">Commission Entries &amp; Payout History</h2>
                 <div className="mt-3 space-y-1.5">
-                  {data.commissions.slice(0, 10).map((c) => (
+                  {filteredCommissions.slice(0, 10).map((c) => (
                     <div key={c.id} className="flex justify-between rounded-lg bg-[#f6f7fb] px-3 py-2">
                       <span>{c.status} · {new Date(c.createdAt).toLocaleDateString("en-IN")}</span>
                       <span className="font-bold text-[#111319]">{formatInr(c.totalCommissionInr)}</span>
