@@ -9,8 +9,14 @@ import { verifyAndCheckInTicket, upsertOrganiserEvent } from "../src/lib/operati
 import { upsertOrganiserPaymentProfile } from "../src/lib/organiserPaymentService.ts";
 import {
   createServerPaymentOrder,
+  getPaymentReadinessStatus,
   processRawPaymentWebhook
 } from "../src/lib/paymentOrderService.ts";
+import {
+  listDemoPersonas,
+  resetDemoUserPracticeData,
+  seedRealisticDemoData
+} from "../src/lib/demoService.ts";
 import {
   assignPromoterToEvent,
   removePromoterEventAssignment,
@@ -31,9 +37,13 @@ test("Three-domain demo session cookie & isolation guards", () => {
   const prevVercel = process.env.VERCEL_ENV;
   const prevProdUrl = process.env.NIGHTLIFEZ_PRODUCTION_DATABASE_URL;
   const prevDbUrl = process.env.DATABASE_URL;
+  const prevDemoSession = process.env.NIGHTLIFEZ_DEMO_SESSION_SECRET;
+  const prevDemoAuth = process.env.NIGHTLIFEZ_DEMO_AUTH_SECRET;
   try {
     process.env.NIGHTLIFEZ_DEMO_MODE = "true";
     process.env.VERCEL_ENV = "preview";
+    process.env.NIGHTLIFEZ_DEMO_SESSION_SECRET = "demo-session-secret-0123456789";
+    process.env.NIGHTLIFEZ_DEMO_AUTH_SECRET = "demo-auth-secret-0123456789abcdef0123456789";
     assert.equal(getSessionCookieName(), "nlz_demo_session");
 
     process.env.DATABASE_URL = "postgres://user:pass@host/same_db";
@@ -46,10 +56,18 @@ test("Three-domain demo session cookie & isolation guards", () => {
     process.env.NIGHTLIFEZ_DEMO_MODE = "false";
     assert.equal(getSessionCookieName(), "nlz_session");
   } finally {
-    process.env.NIGHTLIFEZ_DEMO_MODE = prevDemo;
-    process.env.VERCEL_ENV = prevVercel;
-    process.env.NIGHTLIFEZ_PRODUCTION_DATABASE_URL = prevProdUrl;
-    process.env.DATABASE_URL = prevDbUrl;
+    if (prevDemo === undefined) delete process.env.NIGHTLIFEZ_DEMO_MODE;
+    else process.env.NIGHTLIFEZ_DEMO_MODE = prevDemo;
+    if (prevVercel === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = prevVercel;
+    if (prevProdUrl === undefined) delete process.env.NIGHTLIFEZ_PRODUCTION_DATABASE_URL;
+    else process.env.NIGHTLIFEZ_PRODUCTION_DATABASE_URL = prevProdUrl;
+    if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDbUrl;
+    if (prevDemoSession === undefined) delete process.env.NIGHTLIFEZ_DEMO_SESSION_SECRET;
+    else process.env.NIGHTLIFEZ_DEMO_SESSION_SECRET = prevDemoSession;
+    if (prevDemoAuth === undefined) delete process.env.NIGHTLIFEZ_DEMO_AUTH_SECRET;
+    else process.env.NIGHTLIFEZ_DEMO_AUTH_SECRET = prevDemoAuth;
   }
 });
 
@@ -323,4 +341,242 @@ test("Exclusive Access multi-link gating, link rotation & member deletion protec
   pass = wallet.find((m) => m.id === req.membership.id)!;
   assert.equal(pass.privateInviteUrl, null);
   assert.equal(pass.accessLinks?.length ?? 0, 0);
+});
+
+test("Hosted Demo isolation fails closed on memory fallback, shared Neon endpoint root, or shared secrets", () => {
+  const saved = { ...process.env };
+  try {
+    process.env.NIGHTLIFEZ_DEMO_MODE = "true";
+    process.env.VERCEL_ENV = "preview";
+    process.env.NIGHTLIFEZ_DEMO_SESSION_SECRET = "demo-session-secret-123456";
+    process.env.NIGHTLIFEZ_DEMO_AUTH_SECRET = "demo-auth-secret-0123456789abcdef0123456789";
+
+    // 1. Hosted demo without DATABASE_URL -> fail closed (no memory fallback)
+    delete process.env.DATABASE_URL;
+    process.env.NIGHTLIFEZ_PRODUCTION_DATABASE_URL = "postgres://u:p@ep-prod.ap-southeast-1.aws.neon.tech/neondb";
+    assert.throws(() => assertDemoDatabaseIsolation(), /prohibits memory fallback/i);
+
+    // 2. Demo DATABASE_URL without explicit production identity -> fail closed
+    process.env.DATABASE_URL = "postgres://u:p@ep-demo.ap-southeast-1.aws.neon.tech/neondb";
+    delete process.env.NIGHTLIFEZ_PRODUCTION_DATABASE_URL;
+    delete process.env.NIGHTLIFEZ_PRODUCTION_NEON_PROJECT_ID;
+    assert.throws(() => assertDemoDatabaseIsolation(), /Explicit production identity/i);
+
+    // 3. Demo -pooler matching Production direct Neon endpoint root -> fail closed
+    process.env.DATABASE_URL = "postgres://u:p@ep-same-id-pooler.ap-southeast-1.aws.neon.tech/neondb";
+    process.env.NIGHTLIFEZ_PRODUCTION_DATABASE_URL = "postgres://u:p@ep-same-id.ap-southeast-1.aws.neon.tech/neondb";
+    assert.throws(() => assertDemoDatabaseIsolation(), /same PostgreSQL host\/database/i);
+
+    // 4. Shared production/demo auth secret -> fail closed
+    process.env.DATABASE_URL = "postgres://u:p@ep-demo-only.ap-southeast-1.aws.neon.tech/demo_db";
+    process.env.NIGHTLIFEZ_PRODUCTION_AUTH_SECRET = process.env.NIGHTLIFEZ_DEMO_AUTH_SECRET;
+    assert.throws(() => assertDemoDatabaseIsolation(), /must never equal production auth secret/i);
+
+    // 5. Dedicated DB & secrets -> passes
+    process.env.NIGHTLIFEZ_PRODUCTION_AUTH_SECRET = "prod-auth-secret-different-0123456789abcdef";
+    process.env.NIGHTLIFEZ_PRODUCTION_SESSION_SECRET = "prod-session-secret-different-123456";
+    assert.doesNotThrow(() => assertDemoDatabaseIsolation());
+  } finally {
+    for (const k of Object.keys(process.env)) {
+      if (!(k in saved)) delete process.env[k];
+    }
+    Object.assign(process.env, saved);
+  }
+});
+
+test("Demo seeding idempotency, 7 personas, and per-user practice reset isolation", async () => {
+  const saved = { ...process.env };
+  globalThis.__nightlifezMemoryStore = undefined;
+  try {
+    process.env.NIGHTLIFEZ_DEMO_MODE = "true";
+    process.env.VERCEL_ENV = "";
+    process.env.VERCEL = "";
+    process.env.NIGHTLIFEZ_REQUIRE_PERSISTENT_DEMO_DB = "";
+    delete process.env.DATABASE_URL;
+
+    assert.equal(listDemoPersonas().length, 7);
+
+    const first = await seedRealisticDemoData();
+    assert.equal(first.seeded, true);
+    const second = await seedRealisticDemoData();
+    assert.equal(second.seeded, false);
+
+    // Create practice bookings/RSVPs for two distinct demo users
+    await createDemoBooking(
+      {
+        eventSlug: "solstice-soundwave-bengaluru-2026",
+        attendeeName: "",
+        attendeeEmail: "",
+        attendeePhone: "+919876500001",
+        simulatePaymentOutcome: "CONFIRMED",
+        paymentChannel: "DEMO_SANDBOX",
+        items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
+      },
+      { userId: "usr-attendee-demo" }
+    );
+    await createDemoBooking(
+      {
+        eventSlug: "solstice-soundwave-bengaluru-2026",
+        attendeeName: "",
+        attendeeEmail: "",
+        attendeePhone: "+919876500008",
+        simulatePaymentOutcome: "CONFIRMED",
+        paymentChannel: "DEMO_SANDBOX",
+        items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
+      },
+      { userId: "usr-organiser-admin" }
+    );
+
+    const selfReset = await resetDemoUserPracticeData("usr-attendee-demo");
+    assert.equal(selfReset.ok, true);
+    assert.ok(selfReset.deleted.bookings >= 1);
+
+    // Other user's booking must NOT be deleted by usr-attendee-demo's reset
+    const store = (await import("../src/lib/memoryStore.ts")).getMemoryStore();
+    assert.equal(store.bookings.some((b) => b.userId === "usr-attendee-demo"), false);
+    assert.equal(store.bookings.some((b) => b.userId === "usr-organiser-admin"), true);
+  } finally {
+    for (const k of Object.keys(process.env)) {
+      if (!(k in saved)) delete process.env[k];
+    }
+    Object.assign(process.env, saved);
+    globalThis.__nightlifezMemoryStore = undefined;
+  }
+});
+
+test("Payment readiness classification, forbidden demo order outside Demo, and webhook membership fulfilment", async () => {
+  const saved = { ...process.env };
+  globalThis.__nightlifezMemoryStore = undefined;
+  try {
+    process.env.NIGHTLIFEZ_DEMO_MODE = "false";
+    process.env.NIGHTLIFEZ_ENV = "production";
+    delete process.env.DATABASE_URL;
+    delete process.env.RAZORPAY_KEY_ID;
+    delete process.env.RAZORPAY_KEY_SECRET;
+    delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    process.env.PAYMENT_WEBHOOK_SECRET = "whsec_membership_test_999";
+
+    // Production without Razorpay keys reports UNAVAILABLE at server readiness level
+    const prodReadyNoGateway = await getPaymentReadinessStatus();
+    assert.equal(prodReadyNoGateway.environment, "production");
+    assert.equal(prodReadyNoGateway.verificationModel, "UNAVAILABLE");
+    assert.equal(prodReadyNoGateway.checkoutAvailable, false);
+
+    // Switch to preview/memory store to exercise organization VPA & webhook fulfilment without DB
+    process.env.NIGHTLIFEZ_ENV = "preview";
+    const emptyReady = await getPaymentReadinessStatus("org-harbor-collective");
+    assert.equal(emptyReady.verificationModel, "UNAVAILABLE");
+    assert.equal(emptyReady.checkoutAvailable, false);
+
+    // Configure VPA on org -> MANUAL_UTR_REVIEW
+    await upsertOrganiserPaymentProfile(
+      "org-harbor-collective",
+      {
+        upiEnabled: true,
+        upiId: "harbor@okhdfcbank",
+        payeeDisplayName: "Harbor Collective"
+      },
+      { id: "usr-organiser-admin", email: "orgadmin@nightlifez.test", role: "organiser_admin" }
+    );
+    const upiReady = await getPaymentReadinessStatus("org-harbor-collective");
+    assert.equal(upiReady.verificationModel, "MANUAL_UTR_REVIEW");
+    assert.equal(upiReady.checkoutAvailable, true);
+
+    // Demo order creation outside Demo mode must fail closed
+    await assert.rejects(
+      () =>
+        createServerPaymentOrder({
+          bookingId: "bk_fake",
+          organizationId: "org-harbor-collective",
+          referenceCode: "NLZ-FAIL",
+          amountInr: 1000,
+          preferredProvider: "DEMO_SANDBOX"
+        }),
+      /strictly forbidden outside isolated DEMO mode/i
+    );
+
+    // Gateway keys + webhook secret -> GATEWAY_VERIFIED & webhook membership activation
+    process.env.RAZORPAY_KEY_ID = "rzp_test_12345";
+    process.env.RAZORPAY_KEY_SECRET = "rzp_secret_12345";
+    process.env.RAZORPAY_WEBHOOK_SECRET = "whsec_membership_test_999";
+    const gwReady = await getPaymentReadinessStatus("org-harbor-collective");
+    assert.equal(gwReady.verificationModel, "GATEWAY_VERIFIED");
+
+    const actor = { id: "usr-organiser-admin", email: "orgadmin@nightlifez.test", role: "organiser_admin" };
+    const plan = await createMembershipPlan(
+      {
+        organizationId: "org-harbor-collective",
+        name: "Webhook Membership Test Circle",
+        description: "Activated only after verified webhook.",
+        category: "Comedy",
+        colourTag: "#EC4899",
+        capacity: 50,
+        status: "PUBLISHED",
+        priceInr: 999,
+        durationDays: 30,
+        perks: ["Backstage pass"],
+        accessLinks: [
+          { platform: "TELEGRAM_GROUP", label: "VIP TG", inviteUrl: "https://t.me/+gw_test", isActive: true }
+        ]
+      },
+      actor
+    );
+    const memReq = await createMembershipRequest({
+      planId: plan.id,
+      userId: "usr-wh-mem-1",
+      memberPhone: "+919855566677"
+    });
+    assert.equal(memReq.membership.status, "PENDING_PAYMENT");
+
+    const memOrd = await createServerPaymentOrder({
+      membershipId: memReq.membership.id,
+      organizationId: plan.organizationId,
+      referenceCode: memReq.membership.referenceCode,
+      amountInr: 999,
+      preferredProvider: "DIRECT_UPI"
+    });
+
+    // Wrong amount webhook fails
+    const badAmountBody = JSON.stringify({
+      id: "evt_mem_bad_amt",
+      event: "payment.captured",
+      orderRef: memOrd.orderRef,
+      providerPaymentId: "pay_mem_bad",
+      amountInr: 1,
+      currency: "INR"
+    });
+    const badSig = crypto.createHmac("sha256", "whsec_membership_test_999").update(badAmountBody, "utf8").digest("hex");
+    await assert.rejects(
+      () => processRawPaymentWebhook({ provider: "RAZORPAY", rawBody: badAmountBody, signatureHeader: badSig }),
+      /Amount mismatch/i
+    );
+
+    // Valid webhook activates membership and unlocks access links
+    const goodBody = JSON.stringify({
+      id: "evt_mem_ok_1",
+      event: "payment.captured",
+      orderRef: memOrd.orderRef,
+      providerPaymentId: "pay_mem_verified_1",
+      amountInr: 999,
+      currency: "INR"
+    });
+    const goodSig = crypto.createHmac("sha256", "whsec_membership_test_999").update(goodBody, "utf8").digest("hex");
+    const whRes = await processRawPaymentWebhook({
+      provider: "RAZORPAY",
+      rawBody: goodBody,
+      signatureHeader: goodSig
+    });
+    assert.equal(whRes.status, "PROCESSED");
+
+    const wallet = await listUserMemberships({ userId: "usr-wh-mem-1", phone: "+919855566677" });
+    const activated = wallet.find((m) => m.id === memReq.membership.id);
+    assert.equal(activated?.status, "ACTIVE");
+    assert.equal(activated?.accessLinks?.length, 1);
+  } finally {
+    for (const k of Object.keys(process.env)) {
+      if (!(k in saved)) delete process.env[k];
+    }
+    Object.assign(process.env, saved);
+    globalThis.__nightlifezMemoryStore = undefined;
+  }
 });

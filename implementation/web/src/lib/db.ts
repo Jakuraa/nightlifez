@@ -1,5 +1,5 @@
 import { Pool, type PoolClient } from "pg";
-import { assertDemoDatabaseIsolation, isProductionRuntime } from "./runtimeEnv.ts";
+import { assertDemoDatabaseIsolation, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
 export const SUPER_ADMIN_MUTATION_LOCK_KEY = "nightlifez:super-admin:mutation-lock";
 
@@ -18,10 +18,13 @@ declare global {
 
 export function getPool(): Pool | null {
   assertDemoDatabaseIsolation();
-  const url = process.env.DATABASE_URL;
+  const url = process.env.DATABASE_URL?.trim();
   if (!url) {
-    if (isProductionRuntime()) {
-      throw new Error("DATABASE_URL is required in the Production environment.");
+    if (isProductionRuntime() || isDemoMode()) {
+      if (isProductionRuntime()) {
+        throw new Error("DATABASE_URL is required in the Production environment.");
+      }
+      // assertDemoDatabaseIsolation already throws if hosted demo deployment lacks DATABASE_URL
     }
     return null;
   }
@@ -29,9 +32,9 @@ export function getPool(): Pool | null {
   if (!globalThis.__nightlifezPool) {
     globalThis.__nightlifezPool = new Pool({
       connectionString: url,
-      max: 10,
-      idleTimeoutMillis: 15_000,
-      connectionTimeoutMillis: 5_000,
+      max: 15,
+      idleTimeoutMillis: 20_000,
+      connectionTimeoutMillis: 8_000,
       ssl: url.includes("localhost") || url.includes("127.0.0.1") ? false : { rejectUnauthorized: false }
     });
   }

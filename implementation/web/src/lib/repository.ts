@@ -9,6 +9,7 @@ import {
   decideRefundSchema,
   findNearestLocation,
   getMinTierPrice,
+  INDIA_LOCATIONS_CATALOG,
   queryLocationDirectory,
   resolveLocationMarketSlug,
   SEED_ACTIVITIES,
@@ -345,6 +346,41 @@ function filterAndSortEvents(
   return result;
 }
 
+function mapVenueRow(r: Record<string, unknown>): Venue {
+  const slug = String(r.slug);
+  const seedVenue = seedVenueMap.get(slug);
+  return {
+    slug,
+    name: String(r.name),
+    citySlug: String(r.city_slug),
+    address: String(r.address),
+    headline: String(r.headline),
+    summary: String(r.summary),
+    openStatusLabel: String(r.open_status_label),
+    artworkUrl: r.artwork_url ? String(r.artwork_url) : seedVenue?.artworkUrl,
+    distanceKm:
+      r.distance_km !== null && r.distance_km !== undefined
+        ? Number(r.distance_km)
+        : seedVenue?.distanceKm,
+    organizationId: r.organization_id ? String(r.organization_id) : null,
+    approvalStatus: (r.approval_status as Venue["approvalStatus"]) ?? "APPROVED",
+    policies: (r.policies_json as string[]) ?? [],
+    capacityTotal: r.capacity_total ? Number(r.capacity_total) : 500,
+    timings: (r.timings_json as Venue["timings"]) ?? [],
+    facilities: (r.facilities_json as string[]) ?? [],
+    sections: (r.sections_json as Venue["sections"]) ?? []
+  };
+}
+
+function isEventPubliclyVisible(e: PulseEvent, includeNonPublished = false, nowMs = Date.now()): boolean {
+  if (includeNonPublished) return true;
+  return (
+    (e.lifecycleStatus ?? "PUBLISHED") === "PUBLISHED" &&
+    (e.visibility ?? "PUBLIC") === "PUBLIC" &&
+    (!e.publishAt || new Date(e.publishAt).getTime() <= nowMs)
+  );
+}
+
 export async function listCitiesAndEvents(
   query: EventQueryInput = {},
   options: { includeNonPublished?: boolean } = {}
@@ -359,8 +395,20 @@ export async function listCitiesAndEvents(
   }
   await ensureSchemaBootstrapped(pool);
 
+  const selectedCity = query.city && query.city !== "all" ? query.city.toLowerCase() : null;
   const [cityRes, evtRes, tierRes, offerRes] = await Promise.all([
-    pool.query("SELECT * FROM cities WHERE is_active = TRUE ORDER BY is_popular DESC, name ASC"),
+    pool.query(
+      `SELECT * FROM cities
+       WHERE is_active = TRUE
+         AND (
+           is_popular = TRUE
+           OR source = 'ADMIN_MANUAL'
+           OR slug IN ('bengaluru', 'mumbai', 'coimbatore', 'goa', 'chennai', 'hyderabad')
+           OR ($1::text IS NOT NULL AND (slug = $1 OR parent_slug = $1))
+         )
+       ORDER BY is_popular DESC, name ASC`,
+      [selectedCity]
+    ),
     pool.query("SELECT * FROM events ORDER BY is_featured DESC, starts_at ASC"),
     pool.query("SELECT * FROM ticket_tiers ORDER BY price_inr ASC"),
     pool.query("SELECT * FROM offers ORDER BY min_order_inr ASC")
@@ -382,15 +430,16 @@ export async function listCitiesAndEvents(
     offersByEvt.set(eid, arr);
   }
 
-  const allCities: City[] = cityRes.rows.map((r) => mapCityRow(r as Record<string, unknown>));
+  const headerCities: City[] = cityRes.rows.map((r) => mapCityRow(r as Record<string, unknown>));
+  const resolutionCatalog = headerCities.length > 0 ? [...headerCities, ...INDIA_LOCATIONS_CATALOG] : INDIA_LOCATIONS_CATALOG;
 
   const events = evtRes.rows.map((r) =>
     mapRowToEvent(r, tiersByEvt.get(String(r.id)) ?? [], offersByEvt.get(String(r.id)) ?? [])
   );
 
   return {
-    cities: getHeaderCities(allCities, query.city),
-    events: filterAndSortEvents(events, query, options.includeNonPublished, allCities)
+    cities: getHeaderCities(headerCities, query.city),
+    events: filterAndSortEvents(events, query, options.includeNonPublished, resolutionCatalog)
   };
 }
 
@@ -398,14 +447,48 @@ export async function getEventDetail(
   slug: string,
   options?: { includeNonPublished?: boolean }
 ): Promise<{ event: PulseEvent; venue: Venue | null } | null> {
-  const { events } = await listCitiesAndEvents({}, {
-    includeNonPublished: options?.includeNonPublished ?? !isProductionRuntime()
-  });
-  const event = events.find((e) => e.slug === slug || e.id === slug);
-  if (!event) return null;
+  const includeNonPublished = options?.includeNonPublished ?? !isProductionRuntime();
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const found = store.events.find((e) => (e.slug === slug || e.id === slug) && isEventPubliclyVisible(e, includeNonPublished));
+    if (!found) return null;
+    const venue = store.venues.find((v) => v.slug === found.venueSlug) ?? null;
+    return { event: found, venue };
+  }
 
-  const venueData = await getVenueDetail(event.venueSlug);
-  return { event, venue: venueData?.venue ?? null };
+  await ensureSchemaBootstrapped(pool);
+  const evtRes = await pool.query(
+    "SELECT * FROM events WHERE slug = $1 OR id = $1 LIMIT 1",
+    [slug]
+  );
+  if ((evtRes.rowCount ?? 0) === 0) return null;
+
+  const evtRow = evtRes.rows[0];
+  const eventId = String(evtRow.id);
+  const venueSlug = String(evtRow.venue_slug);
+
+  const [tierRes, offerRes, venueRes] = await Promise.all([
+    pool.query("SELECT * FROM ticket_tiers WHERE event_id = $1 ORDER BY price_inr ASC", [eventId]),
+    pool.query("SELECT * FROM offers WHERE event_id = $1 ORDER BY min_order_inr ASC", [eventId]),
+    pool.query("SELECT * FROM venues WHERE slug = $1 LIMIT 1", [venueSlug])
+  ]);
+
+  const event = mapRowToEvent(
+    evtRow,
+    tierRes.rows.map((r) => mapTierRow(r)),
+    offerRes.rows.map((r) => mapOfferRow(r))
+  );
+  if (!isEventPubliclyVisible(event, includeNonPublished)) return null;
+
+  let venue: Venue | null = null;
+  if ((venueRes.rowCount ?? 0) > 0) {
+    const mapped = mapVenueRow(venueRes.rows[0] as Record<string, unknown>);
+    if (!isProductionRuntime() || mapped.approvalStatus === "APPROVED") {
+      venue = mapped;
+    }
+  }
+  return { event, venue };
 }
 
 export async function listVenues(citySlug?: string): Promise<Venue[]> {
@@ -432,44 +515,69 @@ export async function listVenues(citySlug?: string): Promise<Venue[]> {
           [resolvedMarket, citySlug]
         );
 
-  return res.rows.map((r) => {
-    const slug = String(r.slug);
-    const seedVenue = seedVenueMap.get(slug);
-    return {
-      slug,
-      name: String(r.name),
-      citySlug: String(r.city_slug),
-      address: String(r.address),
-      headline: String(r.headline),
-      summary: String(r.summary),
-      openStatusLabel: String(r.open_status_label),
-      artworkUrl: r.artwork_url ? String(r.artwork_url) : seedVenue?.artworkUrl,
-      distanceKm:
-        r.distance_km !== null && r.distance_km !== undefined
-          ? Number(r.distance_km)
-          : seedVenue?.distanceKm,
-      organizationId: r.organization_id ? String(r.organization_id) : null,
-      approvalStatus: (r.approval_status as Venue["approvalStatus"]) ?? "APPROVED",
-      policies: (r.policies_json as string[]) ?? [],
-      capacityTotal: r.capacity_total ? Number(r.capacity_total) : 500,
-      timings: (r.timings_json as Venue["timings"]) ?? [],
-      facilities: (r.facilities_json as string[]) ?? [],
-      sections: (r.sections_json as Venue["sections"]) ?? []
-    };
-  });
+  return res.rows.map((r) => mapVenueRow(r as Record<string, unknown>));
 }
 
 export async function getVenueDetail(
   slug: string
 ): Promise<{ venue: Venue; upcomingEvents: PulseEvent[] } | null> {
-  const venues = await listVenues();
-  const venue = venues.find((v) => v.slug === slug);
-  if (!venue) return null;
-  const { events } = await listCitiesAndEvents();
-  return {
-    venue,
-    upcomingEvents: events.filter((e) => e.venueSlug === slug)
-  };
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const venue = store.venues.find((v) => v.slug === slug);
+    if (!venue) return null;
+    return {
+      venue,
+      upcomingEvents: store.events.filter((e) => e.venueSlug === slug && isEventPubliclyVisible(e, false))
+    };
+  }
+
+  await ensureSchemaBootstrapped(pool);
+  const venueRes = await pool.query(
+    isProductionRuntime()
+      ? "SELECT * FROM venues WHERE slug = $1 AND approval_status = 'APPROVED' LIMIT 1"
+      : "SELECT * FROM venues WHERE slug = $1 LIMIT 1",
+    [slug]
+  );
+  if ((venueRes.rowCount ?? 0) === 0) return null;
+  const venue = mapVenueRow(venueRes.rows[0] as Record<string, unknown>);
+
+  const evtRes = await pool.query(
+    "SELECT * FROM events WHERE venue_slug = $1 ORDER BY is_featured DESC, starts_at ASC",
+    [slug]
+  );
+  const evtIds = evtRes.rows.map((r) => String(r.id));
+  let tierRows: Record<string, unknown>[] = [];
+  let offerRows: Record<string, unknown>[] = [];
+  if (evtIds.length > 0) {
+    const [tRes, oRes] = await Promise.all([
+      pool.query("SELECT * FROM ticket_tiers WHERE event_id = ANY($1::text[]) ORDER BY price_inr ASC", [evtIds]),
+      pool.query("SELECT * FROM offers WHERE event_id = ANY($1::text[]) ORDER BY min_order_inr ASC", [evtIds])
+    ]);
+    tierRows = tRes.rows;
+    offerRows = oRes.rows;
+  }
+
+  const tiersByEvt = new Map<string, TicketTier[]>();
+  for (const row of tierRows) {
+    const eid = String(row.event_id);
+    const arr = tiersByEvt.get(eid) ?? [];
+    arr.push(mapTierRow(row));
+    tiersByEvt.set(eid, arr);
+  }
+  const offersByEvt = new Map<string, Offer[]>();
+  for (const row of offerRows) {
+    const eid = String(row.event_id);
+    const arr = offersByEvt.get(eid) ?? [];
+    arr.push(mapOfferRow(row));
+    offersByEvt.set(eid, arr);
+  }
+
+  const upcomingEvents = evtRes.rows
+    .map((r) => mapRowToEvent(r, tiersByEvt.get(String(r.id)) ?? [], offersByEvt.get(String(r.id)) ?? []))
+    .filter((e) => isEventPubliclyVisible(e, false));
+
+  return { venue, upcomingEvents };
 }
 
 export async function listArtists(city?: string): Promise<Artist[]> {

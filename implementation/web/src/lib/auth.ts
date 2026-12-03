@@ -7,7 +7,7 @@ import {
   type RoleAssignmentRecord,
   type RoleScope
 } from "@nightlifez/shared";
-import { isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+import { getDemoSessionSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
 export const SESSION_COOKIE_NAME = "nlz_session";
 export const DEMO_SESSION_COOKIE_NAME = "nlz_demo_session";
@@ -17,13 +17,14 @@ export function getSessionCookieName(): string {
 }
 
 function getSigningSecret(): string {
+  if (isDemoMode()) {
+    return getDemoSessionSecret();
+  }
   const secret = process.env.NIGHTLIFEZ_SESSION_SECRET;
   if (isProductionRuntime() && !secret) {
     throw new Error("NIGHTLIFEZ_SESSION_SECRET is required in Production.");
   }
-  const base = secret || "nightlifez-local-development-only-signing-key";
-  // Domain-separate signatures between Demo and Production environments
-  return isDemoMode() ? `${base}:demo-isolated` : base;
+  return secret || "nightlifez-local-development-only-signing-key";
 }
 
 export function hashPassword(password: string): string {

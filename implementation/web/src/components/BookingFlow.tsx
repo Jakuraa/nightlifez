@@ -58,6 +58,10 @@ export function BookingFlow({
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
   const [questions, setQuestions] = useState<BookingQuestion[]>([]);
   const [directUpiInfo, setDirectUpiInfo] = useState<PublicOrganiserPaymentInfo | null>(null);
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [verificationModel, setVerificationModel] = useState<
+    "GATEWAY_VERIFIED" | "MANUAL_UTR_REVIEW" | "DEMO_SANDBOX" | "UNAVAILABLE" | null
+  >(null);
   const [selectedPaymentChannel, setSelectedPaymentChannel] = useState<"DEMO_SANDBOX" | "ORGANISER_UPI">(
     productionMode ? "ORGANISER_UPI" : "DEMO_SANDBOX"
   );
@@ -129,6 +133,10 @@ export function BookingFlow({
     fetch(`/api/events/${encodeURIComponent(event.slug)}/payment-options`)
       .then((r) => r.json())
       .then((data) => {
+        setRazorpayEnabled(Boolean(data?.razorpayEnabled));
+        if (typeof data?.verificationModel === "string") {
+          setVerificationModel(data.verificationModel);
+        }
         if (data?.directUpi?.upiEnabled) {
           setDirectUpiInfo(data.directUpi);
           setSelectedPaymentChannel("ORGANISER_UPI");
@@ -550,14 +558,18 @@ export function BookingFlow({
                         ? `Pay via Installed UPI App (${formatInr(confirmedBooking.totalInr)})`
                         : `Open UPI App (${formatInr(confirmedBooking.totalInr)})`}
                     </a>
-                    {isAndroidMobile && upiIntentPending ? (
+                    {upiIntentPending ? (
                       <div
                         className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs text-indigo-950"
                         data-testid="upi-intent-pending"
                       >
-                        <p className="font-semibold">Waiting for return from your UPI app...</p>
+                        <p className="font-semibold">
+                          Pending Manual Verification — Returning from UPI app does not auto-confirm tickets.
+                        </p>
                         <p className="mt-0.5 text-[11px] text-slate-600">
-                          If your UPI app didn&apos;t open or you closed it without paying, retry above or use the manual VPA fallback below.
+                          {isAndroidMobile
+                            ? "If you completed payment in your UPI app, submit your UTR reference below for organiser review. Otherwise retry above or use the manual VPA fallback."
+                            : "After paying in your UPI app, submit your 12-digit UTR reference below so the organiser can verify credit and issue your passes."}
                         </p>
                       </div>
                     ) : null}
@@ -1127,6 +1139,26 @@ export function BookingFlow({
 
               {!event.approvalRequired ? (
                 <div className="space-y-2">
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e4e6f0] bg-[#f8f9fc] px-3 py-2 text-[11px]"
+                    data-testid="payment-options-status"
+                  >
+                    <span className="font-semibold text-[#111319]">
+                      Online Gateway (Razorpay):{" "}
+                      <span className={razorpayEnabled ? "text-emerald-700" : "text-amber-700"}>
+                        {razorpayEnabled ? "Gateway-Verified Available" : "Unavailable (Not Configured)"}
+                      </span>
+                    </span>
+                    <span className="font-semibold text-[#5e6473]">
+                      {verificationModel === "GATEWAY_VERIFIED"
+                        ? "Verification: Gateway Webhook"
+                        : directUpiInfo?.upiEnabled
+                          ? "Verification: Manual UTR Review"
+                          : demoMode
+                            ? "Verification: Demo Sandbox"
+                            : "Checkout Unavailable"}
+                    </span>
+                  </div>
                   {directUpiInfo?.upiEnabled ? (
                     <label className="block text-xs font-bold text-[#5e6473]">
                       Payment Method
@@ -1136,21 +1168,29 @@ export function BookingFlow({
                         className="mt-1 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-xs font-semibold text-[#111319]"
                       >
                         <option value="ORGANISER_UPI">
-                          Direct UPI to {directUpiInfo.payeeDisplayName} ({directUpiInfo.upiId})
+                          Direct UPI (Manual UTR Review) — {directUpiInfo.payeeDisplayName} ({directUpiInfo.upiId})
                         </option>
+                        {!razorpayEnabled ? (
+                          <option value="__RAZORPAY_UNAVAILABLE__" disabled>
+                            Online Cards / Gateway — Unavailable on this server
+                          </option>
+                        ) : null}
                         {!productionMode ? (
                           <option value="DEMO_SANDBOX">Demo Sandbox (No Real Charge)</option>
                         ) : null}
                       </select>
                     </label>
-                  ) : productionMode ? (
-                    <div className="rounded-xl border border-[#f59e0b] bg-[#fffbeb] px-3 py-2 text-[11px] font-semibold text-[#92400e]">
-                      Ticket sales are temporarily unavailable because this organiser has not configured direct UPI collection.
+                  ) : productionMode && !razorpayEnabled ? (
+                    <div
+                      className="rounded-xl border border-[#f59e0b] bg-[#fffbeb] px-3 py-2 text-[11px] font-semibold text-[#92400e]"
+                      data-testid="payment-unavailable-banner"
+                    >
+                      Unavailable: Ticket sales cannot proceed because neither verified gateway credentials nor organiser Direct UPI are configured.
                     </div>
                   ) : null}
                   {selectedPaymentChannel === "ORGANISER_UPI" && directUpiInfo?.upiEnabled ? (
                     <div className="rounded-xl bg-[#efeafe] px-3 py-2 text-[11px] font-semibold text-[#5b3df5]">
-                      Payment goes directly to the organiser&apos;s UPI. Passes issue after organiser verifies credit.
+                      Manual Organiser UPI Verification: Payment goes directly to the organiser&apos;s UPI. Returning from your UPI app does not auto-confirm tickets — passes issue after organiser approves your UTR.
                     </div>
                   ) : !productionMode ? (
                     <label className="block text-xs font-bold text-[#5e6473]">
@@ -1205,7 +1245,7 @@ export function BookingFlow({
               disabled={
                 submitting ||
                 breakdown.totalQuantity === 0 ||
-                (productionMode && !demoMode && !event.approvalRequired && !directUpiInfo?.upiEnabled)
+                (productionMode && !demoMode && !event.approvalRequired && !directUpiInfo?.upiEnabled && !razorpayEnabled)
               }
               className="w-full rounded-xl bg-[#5b3df5] py-3.5 text-sm font-extrabold text-white transition hover:bg-[#4328d6] disabled:cursor-not-allowed disabled:bg-[#cbd5e1]"
             >
@@ -1215,11 +1255,11 @@ export function BookingFlow({
                 ? "Verify Phone & Complete Booking"
                 : event.approvalRequired
                 ? "Request Spot (Approval Required · No Charge)"
-                : selectedPaymentChannel === "ORGANISER_UPI"
-                ? "Reserve & Pay Organiser via UPI"
-                : productionMode && !demoMode
-                  ? "Sales temporarily unavailable"
-                  : "Confirm Demo Reservation (No Charge)"}
+                : productionMode && !demoMode && !directUpiInfo?.upiEnabled && !razorpayEnabled
+                  ? "Checkout Unavailable"
+                  : selectedPaymentChannel === "ORGANISER_UPI"
+                    ? "Reserve & Pay Organiser via UPI"
+                    : "Confirm Demo Reservation (No Charge)"}
             </button>
           </form>
         </aside>

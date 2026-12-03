@@ -18,7 +18,7 @@ import { getPool } from "./db.ts";
 import { evaluateCommissionForBookingTx, reverseCommissionForBookingTx } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { listBookings } from "./repository.ts";
-import { isProductionRuntime } from "./runtimeEnv.ts";
+import { getDemoAuthSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
 export async function getOrganiserPaymentProfile(organizationId: string): Promise<OrganiserPaymentProfile> {
   const pool = getPool();
@@ -259,7 +259,9 @@ const DEFAULT_WALLET_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const CURRENT_WALLET_TOKEN_VERSION = 1;
 
 export function getClaimTokenSecret(): string {
-  const configured = (process.env.NIGHTLIFEZ_AUTH_SECRET || process.env.AUTH_SECRET || "").trim();
+  const configured = isDemoMode()
+    ? getDemoAuthSecret()
+    : (process.env.NIGHTLIFEZ_AUTH_SECRET || process.env.AUTH_SECRET || "").trim();
   const isDeployedOrProd =
     process.env.VERCEL === "1" ||
     Boolean(process.env.VERCEL_ENV) ||

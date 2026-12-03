@@ -1,10 +1,37 @@
 import { NextResponse } from "next/server";
 import { ensureSchemaBootstrapped } from "@/lib/bootstrapDb";
 import { getPool } from "@/lib/db";
-import { getRuntimeEnvironmentLabel, isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
+import { verifyDemoEnvironmentReadiness } from "@/lib/demoService";
+import { getPaymentReadinessStatus } from "@/lib/paymentOrderService";
+import {
+  assertDemoDatabaseIsolation,
+  getRuntimeEnvironmentLabel,
+  isDemoMode,
+  isProductionRuntime
+} from "@/lib/runtimeEnv";
 
 export async function GET() {
   const envLabel = getRuntimeEnvironmentLabel();
+  const demo = isDemoMode();
+  const start = Date.now();
+
+  if (demo) {
+    try {
+      assertDemoDatabaseIsolation();
+    } catch (err) {
+      return NextResponse.json(
+        {
+          ready: false,
+          environment: envLabel,
+          demoMode: true,
+          isolated: false,
+          error: err instanceof Error ? err.message : "Demo isolation violation"
+        },
+        { status: 503 }
+      );
+    }
+  }
+
   const pool = getPool();
   if (!pool) {
     if (isProductionRuntime()) {
@@ -13,22 +40,47 @@ export async function GET() {
         { status: 503 }
       );
     }
-    return NextResponse.json({ ready: true, environment: envLabel, demoMode: isDemoMode(), database: "memory-fallback" });
-  }
-  const start = Date.now();
-  try {
-    await ensureSchemaBootstrapped(pool);
-    await pool.query("SELECT 1");
+    const payments = await getPaymentReadinessStatus();
     return NextResponse.json({
       ready: true,
       environment: envLabel,
-      demoMode: isDemoMode(),
+      demoMode: demo,
+      database: "memory-fallback",
+      dbLatencyMs: Date.now() - start,
+      payments
+    });
+  }
+
+  try {
+    await ensureSchemaBootstrapped(pool);
+    const queryStart = Date.now();
+    await pool.query("SELECT 1");
+    const dbLatencyMs = Date.now() - queryStart;
+    const totalReadyMs = Date.now() - start;
+
+    const [payments, demoStatus] = await Promise.all([
+      getPaymentReadinessStatus(),
+      demo ? verifyDemoEnvironmentReadiness() : Promise.resolve(null)
+    ]);
+
+    return NextResponse.json({
+      ready: demo ? Boolean(demoStatus?.ready) : true,
+      environment: envLabel,
+      demoMode: demo,
       database: "postgres-connected",
-      dbLatencyMs: Date.now() - start
+      dbLatencyMs,
+      totalReadyMs,
+      ...(demoStatus ? { demo: demoStatus } : {}),
+      payments
     });
   } catch (err) {
     return NextResponse.json(
-      { ready: false, environment: envLabel, error: err instanceof Error ? err.message : "Database unavailable" },
+      {
+        ready: false,
+        environment: envLabel,
+        demoMode: demo,
+        error: err instanceof Error ? err.message : "Database unavailable"
+      },
       { status: 503 }
     );
   }

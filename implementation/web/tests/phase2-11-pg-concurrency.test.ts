@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getPool } from "../src/lib/db.ts";
-import { listCitiesAndEvents } from "../src/lib/repository.ts";
+import { ensureSchemaBootstrapped } from "../src/lib/bootstrapDb.ts";
+import { getPool, resetPoolForTests } from "../src/lib/db.ts";
+import { createDemoBooking, listCitiesAndEvents } from "../src/lib/repository.ts";
 import { createEventRsvp, cancelEventRsvp, listEventRsvps } from "../src/lib/rsvpService.ts";
 import { upsertOrganiserEvent, verifyAndCheckInTicket } from "../src/lib/operationsStore.ts";
-import { resetDemoDatabase } from "../src/lib/demoService.ts";
+import {
+  resetDemoDatabase,
+  resetDemoUserPracticeData,
+  seedRealisticDemoData,
+  verifyDemoEnvironmentReadiness
+} from "../src/lib/demoService.ts";
 
 const RUN_PG = Boolean(process.env.DATABASE_URL?.trim());
 
@@ -85,9 +91,75 @@ test("PostgreSQL concurrent RSVP burst strictly caps CONFIRMED spots and waitlis
   assert.equal(promotedRow?.status, "CONFIRMED");
 });
 
-test("Demo reset & seeding works on isolated demo database and rejects missing demo mode", { skip: !RUN_PG || process.env.NIGHTLIFEZ_DEMO_MODE !== "true" }, async () => {
+test("Demo reset, concurrent seeding idempotency, per-user isolation, and fast cold migration check in PostgreSQL", { skip: !RUN_PG || process.env.NIGHTLIFEZ_DEMO_MODE !== "true" }, async () => {
+  const pool = getPool();
+  assert.ok(pool);
+
   const res = await resetDemoDatabase();
   assert.equal(res.ok, true);
   assert.ok(res.seededSummary.plans >= 2);
   assert.ok(res.seededSummary.rsvps >= 1);
+
+  // Concurrent seed calls after full reset must never create duplicate plans
+  await pool.query("TRUNCATE TABLE membership_plans CASCADE");
+  const concurrentSeeds = await Promise.all([
+    seedRealisticDemoData(),
+    seedRealisticDemoData(),
+    seedRealisticDemoData()
+  ]);
+  assert.ok(concurrentSeeds.some((s) => s.seeded), "Initial concurrent seed batch must seed baseline plans");
+  const subsequentSeed = await seedRealisticDemoData();
+  assert.equal(subsequentSeed.seeded, false, "Subsequent seed check must no-op idempotently");
+  const planCountRes = await pool.query("SELECT COUNT(*)::int AS cnt FROM membership_plans");
+  assert.equal(Number(planCountRes.rows[0]?.cnt ?? 0), 2);
+
+  // Per-user reset isolation on PostgreSQL
+  await createDemoBooking(
+    {
+      eventSlug: "solstice-soundwave-bengaluru-2026",
+      attendeeName: "",
+      attendeeEmail: "",
+      attendeePhone: "+919876500091",
+      simulatePaymentOutcome: "CONFIRMED",
+      paymentChannel: "DEMO_SANDBOX",
+      items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
+    },
+    { userId: "usr-pg-reset-a" }
+  );
+  await createDemoBooking(
+    {
+      eventSlug: "solstice-soundwave-bengaluru-2026",
+      attendeeName: "",
+      attendeeEmail: "",
+      attendeePhone: "+919876500092",
+      simulatePaymentOutcome: "CONFIRMED",
+      paymentChannel: "DEMO_SANDBOX",
+      items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
+    },
+    { userId: "usr-pg-reset-b" }
+  );
+
+  await resetDemoUserPracticeData("usr-pg-reset-a");
+  const aAfter = await pool.query("SELECT COUNT(*)::int AS cnt FROM bookings WHERE user_id = 'usr-pg-reset-a'");
+  const bAfter = await pool.query("SELECT COUNT(*)::int AS cnt FROM bookings WHERE user_id = 'usr-pg-reset-b'");
+  assert.equal(Number(aAfter.rows[0]?.cnt ?? 0), 0);
+  assert.equal(Number(bAfter.rows[0]?.cnt ?? 0), 1);
+
+  const readiness = await verifyDemoEnvironmentReadiness();
+  assert.equal(readiness.ready, true);
+  assert.equal(readiness.demoMode, true);
+  assert.equal(readiness.database, "postgres-connected");
+  assert.equal(readiness.isolated, true);
+  assert.equal(readiness.personasCount, 7);
+
+  // Simulated cold start against already-migrated schema must stay fast via schema_migrations
+  globalThis.__nightlifezSchemaBootstrapped = undefined;
+  const coldStart = Date.now();
+  await ensureSchemaBootstrapped(pool);
+  const coldMs = Date.now() - coldStart;
+  assert.ok(coldMs < 1000, `Expected cold migration check < 1000ms, got ${coldMs}ms`);
+});
+
+test.after(async () => {
+  await resetPoolForTests();
 });

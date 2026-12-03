@@ -6,7 +6,7 @@ import {
   listUserMemberships,
   submitMembershipUpiClaim
 } from "@/lib/communityModulesService";
-import { isDemoMode } from "@/lib/runtimeEnv";
+import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
 const SECURITY_HEADERS = { "Cache-Control": "no-store" };
 
@@ -53,13 +53,20 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
+    const simulateDemoSuccess = Boolean(body?.simulateDemoSuccess);
+    if (simulateDemoSuccess && (isProductionRuntime() || !isDemoMode())) {
+      return NextResponse.json(
+        { error: "Forbidden: demo membership simulation is disabled outside isolated DEMO mode." },
+        { status: 403, headers: SECURITY_HEADERS }
+      );
+    }
     const result = await createMembershipRequest({
       planId: String(body?.planId ?? ""),
       userId: session.user.id,
       memberName: typeof body?.memberName === "string" && body.memberName.trim() ? body.memberName : session.user.fullName === "NIGHTLIFEZ Member" ? "Verified Member" : session.user.fullName,
       memberEmail: typeof body?.memberEmail === "string" ? body.memberEmail : session.user.email ?? "",
       memberPhone: session.user.phone,
-      simulateDemoSuccess: Boolean(body?.simulateDemoSuccess)
+      simulateDemoSuccess
     });
     return NextResponse.json(result, { status: 201, headers: SECURITY_HEADERS });
   } catch (err) {

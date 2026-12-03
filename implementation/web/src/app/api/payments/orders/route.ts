@@ -65,8 +65,11 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "SIMULATE_DEMO") {
-      if (isProductionRuntime()) {
-        return NextResponse.json({ error: "Forbidden: demo payment simulation disabled in production." }, { status: 403 });
+      if (isProductionRuntime() || !isDemoMode()) {
+        return NextResponse.json(
+          { error: "Forbidden: demo payment simulation is disabled outside isolated DEMO mode." },
+          { status: 403 }
+        );
       }
       if (body.simulateOutcome === "FAILED") {
         return NextResponse.json({ error: "Simulated payment declined in demo mode." }, { status: 402 });

@@ -1033,73 +1033,86 @@ CREATE TABLE IF NOT EXISTS ops_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_ops_events_category ON ops_events (category, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
-async function runBootstrap(pool: Pool): Promise<void> {
+export const SCHEMA_VERSION = "nlz-2026-12-03-p0-v2";
+
+function getMigrationKey(): string {
+  return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
+}
+
+async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities = false): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     // Serialize concurrent cold-start schema bootstraps so CREATE TABLE IF NOT EXISTS never collides on pg_type
     await client.query("SELECT pg_advisory_xact_lock(9283746501)");
-    await client.query(DDL_STATEMENTS);
+    if (!skipDdlAndCities) {
+      await client.query(DDL_STATEMENTS);
 
-    const existingCityCountRes = await client.query(
-      "SELECT COUNT(*)::int AS cnt FROM cities WHERE source LIKE 'LGD_%' OR source = 'CURATED_LOCALITY'"
-    );
-    const existingLgdCount = Number(existingCityCountRes.rows[0]?.cnt ?? 0);
-    if (existingLgdCount < INDIA_LOCATIONS_CATALOG.length - 10) {
-      const chunkSize = 800;
-      for (let i = 0; i < INDIA_LOCATIONS_CATALOG.length; i += chunkSize) {
-        const slice = INDIA_LOCATIONS_CATALOG.slice(i, i + chunkSize);
-        const vals: unknown[] = [];
-        const phs: string[] = [];
-        slice.forEach((c, idx) => {
-          const off = idx * 17;
-          phs.push(
-            `($${off + 1},$${off + 2},$${off + 3},$${off + 4},$${off + 5}::jsonb,$${off + 6},$${off + 7},$${off + 8},$${off + 9},$${off + 10},$${off + 11},$${off + 12},$${off + 13},$${off + 14},$${off + 15},$${off + 16},$${off + 17})`
+      const existingCityCountRes = await client.query(
+        "SELECT COUNT(*)::int AS cnt FROM cities WHERE source LIKE 'LGD_%' OR source = 'CURATED_LOCALITY'"
+      );
+      const existingLgdCount = Number(existingCityCountRes.rows[0]?.cnt ?? 0);
+      if (existingLgdCount < INDIA_LOCATIONS_CATALOG.length - 10) {
+        const chunkSize = 800;
+        for (let i = 0; i < INDIA_LOCATIONS_CATALOG.length; i += chunkSize) {
+          const slice = INDIA_LOCATIONS_CATALOG.slice(i, i + chunkSize);
+          const vals: unknown[] = [];
+          const phs: string[] = [];
+          slice.forEach((c, idx) => {
+            const off = idx * 17;
+            phs.push(
+              `($${off + 1},$${off + 2},$${off + 3},$${off + 4},$${off + 5}::jsonb,$${off + 6},$${off + 7},$${off + 8},$${off + 9},$${off + 10},$${off + 11},$${off + 12},$${off + 13},$${off + 14},$${off + 15},$${off + 16},$${off + 17})`
+            );
+            vals.push(
+              c.id ?? c.slug,
+              c.slug,
+              c.name,
+              c.localName ?? null,
+              JSON.stringify(c.aliases ?? []),
+              c.countryCode ?? "IN",
+              c.state,
+              c.district ?? null,
+              c.parentSlug ?? null,
+              c.locationType ?? "TOWN",
+              c.lgdCode ?? null,
+              c.censusCode ?? null,
+              c.latitude ?? null,
+              c.longitude ?? null,
+              c.locality ?? null,
+              c.isPopular,
+              c.source ?? "LGD_2026_12_01"
+            );
+          });
+          await client.query(
+            `INSERT INTO cities (
+               id, slug, name, local_name, aliases_json, country_code, state, district,
+               parent_slug, location_type, lgd_code, census_code, latitude, longitude,
+               locality, is_popular, source
+             ) VALUES ${phs.join(",")}
+             ON CONFLICT (slug) DO UPDATE SET
+               id = COALESCE(cities.id, EXCLUDED.id),
+               local_name = COALESCE(cities.local_name, EXCLUDED.local_name),
+               aliases_json = CASE WHEN jsonb_array_length(cities.aliases_json) = 0 THEN EXCLUDED.aliases_json ELSE cities.aliases_json END,
+               district = COALESCE(cities.district, EXCLUDED.district),
+               parent_slug = COALESCE(cities.parent_slug, EXCLUDED.parent_slug),
+               location_type = COALESCE(EXCLUDED.location_type, cities.location_type),
+               lgd_code = COALESCE(cities.lgd_code, EXCLUDED.lgd_code),
+               census_code = COALESCE(cities.census_code, EXCLUDED.census_code),
+               latitude = COALESCE(cities.latitude, EXCLUDED.latitude),
+               longitude = COALESCE(cities.longitude, EXCLUDED.longitude),
+               locality = COALESCE(cities.locality, EXCLUDED.locality),
+               is_popular = EXCLUDED.is_popular OR cities.is_popular,
+               source = EXCLUDED.source`,
+            vals
           );
-          vals.push(
-            c.id ?? c.slug,
-            c.slug,
-            c.name,
-            c.localName ?? null,
-            JSON.stringify(c.aliases ?? []),
-            c.countryCode ?? "IN",
-            c.state,
-            c.district ?? null,
-            c.parentSlug ?? null,
-            c.locationType ?? "TOWN",
-            c.lgdCode ?? null,
-            c.censusCode ?? null,
-            c.latitude ?? null,
-            c.longitude ?? null,
-            c.locality ?? null,
-            c.isPopular,
-            c.source ?? "LGD_2026_12_01"
-          );
-        });
-        await client.query(
-          `INSERT INTO cities (
-             id, slug, name, local_name, aliases_json, country_code, state, district,
-             parent_slug, location_type, lgd_code, census_code, latitude, longitude,
-             locality, is_popular, source
-           ) VALUES ${phs.join(",")}
-           ON CONFLICT (slug) DO UPDATE SET
-             id = COALESCE(cities.id, EXCLUDED.id),
-             local_name = COALESCE(cities.local_name, EXCLUDED.local_name),
-             aliases_json = CASE WHEN jsonb_array_length(cities.aliases_json) = 0 THEN EXCLUDED.aliases_json ELSE cities.aliases_json END,
-             district = COALESCE(cities.district, EXCLUDED.district),
-             parent_slug = COALESCE(cities.parent_slug, EXCLUDED.parent_slug),
-             location_type = COALESCE(EXCLUDED.location_type, cities.location_type),
-             lgd_code = COALESCE(cities.lgd_code, EXCLUDED.lgd_code),
-             census_code = COALESCE(cities.census_code, EXCLUDED.census_code),
-             latitude = COALESCE(cities.latitude, EXCLUDED.latitude),
-             longitude = COALESCE(cities.longitude, EXCLUDED.longitude),
-             locality = COALESCE(cities.locality, EXCLUDED.locality),
-             is_popular = EXCLUDED.is_popular OR cities.is_popular,
-             source = EXCLUDED.source`,
-          vals
-        );
+        }
       }
     }
 
@@ -1141,6 +1154,7 @@ async function runBootstrap(pool: Pool): Promise<void> {
       );
     } else {
       const demoPass = process.env.NIGHTLIFEZ_SANDBOX_DEMO_PASSWORD || "NightlifezDemo#2026";
+      const hashedDemoPass = hashPassword(demoPass);
       for (const u of SYNTHETIC_QA_IDENTITIES) {
         await client.query(
           `INSERT INTO users (id, email, password_hash, full_name, phone, phone_verified_at, preferred_city_slug, favorite_categories_json, status)
@@ -1151,7 +1165,7 @@ async function runBootstrap(pool: Pool): Promise<void> {
           [
             u.id,
             u.email,
-            hashPassword(demoPass),
+            hashedDemoPass,
             u.fullName,
             u.phone,
             u.preferredCitySlug,
@@ -1307,6 +1321,10 @@ async function runBootstrap(pool: Pool): Promise<void> {
       }
 
     }
+    await client.query(
+      `INSERT INTO schema_migrations (version, applied_at) VALUES ($1, NOW()) ON CONFLICT (version) DO UPDATE SET applied_at = NOW()`,
+      [migrationKey]
+    );
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");
@@ -1318,7 +1336,37 @@ async function runBootstrap(pool: Pool): Promise<void> {
 
 export async function ensureSchemaBootstrapped(pool: Pool): Promise<void> {
   if (!globalThis.__nightlifezSchemaBootstrapped) {
-    globalThis.__nightlifezSchemaBootstrapped = runBootstrap(pool).catch((err) => {
+    globalThis.__nightlifezSchemaBootstrapped = (async () => {
+      const migrationKey = getMigrationKey();
+      let migrated = false;
+      try {
+        if (isProductionRuntime()) {
+          const res = await pool.query(
+            "SELECT 1 FROM schema_migrations WHERE version = $1 LIMIT 1",
+            [migrationKey]
+          );
+          if ((res.rowCount ?? 0) > 0) return;
+        } else {
+          const res = await pool.query(
+            `SELECT
+               EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1) AS migrated,
+               EXISTS(
+                 SELECT 1 FROM users u
+                 JOIN role_assignments r ON r.user_id = u.id
+                 WHERE u.id = 'usr-organiser-owner' AND u.status = 'ACTIVE' AND u.phone IS NOT NULL
+               ) AS qa_ready`,
+            [migrationKey]
+          );
+          migrated = Boolean(res.rows[0]?.migrated);
+          const qaReady = Boolean(res.rows[0]?.qa_ready);
+          if (migrated && qaReady) return;
+        }
+      } catch {
+        // schema_migrations does not exist yet on a fresh database; run full bootstrap below.
+        migrated = false;
+      }
+      await runBootstrap(pool, migrationKey, migrated);
+    })().catch((err) => {
       globalThis.__nightlifezSchemaBootstrapped = undefined;
       throw err;
     });

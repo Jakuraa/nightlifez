@@ -54,6 +54,83 @@ export function verifyRawWebhookSignature(rawBody: string, signatureHeader: stri
   return crypto.timingSafeEqual(a, b);
 }
 
+export interface PaymentReadinessReport {
+  environment: "demo" | "production" | "preview";
+  gatewayProvider: "RAZORPAY" | "DEMO_SANDBOX" | "NONE";
+  gatewayConfigured: boolean;
+  webhookSecretConfigured: boolean;
+  directUpiConfigured: boolean;
+  directUpiValidVpa: boolean;
+  verificationModel: "GATEWAY_VERIFIED" | "MANUAL_UTR_REVIEW" | "DEMO_SANDBOX" | "UNAVAILABLE";
+  checkoutAvailable: boolean;
+  warnings: string[];
+}
+
+export async function getPaymentReadinessStatus(organizationId?: string): Promise<PaymentReadinessReport> {
+  const demo = isDemoMode();
+  const prod = isProductionRuntime();
+  const gatewayConfigured = isRazorpayConfigured();
+  const webhookSecretConfigured = Boolean(getWebhookSecret());
+  const warnings: string[] = [];
+
+  let directUpiConfigured = false;
+  let directUpiValidVpa = false;
+  if (organizationId) {
+    const info = await getPublicOrganiserPaymentInfo(organizationId);
+    directUpiConfigured = Boolean(info.upiEnabled && info.upiId && info.payeeDisplayName);
+    directUpiValidVpa = Boolean(
+      info.upiEnabled && info.upiId && /^[a-z0-9.\-_]{2,256}@[a-z]{2,64}$/i.test(info.upiId.trim())
+    );
+  }
+
+  if (demo) {
+    return {
+      environment: "demo",
+      gatewayProvider: "DEMO_SANDBOX",
+      gatewayConfigured: false,
+      webhookSecretConfigured,
+      directUpiConfigured,
+      directUpiValidVpa,
+      verificationModel: "DEMO_SANDBOX",
+      checkoutAvailable: true,
+      warnings
+    };
+  }
+
+  if (!gatewayConfigured) {
+    warnings.push("Online gateway (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) is not configured.");
+  }
+  if (gatewayConfigured && !webhookSecretConfigured) {
+    warnings.push("Payment webhook signing secret (RAZORPAY_WEBHOOK_SECRET / PAYMENT_WEBHOOK_SECRET) is missing.");
+  }
+  if (organizationId && !directUpiConfigured) {
+    warnings.push("Organiser direct UPI collection is not enabled for this organization.");
+  }
+  if (directUpiConfigured && !directUpiValidVpa) {
+    warnings.push("Organiser UPI VPA format failed strict validation.");
+  }
+
+  const gatewayReady = gatewayConfigured && webhookSecretConfigured;
+  const directUpiReady = directUpiConfigured && directUpiValidVpa;
+  const verificationModel: PaymentReadinessReport["verificationModel"] = gatewayReady
+    ? "GATEWAY_VERIFIED"
+    : directUpiReady
+      ? "MANUAL_UTR_REVIEW"
+      : "UNAVAILABLE";
+
+  return {
+    environment: prod ? "production" : "preview",
+    gatewayProvider: gatewayReady ? "RAZORPAY" : "NONE",
+    gatewayConfigured,
+    webhookSecretConfigured,
+    directUpiConfigured,
+    directUpiValidVpa,
+    verificationModel,
+    checkoutAvailable: gatewayReady || directUpiReady,
+    warnings
+  };
+}
+
 export async function createServerPaymentOrder(params: {
   bookingId?: string | null;
   membershipId?: string | null;
@@ -67,8 +144,8 @@ export async function createServerPaymentOrder(params: {
   let provider: PaymentOrderRecord["provider"] = params.preferredProvider ?? "DIRECT_UPI";
   if (isDemoMode()) {
     provider = "DEMO_SANDBOX";
-  } else if (provider === "DEMO_SANDBOX" && isProductionRuntime()) {
-    throw new Error("DEMO_SANDBOX payment orders are strictly forbidden in production.");
+  } else if (provider === "DEMO_SANDBOX") {
+    throw new Error("DEMO_SANDBOX payment orders are strictly forbidden outside isolated DEMO mode.");
   } else if (provider === "RAZORPAY" && !isRazorpayConfigured()) {
     throw new Error("Razorpay is not configured on this server.");
   }
@@ -117,6 +194,9 @@ export async function createServerPaymentOrder(params: {
     providerOrderId = rzp.id;
   } else if (provider === "DIRECT_UPI") {
     const upiInfo = await getPublicOrganiserPaymentInfo(params.organizationId);
+    if (isProductionRuntime() && (!upiInfo.upiEnabled || !upiInfo.upiId || !upiInfo.payeeDisplayName)) {
+      throw new Error("Organiser direct UPI is not configured on this organization.");
+    }
     if (upiInfo.upiEnabled && upiInfo.upiId && upiInfo.payeeDisplayName) {
       upiIntentUri = buildUpiPaymentUri({
         upiId: upiInfo.upiId,
@@ -325,6 +405,70 @@ export async function confirmBookingFromVerifiedPayment(params: {
   }
 }
 
+export async function confirmMembershipFromVerifiedPayment(params: {
+  membershipId: string;
+  providerPaymentId: string;
+}): Promise<void> {
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const m = store.memberships.find((x) => x.id === params.membershipId);
+    if (!m) throw new Error("Membership not found.");
+    if (m.status === "ACTIVE") return;
+    if (m.status === "REJECTED" && m.revokedReason) {
+      throw new Error("Cannot activate revoked membership.");
+    }
+    const plan = store.membershipPlans.find((p) => p.id === m.planId);
+    const now = new Date();
+    const exp = new Date(now.getTime() + (plan?.durationDays ?? 30) * 86_400_000);
+    m.status = "ACTIVE";
+    m.startsAt = now.toISOString();
+    m.expiresAt = exp.toISOString();
+    m.upiTxRef = m.upiTxRef ?? params.providerPaymentId;
+    m.revokedAt = null;
+    m.revokedReason = null;
+    return;
+  }
+
+  await ensureSchemaBootstrapped(pool);
+  const res = await pool.query(
+    `UPDATE memberships m
+     SET status = 'ACTIVE',
+         starts_at = COALESCE(m.starts_at, NOW()),
+         expires_at = COALESCE(m.expires_at, NOW() + (mp.duration_days || ' days')::interval),
+         upi_tx_ref = COALESCE(m.upi_tx_ref, $2),
+         revoked_at = NULL,
+         revoked_reason = NULL
+     FROM membership_plans mp
+     WHERE m.id = $1 AND mp.id = m.plan_id AND m.status <> 'ACTIVE'
+     RETURNING m.id`,
+    [params.membershipId, params.providerPaymentId]
+  );
+  if ((res.rowCount ?? 0) === 0) {
+    const check = await pool.query("SELECT id FROM memberships WHERE id = $1 LIMIT 1", [params.membershipId]);
+    if (check.rowCount === 0) throw new Error("Membership not found.");
+  }
+}
+
+export async function revokeMembershipFromRefundWebhook(membershipId: string, reason: string): Promise<void> {
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const m = store.memberships.find((x) => x.id === membershipId);
+    if (m) {
+      m.status = "REJECTED";
+      m.revokedAt = new Date().toISOString();
+      m.revokedReason = reason;
+    }
+    return;
+  }
+  await ensureSchemaBootstrapped(pool);
+  await pool.query(
+    `UPDATE memberships SET status = 'REJECTED', revoked_at = NOW(), revoked_reason = $2 WHERE id = $1`,
+    [membershipId, reason]
+  );
+}
+
 export async function processRawPaymentWebhook(params: {
   provider: "RAZORPAY" | "DIRECT_UPI";
   rawBody: string;
@@ -422,12 +566,24 @@ export async function processRawPaymentWebhook(params: {
             verifiedBy: `webhook:${params.provider}`
           });
         }
+        if (order.membershipId) {
+          await confirmMembershipFromVerifiedPayment({
+            membershipId: order.membershipId,
+            providerPaymentId
+          });
+        }
       } else if (eventType === "payment.failed") {
         order.status = "FAILED";
         order.updatedAt = new Date().toISOString();
-      } else if (eventType === "payment.refunded" && order.bookingId) {
+      } else if (eventType === "payment.refunded") {
         order.status = "REFUNDED";
-        await reverseCommissionForBookingTx(order.bookingId, "Payment gateway refund webhook");
+        order.updatedAt = new Date().toISOString();
+        if (order.bookingId) {
+          await reverseCommissionForBookingTx(order.bookingId, "Payment gateway refund webhook");
+        }
+        if (order.membershipId) {
+          await revokeMembershipFromRefundWebhook(order.membershipId, "Payment gateway refund webhook");
+        }
       }
     }
     return { ok: true, status: "PROCESSED", eventId };
@@ -482,6 +638,12 @@ export async function processRawPaymentWebhook(params: {
             verifiedBy: `webhook:${params.provider}`
           });
         }
+        if (ord.membership_id) {
+          await confirmMembershipFromVerifiedPayment({
+            membershipId: String(ord.membership_id),
+            providerPaymentId
+          });
+        }
         await recordAuditLog({
           actorUserId: null,
           actorEmail: `webhook:${params.provider}`,
@@ -504,6 +666,9 @@ export async function processRawPaymentWebhook(params: {
         );
         if (ord.booking_id) {
           await reverseCommissionForBookingTx(String(ord.booking_id), "Payment gateway refund webhook");
+        }
+        if (ord.membership_id) {
+          await revokeMembershipFromRefundWebhook(String(ord.membership_id), "Payment gateway refund webhook");
         }
       }
     }

@@ -38,15 +38,43 @@ async function runPhase2to11E2E() {
     await page.goto(`${BASE_URL}/promoter/apply`, { waitUntil: "networkidle" });
     await page.getByText(/Apply as an Affiliate Promoter or Creator/i).waitFor({ timeout: 8000 });
 
-    // 5. Demo Banner & Persona Switching Check (if E2E runs with NIGHTLIFEZ_DEMO_MODE=true)
+    // 5. Demo Banner, Readiness & Reset Protection Check (when E2E runs with NIGHTLIFEZ_DEMO_MODE=true)
     const demoBannerCount = await page.getByTestId("demo-environment-banner").count();
     if (demoBannerCount > 0) {
+      const readyRes = await page.request.get(`${BASE_URL}/api/ready`);
+      assert.equal(readyRes.status(), 200);
+      const readyJson = await readyRes.json();
+      assert.equal(readyJson.demoMode, true);
+      assert.equal(readyJson.database, "postgres-connected");
+      assert.equal(readyJson.demo?.personasCount, 7);
+
+      // Anonymous public call to /api/demo/reset must fail closed
+      const anonContext = await browser.newContext();
+      const anonReset = await anonContext.request.post(`${BASE_URL}/api/demo/reset`, {
+        data: { scope: "all" }
+      });
+      assert.equal(anonReset.status(), 401, "Anonymous global demo reset must be rejected");
+      await anonContext.close();
+
       await page.getByTestId("demo-persona-select").selectOption("usr-checkin-staff");
       await page.getByTestId("demo-persona-switch-btn").click();
       await page.waitForTimeout(800);
       const demoSwitchCheck = await page.request.get(`${BASE_URL}/api/demo/status`);
       const statusJson = await demoSwitchCheck.json();
       assert.equal(statusJson.demoMode, true);
+      assert.equal(statusJson.personasCount, 7);
+
+      // Signed-in non-admin demo user cannot wipe full database
+      const fullResetAttempt = await page.request.post(`${BASE_URL}/api/demo/reset`, {
+        data: { scope: "all" }
+      });
+      assert.equal(fullResetAttempt.status(), 403, "Non-admin persona cannot trigger global demo wipe");
+
+      // Self-scoped reset succeeds
+      const selfResetAttempt = await page.request.post(`${BASE_URL}/api/demo/reset`, {
+        data: { scope: "self" }
+      });
+      assert.equal(selfResetAttempt.status(), 200);
     }
 
     // 6. Staff Scanner Check (login as checkin staff Kiran Das via /account)
@@ -57,7 +85,8 @@ async function runPhase2to11E2E() {
     const staffOtp = await page.getByTestId("preview-synthetic-otp").innerText();
     await page.locator("#nlz-otp-input").fill(staffOtp.trim());
     await page.getByRole("button", { name: "Verify & Continue", exact: true }).click();
-    await page.getByText(/Kiran/i).waitFor({ timeout: 8000 });
+    await page.getByRole("button", { name: "Sign Out", exact: true }).waitFor({ timeout: 8000 });
+    await page.locator("main").getByText(/Kiran/i).first().waitFor({ timeout: 8000 });
 
     await page.goto(`${BASE_URL}/staff`, { waitUntil: "networkidle" });
     await page.getByTestId("staff-attendance-summary").waitFor({ timeout: 8000 });
@@ -71,7 +100,8 @@ async function runPhase2to11E2E() {
     const orgOtp = await page.getByTestId("preview-synthetic-otp").innerText();
     await page.locator("#nlz-otp-input").fill(orgOtp.trim());
     await page.getByRole("button", { name: "Verify & Continue", exact: true }).click();
-    await page.getByText(/Meera Nair/i).waitFor({ timeout: 8000 });
+    await page.getByRole("button", { name: "Sign Out", exact: true }).waitFor({ timeout: 8000 });
+    await page.locator("main").getByText(/Meera Nair/i).first().waitFor({ timeout: 8000 });
 
     await page.goto(`${BASE_URL}/organiser`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: /analytics & reports/i }).click();
@@ -105,6 +135,10 @@ async function runPhase2to11E2E() {
     assert.equal(await androidPage.getByTestId("upi-qr-img").count(), 0, "UPI QR image MUST be hidden on Android mobile");
     const upiHref = await androidPage.getByTestId("upi-deep-link").getAttribute("href");
     assert.ok(upiHref?.startsWith("upi://pay?"), "Android checkout must render upi://pay Intent link");
+    await androidPage.getByTestId("upi-deep-link").dispatchEvent("click");
+    await androidPage.getByTestId("upi-intent-pending").waitFor({ timeout: 3000 });
+    const pendingText = await androidPage.getByTestId("upi-intent-pending").innerText();
+    assert.ok(/does not auto-confirm/i.test(pendingText), "Returning from UPI app must stay pending verification");
     await androidPage.getByTestId("upi-fallback-toggle").click();
     await androidPage.getByTestId("upi-fallback-panel").waitFor({ timeout: 3000 });
     await androidCtx.close();

@@ -65,13 +65,17 @@ export function DemoModeBanner({ serverDemoMode }: { serverDemoMode: boolean }) 
     setBusy(true);
     setStatusMsg(null);
     try {
-      const res = await fetch("/api/demo/reset", { method: "POST" });
+      const res = await fetch("/api/demo/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "self" })
+      });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         setStatusMsg(j?.error ?? "Reset failed");
         return;
       }
-      setStatusMsg("Demo dataset reset cleanly.");
+      setStatusMsg("Your practice data was reset.");
       router.refresh();
     } finally {
       setBusy(false);
@@ -128,7 +132,7 @@ export function DemoModeBanner({ serverDemoMode }: { serverDemoMode: boolean }) 
             data-testid="demo-reset-btn"
             className="rounded-lg border border-[#d97706] bg-white px-2.5 py-1 text-xs font-bold text-[#92400e] hover:bg-[#fef3c7] disabled:opacity-50"
           >
-            Reset Demo
+            Reset My Practice Data
           </button>
         </div>
       </div>

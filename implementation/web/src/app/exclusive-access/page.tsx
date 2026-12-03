@@ -384,9 +384,19 @@ export default function ExclusiveAccessPage() {
                     disabled={busy}
                     className="rounded-xl bg-[#111322] px-4 py-2 text-xs font-bold text-white"
                   >
-                    Submit UPI Ref
+                    Submit UPI Ref (Manual Review)
                   </button>
                 </form>
+                <p className="text-[11px] font-medium text-amber-900">
+                  Manual UTR verification: returning from a UPI app does not auto-activate Exclusive Access. Links unlock only after organiser review or gateway webhook verification.
+                </p>
+              </div>
+            ) : createdOrder.membership.status === "PENDING_PAYMENT" ? (
+              <div
+                className="mt-4 rounded-2xl border border-amber-300 bg-white p-4 text-xs text-amber-900"
+                data-testid="exclusive-payment-unavailable"
+              >
+                Online payment is currently unavailable because this organiser has not configured Direct UPI or verified gateway settlement. Contact the organiser before sending funds.
               </div>
             ) : null}
           </section>

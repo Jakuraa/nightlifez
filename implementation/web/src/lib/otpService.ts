@@ -30,7 +30,7 @@ import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
 import { getMemoryStore, type MemoryOtpChallengeRecord } from "./memoryStore.ts";
 import { listOrganizations } from "./operationsStore.ts";
 import { checkSharedRateLimit } from "./rateLimit.ts";
-import { isProductionRuntime } from "./runtimeEnv.ts";
+import { getDemoSessionSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 import { getSmsOtpProvider, isNonProductionEnvironment } from "./smsProvider.ts";
 
 export const OTP_TTL_SECONDS = 300; // 5 minutes
@@ -175,6 +175,9 @@ export async function reconcileInitialPlatformAdmin(
 }
 
 function getOtpHmacSecret(): string {
+  if (isDemoMode()) {
+    return getDemoSessionSecret();
+  }
   const secret = process.env.NIGHTLIFEZ_SESSION_SECRET;
   if (isProductionRuntime() && !secret) {
     throw new Error("NIGHTLIFEZ_SESSION_SECRET is required in Production.");
