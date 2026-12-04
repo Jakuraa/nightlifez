@@ -52,6 +52,7 @@ jobs:
           node --experimental-strip-types --test implementation/web/tests/qa-production-readiness-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/organizer-os-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/phase2-11-pg-concurrency.test.ts
+          node --experimental-strip-types --test implementation/web/tests/seed-org-backfill-pg.test.ts
       - name: Build production Next.js server
         env:
           DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test

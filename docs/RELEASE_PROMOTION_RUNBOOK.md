@@ -41,7 +41,7 @@ All three production/partner/demo surfaces deploy from the **same approved relea
 ## 3. Synchronized Promotion Procedure
 
 1. Verify PR stack (`PR #5` -> `PR #6` -> `feat/nightlifez-production-release`) passes GitHub Actions CI (`typecheck`, shared/Android/web unit tests, PG concurrency tests, Next.js build, and all Playwright E2E suites).
-2. Run DB schema verification on target DBs before traffic shift (`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f implementation/web/db/schema.sql`), ensuring `schema_migrations` (`nlz-2026-12-03-p0-v2`) is applied out-of-band so hot serverless `/api/ready` requests execute only lightweight SQL checks.
+2. Run DB schema verification on target DBs before traffic shift (`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f implementation/web/db/schema.sql`), ensuring `schema_migrations` (`nlz-2026-12-04-p0-v4:prod` for Production, `nlz-2026-12-04-p0-v4:nonprod` for Preview/Demo) is applied out-of-band so hot serverless `/api/ready` requests execute only lightweight SQL checks.
 3. Merge PR stack into `main` in order (`#5` -> `#6` -> release branch) with explicit owner approval.
 4. Promote the exact resulting `main` commit SHA simultaneously to:
    - Production Vercel project (`nightlifez` `prj_JqOYvlhXBkDVBe1S65jffTahoMyK` -> `nightlifez.com`, `partner.nightlifez.com`, `admin.nightlifez.com`)

@@ -1050,7 +1050,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-04-p0-v3";
+export const SCHEMA_VERSION = "nlz-2026-12-04-p0-v4";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
@@ -1228,7 +1228,8 @@ async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities =
         await client.query(
           `INSERT INTO venues (slug, name, city_slug, address, headline, summary, open_status_label, artwork_url, distance_km, organization_id, approval_status, timings_json, facilities_json, sections_json)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'APPROVED',$11::jsonb,$12::jsonb,$13::jsonb)
-           ON CONFLICT (slug) DO NOTHING`,
+           ON CONFLICT (slug) DO UPDATE SET
+             organization_id = COALESCE(venues.organization_id, EXCLUDED.organization_id)`,
           [
             v.slug,
             v.name,
@@ -1261,7 +1262,8 @@ async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities =
            ) VALUES (
              $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'PUBLISHED',
              $17,$18,$19,$20,$21::jsonb,$22::jsonb,$23::jsonb,$24::jsonb,$25::jsonb,$26,$27,$28,$29
-           ) ON CONFLICT (id) DO NOTHING`,
+           ) ON CONFLICT (id) DO UPDATE SET
+             organization_id = COALESCE(events.organization_id, EXCLUDED.organization_id)`,
           [
             evt.id,
             evt.slug,
