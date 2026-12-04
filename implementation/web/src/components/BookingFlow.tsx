@@ -4,7 +4,8 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import {
-  buildUpiPaymentUri,
+  buildUpiAppDeepLink,
+  buildUpiPaymentRequest,
   calculatePriceBreakdown,
   formatInr,
   getTierAvailability,
@@ -14,6 +15,7 @@ import {
   type PaymentState,
   type PublicOrganiserPaymentInfo,
   type PulseEvent,
+  type UpiPaymentRequest,
   type Venue
 } from "@nightlifez/shared";
 import { VenueSectionMap } from "./VenueSectionMap";
@@ -440,21 +442,38 @@ export function BookingFlow({
     }
   }
 
-  useEffect(() => {
+  // One validated UPI request per payment attempt: the QR payload, the Android
+  // `upi://pay` deep link and the iOS app-specific links are all derived from it,
+  // so they can never carry different parameters.
+  const upiRequest = useMemo<{ request: UpiPaymentRequest | null; error: string | null }>(() => {
     if (
       confirmedBooking?.status !== "AWAITING_PAYMENT_VERIFICATION" ||
       !directUpiInfo?.upiId ||
       !directUpiInfo?.payeeDisplayName
     ) {
+      return { request: null, error: null };
+    }
+    try {
+      return {
+        request: buildUpiPaymentRequest({
+          upiId: directUpiInfo.upiId,
+          payeeName: directUpiInfo.payeeDisplayName,
+          amountInr: confirmedBooking.totalInr,
+          referenceCode: confirmedBooking.referenceCode
+        }),
+        error: null
+      };
+    } catch (err) {
+      return { request: null, error: err instanceof Error ? err.message : "UPI payment request is invalid." };
+    }
+  }, [confirmedBooking, directUpiInfo]);
+
+  useEffect(() => {
+    const uri = upiRequest.request?.uri;
+    if (!uri) {
       setUpiQrDataUrl(null);
       return;
     }
-    const uri = buildUpiPaymentUri({
-      upiId: directUpiInfo.upiId,
-      payeeName: directUpiInfo.payeeDisplayName,
-      amountInr: confirmedBooking.totalInr,
-      referenceCode: confirmedBooking.referenceCode
-    });
     let cancelled = false;
     QRCode.toDataURL(uri, { width: 224, margin: 2, errorCorrectionLevel: "M" })
       .then((url) => {
@@ -466,7 +485,7 @@ export function BookingFlow({
     return () => {
       cancelled = true;
     };
-  }, [confirmedBooking, directUpiInfo]);
+  }, [upiRequest]);
 
   if (confirmedBooking) {
     const isPendingApproval = confirmedBooking.status === "PENDING_APPROVAL";
@@ -475,16 +494,7 @@ export function BookingFlow({
     const upiVerificationStepLabel = confirmedBooking.paymentSubmittedAt
       ? "PAYMENT_CLAIMED · AWAITING_ORGANISER_VERIFICATION"
       : "PENDING_PAYMENT · AWAITING UPI TRANSFER";
-    const upiUri =
-      isAwaitingUpi && directUpiInfo?.upiId && directUpiInfo?.payeeDisplayName
-        ? buildUpiPaymentUri({
-            upiId: directUpiInfo.upiId,
-            payeeName: directUpiInfo.payeeDisplayName,
-            amountInr: confirmedBooking.totalInr,
-            referenceCode: confirmedBooking.referenceCode
-          })
-        : null;
-    const upiQuery = upiUri && upiUri.includes("?") ? upiUri.slice(upiUri.indexOf("?")) : "";
+    const upiUri = isAwaitingUpi ? upiRequest.request?.uri ?? null : null;
 
     return (
       <div className={`mx-auto max-w-2xl rounded-3xl border bg-white p-6 shadow-sm sm:p-8 ${isPendingApproval || isAwaitingUpi ? "border-[#d97706]" : "border-[#16a34a]"}`}>
@@ -602,6 +612,15 @@ export function BookingFlow({
                 {directUpiInfo.paymentInstructions ? (
                   <p className="text-[#5e6473]">{directUpiInfo.paymentInstructions}</p>
                 ) : null}
+                {upiRequest.error ? (
+                  <p
+                    className="rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] font-semibold text-red-800"
+                    data-testid="upi-request-error"
+                    role="alert"
+                  >
+                    UPI payment link unavailable: {upiRequest.error} Contact the organiser before paying.
+                  </p>
+                ) : null}
                 {upiUri ? (
                   <div className="space-y-2 pt-1">
                     <a
@@ -620,24 +639,24 @@ export function BookingFlow({
                           : `Pay with UPI (${formatInr(confirmedBooking.totalInr)})`
                         : `Open UPI App (${formatInr(confirmedBooking.totalInr)})`}
                     </a>
-                    {isIosMobile && upiQuery ? (
+                    {isIosMobile && upiRequest.request ? (
                       <div className="flex flex-wrap gap-1.5" data-testid="ios-upi-apps">
                         <a
-                          href={`tez://upi/pay${upiQuery}`}
+                          href={buildUpiAppDeepLink(upiRequest.request, "GOOGLE_PAY")}
                           onClick={() => setUpiIntentPending(true)}
                           className="rounded-lg border border-[#e4e6f0] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111319]"
                         >
                           Google Pay
                         </a>
                         <a
-                          href={`phonepe://pay${upiQuery}`}
+                          href={buildUpiAppDeepLink(upiRequest.request, "PHONEPE")}
                           onClick={() => setUpiIntentPending(true)}
                           className="rounded-lg border border-[#e4e6f0] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111319]"
                         >
                           PhonePe
                         </a>
                         <a
-                          href={`paytmmp://pay${upiQuery}`}
+                          href={buildUpiAppDeepLink(upiRequest.request, "PAYTM")}
                           onClick={() => setUpiIntentPending(true)}
                           className="rounded-lg border border-[#e4e6f0] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111319]"
                         >
@@ -657,7 +676,7 @@ export function BookingFlow({
                         </p>
                         <p className="mt-0.5 text-[11px] text-slate-600">
                           {isMobileUpiDevice
-                            ? "If you completed payment in your UPI app, submit your 12-digit UTR reference below for organiser review. If no UPI app opened, copy the organiser UPI ID above and retry or transfer manually."
+                            ? "If you completed payment in your UPI app, submit your 12-digit UTR reference below for organiser review. If no UPI app opened, or the app declined the payment (for example a \"bank limit\" message, with no money debited), copy the organiser UPI ID above and pay the exact amount manually."
                             : "After paying in your UPI app, submit your 12-digit UTR reference below so the organiser can verify credit and issue your passes."}
                         </p>
                       </div>

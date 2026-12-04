@@ -1,0 +1,179 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  UPI_ALLOWED_PARAMS,
+  UPI_P2P_MAX_AMOUNT_INR,
+  UpiPaymentRequestError,
+  buildUpiAppDeepLink,
+  buildUpiPaymentRequest,
+  buildUpiPaymentUri,
+  formatUpiAmount,
+  parseUpiPaymentUri,
+  sanitizeUpiPayeeName,
+  upsertOrganiserPaymentProfileSchema,
+  type UpiPaymentRequestErrorCode
+} from "../src/index.ts";
+
+const VALID = {
+  upiId: "nightlifez.events@okicici",
+  payeeName: "NIGHTLIFEZ Events",
+  amountInr: 1499,
+  referenceCode: "NLZ-7F3A9C"
+};
+
+/** Merchant / gateway parameters that must never appear in a NIGHTLIFEZ request. */
+const FORBIDDEN_PARAMS = ["tr", "tid", "mc", "mode", "orgid", "sign", "url", "mam", "purpose", "gstBrkUp", "qrMedium"];
+
+function assertUpiError(fn: () => unknown, code: UpiPaymentRequestErrorCode) {
+  assert.throws(fn, (err: unknown) => {
+    assert.ok(err instanceof UpiPaymentRequestError, `expected UpiPaymentRequestError, got ${String(err)}`);
+    assert.equal(err.code, code);
+    return true;
+  });
+}
+
+test("valid merchant-beneficiary request produces the exact canonical P2P payload", () => {
+  const req = buildUpiPaymentRequest(VALID);
+  assert.equal(
+    req.uri,
+    "upi://pay?pa=nightlifez.events@okicici&pn=NIGHTLIFEZ%20Events&am=1499.00&cu=INR&tn=NIGHTLIFEZ%20NLZ-7F3A9C"
+  );
+  assert.equal(req.query, req.uri.slice("upi://pay".length));
+  assert.deepEqual(Object.keys(parseUpiPaymentUri(req.uri)), [...UPI_ALLOWED_PARAMS]);
+  for (const p of FORBIDDEN_PARAMS) {
+    assert.equal(new URL(req.uri).searchParams.has(p), false, `must not emit ${p}`);
+  }
+  assert.equal(req.amountInr, 1499, "amount is passed through unchanged");
+  assert.equal(req.referenceCode, "NLZ-7F3A9C");
+  assert.equal(buildUpiPaymentUri(VALID), req.uri, "wrapper and builder must agree");
+  assert.ok(Object.isFrozen(req.params));
+});
+
+test("realistic VPA handles from major PSPs are accepted", () => {
+  for (const vpa of ["club-99@ybl", "merchant_1@paytm", "9876543210@ibl", "afterdark.club@okhdfcbank", "venue@axl", "pay.nlz@okaxis"]) {
+    assert.equal(parseUpiPaymentUri(buildUpiPaymentUri({ ...VALID, upiId: vpa })).pa, vpa);
+  }
+  assert.equal(parseUpiPaymentUri(buildUpiPaymentUri({ ...VALID, upiId: "  club@okicici  " })).pa, "club@okicici");
+});
+
+test("invalid VPA is rejected", () => {
+  for (const vpa of ["", "   ", "no-at-sign", "a@b", "bad space@okaxis", "user@bank.com", "x@@okicici", "club@ok icici", "club&am=1@ybl", "club@ybl?tr=1"]) {
+    assertUpiError(() => buildUpiPaymentRequest({ ...VALID, upiId: vpa }), "INVALID_VPA");
+  }
+  assertUpiError(() => buildUpiPaymentRequest({ ...VALID, upiId: null as unknown as string }), "INVALID_VPA");
+});
+
+test("missing or unusable beneficiary (payee) name is rejected", () => {
+  for (const name of ["", "   ", "#", "&&&", "!", "नाइटलाइफ़", "A"]) {
+    assertUpiError(() => buildUpiPaymentRequest({ ...VALID, payeeName: name }), "MISSING_PAYEE_NAME");
+  }
+  assertUpiError(() => buildUpiPaymentRequest({ ...VALID, payeeName: undefined as unknown as string }), "MISSING_PAYEE_NAME");
+});
+
+test("zero, negative and non-finite amounts are rejected (never clamped)", () => {
+  for (const amountInr of [0, -0, -1, -1499, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    assertUpiError(() => buildUpiPaymentRequest({ ...VALID, amountInr }), "INVALID_AMOUNT");
+  }
+  assertUpiError(() => buildUpiPaymentRequest({ ...VALID, amountInr: "1499" as unknown as number }), "INVALID_AMOUNT");
+});
+
+test("decimal INR amount formatting: two places, no grouping, never rounded", () => {
+  assert.equal(formatUpiAmount(1), "1.00");
+  assert.equal(formatUpiAmount(0.01), "0.01");
+  assert.equal(formatUpiAmount(1499.5), "1499.50");
+  assert.equal(formatUpiAmount(1234.56), "1234.56");
+  assert.equal(formatUpiAmount(0.1 + 0.2), "0.30", "binary float noise must not leak into am");
+  assert.equal(formatUpiAmount(99999.99), "99999.99");
+  assert.equal(formatUpiAmount(UPI_P2P_MAX_AMOUNT_INR), "100000.00");
+  assert.doesNotMatch(buildUpiPaymentUri({ ...VALID, amountInr: 25000 }), /am=25,000|am=2\.5e/);
+
+  // Sub-paise precision would require rounding (altering the amount) -> refuse.
+  assertUpiError(() => formatUpiAmount(10.005), "INVALID_AMOUNT");
+  assertUpiError(() => formatUpiAmount(1499.999), "INVALID_AMOUNT");
+  // Above the NPCI per-transaction ceiling -> refuse; never lowered to fit.
+  assertUpiError(() => buildUpiPaymentRequest({ ...VALID, amountInr: 100000.01 }), "AMOUNT_EXCEEDS_UPI_LIMIT");
+  assertUpiError(() => buildUpiPaymentRequest({ ...VALID, amountInr: 250000 }), "AMOUNT_EXCEEDS_UPI_LIMIT");
+});
+
+test("reference: unique per payment attempt, conforms to UPI format, carried only in tn", () => {
+  const refs = Array.from({ length: 500 }, (_, i) => `NLZ-${i.toString(16).toUpperCase().padStart(6, "0")}`);
+  const uris = new Set(refs.map((referenceCode) => buildUpiPaymentUri({ ...VALID, referenceCode })));
+  assert.equal(uris.size, refs.length, "distinct references must yield distinct requests");
+  for (const ref of ["TRP-0A1B2C", "MEM-FFEE01", "NLZ-RS-ABC123"]) {
+    assert.equal(parseUpiPaymentUri(buildUpiPaymentUri({ ...VALID, referenceCode: ref })).tn, `NIGHTLIFEZ ${ref}`);
+  }
+  assert.equal(buildUpiPaymentRequest({ ...VALID, referenceCode: " nlz-7f3a9c " }).referenceCode, "NLZ-7F3A9C");
+
+  for (const ref of ["", "ABC", "NLZ 7F3A9C", "NLZ_7F3A9C", "NLZ-7F3A9C&am=1", "-NLZ123", "NLZ-" + "X".repeat(40), "NLZ-7F3A9C%20"]) {
+    assertUpiError(() => buildUpiPaymentRequest({ ...VALID, referenceCode: ref }), "INVALID_REFERENCE");
+  }
+});
+
+test("long and special-character payee names / notes are sanitised and bounded", () => {
+  assert.equal(sanitizeUpiPayeeName("Club & Bar #1 — Rooftop's 100% Live!!"), "Club Bar 1 Rooftop s 100 Live");
+  assert.equal(sanitizeUpiPayeeName("Café  Mocha\tLounge"), "Cafe Mocha Lounge");
+  assert.equal(sanitizeUpiPayeeName("A+B=C?D/E"), "A B C D E");
+  const longName = "The Extremely Long Named Nightlife Collective Of Greater Hyderabad Pvt Ltd";
+  const req = buildUpiPaymentRequest({ ...VALID, payeeName: longName, referenceCode: "NLZ-RS-ABCDEF123456" });
+  assert.ok(req.params.pn.length <= 50, "pn bounded to 50 chars");
+  assert.ok(req.params.tn.length <= 50, "tn bounded to 50 chars");
+  assert.equal(req.params.pn, req.params.pn.trim());
+  for (const value of Object.values(req.params)) {
+    assert.doesNotMatch(value, /[&#%+=?]/, "no query-breaking characters survive into a parameter");
+  }
+});
+
+test("URI encoding round-trips exactly, uses %20 (never '+'), and is never double-encoded", () => {
+  const req = buildUpiPaymentRequest({ ...VALID, payeeName: "After Dark Club Hyd" });
+  assert.doesNotMatch(req.uri, /\+/, "spaces must be %20; some UPI apps show '+' literally");
+  assert.doesNotMatch(req.uri, /%25/, "no double encoding");
+  assert.doesNotMatch(req.uri, /%40/, "VPA '@' stays literal");
+  assert.deepEqual(parseUpiPaymentUri(req.uri), { ...req.params });
+  // Standard WHATWG URL parsing (as Android/iOS do) yields the same values.
+  const viaUrl = Object.fromEntries(new URL(req.uri).searchParams.entries());
+  assert.deepEqual(viaUrl, { ...req.params });
+
+  // Pre-encoded input cannot produce a double-encoded payload.
+  const preEncoded = buildUpiPaymentRequest({ ...VALID, payeeName: "Club%20Pulse" });
+  assert.doesNotMatch(preEncoded.uri, /%25/);
+
+  assert.throws(() => parseUpiPaymentUri("https://example.com/pay?pa=x@ybl"), UpiPaymentRequestError);
+  assert.throws(() => parseUpiPaymentUri("upi://pay?pa=a@ybl&pa=b@ybl"), /Duplicate UPI parameter/);
+});
+
+test("Android intent and iOS app links carry byte-identical parameters to the QR payload", () => {
+  const req = buildUpiPaymentRequest(VALID);
+  // Android: Chrome hands `upi://pay?...` to the system UPI chooser unchanged.
+  assert.ok(req.uri.startsWith("upi://pay?"));
+  assert.equal(buildUpiAppDeepLink(req, "GENERIC"), req.uri);
+  const ios = {
+    GOOGLE_PAY: buildUpiAppDeepLink(req, "GOOGLE_PAY"),
+    PHONEPE: buildUpiAppDeepLink(req, "PHONEPE"),
+    PAYTM: buildUpiAppDeepLink(req, "PAYTM")
+  };
+  assert.equal(ios.GOOGLE_PAY, `tez://upi/pay${req.query}`);
+  assert.equal(ios.PHONEPE, `phonepe://pay${req.query}`);
+  assert.equal(ios.PAYTM, `paytmmp://pay${req.query}`);
+  for (const link of Object.values(ios)) {
+    assert.equal(link.slice(link.indexOf("?")), req.query);
+  }
+  // String form (server-provided URI) gives the same result.
+  assert.equal(buildUpiAppDeepLink(req.uri, "PHONEPE"), ios.PHONEPE);
+  assert.throws(() => buildUpiAppDeepLink("tez://upi/pay?pa=x@ybl", "PHONEPE"), UpiPaymentRequestError);
+});
+
+test("tampered amount: the request reflects exactly the payable amount passed in", () => {
+  const payable = 2398;
+  const req = buildUpiPaymentRequest({ ...VALID, amountInr: payable });
+  assert.equal(parseUpiPaymentUri(req.uri).am, "2398.00");
+  // A tampered URI is detectable: it no longer matches the canonical rebuild.
+  const tampered = req.uri.replace("am=2398.00", "am=1.00");
+  assert.notEqual(tampered, buildUpiPaymentUri({ ...VALID, amountInr: payable }));
+});
+
+test("organiser payment profile schema rejects payee names that cannot form a UPI request", () => {
+  const base = { upiEnabled: true, upiId: "organiser@okhdfcbank" };
+  assert.equal(upsertOrganiserPaymentProfileSchema.safeParse({ ...base, payeeDisplayName: "Afterdark Events" }).success, true);
+  assert.equal(upsertOrganiserPaymentProfileSchema.safeParse({ ...base, payeeDisplayName: "##" }).success, false);
+  assert.equal(upsertOrganiserPaymentProfileSchema.safeParse({ ...base, payeeDisplayName: "नाइटलाइफ़" }).success, false);
+});

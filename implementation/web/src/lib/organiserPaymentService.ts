@@ -242,13 +242,12 @@ export async function buildBookingUpiPayload(booking: BookingRecord): Promise<{
 } | null> {
   if (!booking.organizationId) return null;
   const info = await getPublicOrganiserPaymentInfo(booking.organizationId);
-  if (!info.upiEnabled || !info.upiId || !info.payeeDisplayName) return null;
+  if (!info.upiEnabled || !info.upiId || !info.payeeDisplayName || !(booking.totalInr > 0)) return null;
   const upiUri = buildUpiPaymentUri({
     upiId: info.upiId,
     payeeName: info.payeeDisplayName,
     amountInr: booking.totalInr,
-    referenceCode: booking.referenceCode,
-    note: `NIGHTLIFEZ ${booking.referenceCode}`
+    referenceCode: booking.referenceCode
   });
   return {
     upiId: info.upiId,

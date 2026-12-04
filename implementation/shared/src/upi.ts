@@ -1,33 +1,231 @@
+/**
+ * Canonical UPI payment request builder.
+ *
+ * Every NIGHTLIFEZ surface that shows a UPI QR code or a "Pay with UPI" deep link
+ * (event bookings, payment orders, trips, Exclusive Access memberships, iOS
+ * app-specific links) MUST derive its payload from `buildUpiPaymentRequest`, so
+ * the QR and the deep link always carry byte-identical, validated parameters.
+ *
+ * Payload shape: a plain person-to-person (P2P) "pay" request, per the NPCI UPI
+ * deep-linking specification:
+ *
+ *   upi://pay?pa=<vpa>&pn=<payee>&am=<amount>&cu=INR&tn=NIGHTLIFEZ%20<REF>
+ *
+ * Merchant-only parameters (`tr`, `tid`, `mc`, `mode`, `orgid`, `sign`, `url`,
+ * `mam`) are deliberately NOT emitted. `tr` marks a request as a merchant (P2M)
+ * collection. When the payee VPA is not a bank-onboarded merchant VPA, payer
+ * apps (Google Pay, PhonePe, Paytm…) and issuing banks decline the payment
+ * before any debit, typically with a misleading message such as "You exceeded
+ * the bank limit for this payment". The booking reference travels in `tn`
+ * instead, and payment is verified by the organiser against the UTR, which never
+ * depended on `tr`.
+ *
+ * The amount is never altered: it is validated and formatted, or the request is
+ * refused.
+ */
+
 export const UPI_VPA_REGEX = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$/;
+
+/** NPCI per-transaction ceiling for a standard P2P UPI payment (INR). */
+export const UPI_P2P_MAX_AMOUNT_INR = 100_000;
+
+/** Max payee-name / note length kept for cross-app compatibility. */
+export const UPI_PAYEE_NAME_MAX_LENGTH = 50;
+export const UPI_NOTE_MAX_LENGTH = 50;
+
+/** Booking / order reference: uppercase alphanumerics and hyphens (e.g. NLZ-1A2B3C). */
+export const UPI_REFERENCE_REGEX = /^[A-Z0-9][A-Z0-9-]{3,34}$/;
+
+export const UPI_NOTE_PREFIX = "NIGHTLIFEZ";
+
+/** The only query parameters a NIGHTLIFEZ UPI request may contain, in emission order. */
+export const UPI_ALLOWED_PARAMS = ["pa", "pn", "am", "cu", "tn"] as const;
+export type UpiParamKey = (typeof UPI_ALLOWED_PARAMS)[number];
+export type UpiPaymentParams = Record<UpiParamKey, string>;
+
+export type UpiPaymentRequestErrorCode =
+  | "INVALID_VPA"
+  | "MISSING_PAYEE_NAME"
+  | "INVALID_AMOUNT"
+  | "AMOUNT_EXCEEDS_UPI_LIMIT"
+  | "INVALID_REFERENCE"
+  | "INVALID_URI";
+
+export class UpiPaymentRequestError extends Error {
+  readonly code: UpiPaymentRequestErrorCode;
+  constructor(code: UpiPaymentRequestErrorCode, message: string) {
+    super(message);
+    this.name = "UpiPaymentRequestError";
+    this.code = code;
+  }
+}
+
+export interface UpiPaymentRequestInput {
+  /** Payee virtual payment address (VPA), e.g. `organiser@okicici`. */
+  upiId: string;
+  /** Beneficiary display name shown in the payer app. */
+  payeeName: string;
+  /** Exact payable amount in INR (rupees, up to 2 decimals). */
+  amountInr: number;
+  /** Unique booking / order reference; carried in the transaction note. */
+  referenceCode: string;
+}
+
+export interface UpiPaymentRequest {
+  /** `upi://pay?...`: use for the Android deep link AND the QR payload. */
+  uri: string;
+  /** The encoded query string including the leading `?`, for app-specific iOS schemes. */
+  query: string;
+  params: Readonly<UpiPaymentParams>;
+  amountInr: number;
+  referenceCode: string;
+}
 
 export function isValidUpiVpa(vpa: string | null | undefined): boolean {
   if (!vpa) return false;
   return UPI_VPA_REGEX.test(vpa.trim());
 }
 
-export function buildUpiPaymentUri(params: {
-  upiId: string;
-  payeeName: string;
-  amountInr: number;
-  referenceCode: string;
-  note?: string;
-}): string {
-  const pa = params.upiId.trim();
-  if (!isValidUpiVpa(pa)) {
-    throw new Error("Invalid organiser UPI ID.");
-  }
-  const amount = Math.max(0, Number(params.amountInr));
-  const pn = params.payeeName.trim() || "NIGHTLIFEZ Organiser";
-  const tr = params.referenceCode.trim();
-  const tn = (params.note?.trim() || `NIGHTLIFEZ ${tr}`).slice(0, 80);
+/**
+ * Restricts the payee name to characters every UPI app renders and decodes the
+ * same way (letters, digits, space, dot, hyphen) and collapses whitespace.
+ * `&`, `#`, `%`, `+`, `=` and quotes are removed so they can never break or
+ * double-encode the query string.
+ */
+export function sanitizeUpiPayeeName(raw: string | null | undefined): string {
+  return String(raw ?? "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^A-Za-z0-9 .-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, UPI_PAYEE_NAME_MAX_LENGTH)
+    .trim();
+}
 
-  const query = new URLSearchParams({
-    pa,
-    pn,
-    am: amount.toFixed(2),
-    cu: "INR",
-    tr,
-    tn
-  });
-  return `upi://pay?${query.toString()}`;
+/** Formats a validated INR amount as NPCI expects: plain decimal, two places, no grouping. */
+export function formatUpiAmount(amountInr: number): string {
+  assertValidUpiAmount(amountInr);
+  return amountInr.toFixed(2);
+}
+
+function assertValidUpiAmount(amountInr: number): void {
+  if (typeof amountInr !== "number" || !Number.isFinite(amountInr)) {
+    throw new UpiPaymentRequestError("INVALID_AMOUNT", "UPI amount must be a finite number of rupees.");
+  }
+  if (amountInr <= 0) {
+    throw new UpiPaymentRequestError("INVALID_AMOUNT", "UPI amount must be greater than ₹0.");
+  }
+  const paise = amountInr * 100;
+  if (Math.abs(paise - Math.round(paise)) > 1e-6) {
+    throw new UpiPaymentRequestError(
+      "INVALID_AMOUNT",
+      "UPI amount cannot have more than 2 decimal places (paise)."
+    );
+  }
+  if (amountInr > UPI_P2P_MAX_AMOUNT_INR) {
+    throw new UpiPaymentRequestError(
+      "AMOUNT_EXCEEDS_UPI_LIMIT",
+      `UPI payments are limited to ₹${UPI_P2P_MAX_AMOUNT_INR.toLocaleString("en-IN")} per transaction; this amount cannot be collected in a single UPI payment.`
+    );
+  }
+}
+
+/** RFC 3986 component encoding; `@` is a legal query character and stays literal for VPA readability. */
+function encodeUpiComponent(value: string): string {
+  return encodeURIComponent(value).replace(/%40/g, "@");
+}
+
+/**
+ * Builds the single validated UPI payment request for a payment attempt.
+ * Throws `UpiPaymentRequestError` rather than ever emitting a malformed or altered request.
+ */
+export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymentRequest {
+  const pa = String(input.upiId ?? "").trim();
+  if (!isValidUpiVpa(pa)) {
+    throw new UpiPaymentRequestError("INVALID_VPA", "Invalid organiser UPI ID.");
+  }
+
+  const pn = sanitizeUpiPayeeName(input.payeeName);
+  if (pn.replace(/[^A-Za-z0-9]/g, "").length < 2) {
+    throw new UpiPaymentRequestError(
+      "MISSING_PAYEE_NAME",
+      "Organiser UPI payee (beneficiary) name is missing or invalid."
+    );
+  }
+
+  const am = formatUpiAmount(input.amountInr);
+
+  const referenceCode = String(input.referenceCode ?? "").trim().toUpperCase();
+  if (!UPI_REFERENCE_REGEX.test(referenceCode)) {
+    throw new UpiPaymentRequestError(
+      "INVALID_REFERENCE",
+      "Payment reference must be 4–35 uppercase letters, digits or hyphens."
+    );
+  }
+  const tn = `${UPI_NOTE_PREFIX} ${referenceCode}`.slice(0, UPI_NOTE_MAX_LENGTH);
+
+  const params: UpiPaymentParams = { pa, pn, am, cu: "INR", tn };
+  const query = `?${UPI_ALLOWED_PARAMS.map((k) => `${k}=${encodeUpiComponent(params[k])}`).join("&")}`;
+
+  return {
+    uri: `upi://pay${query}`,
+    query,
+    params: Object.freeze({ ...params }),
+    amountInr: input.amountInr,
+    referenceCode
+  };
+}
+
+/**
+ * Backwards-compatible wrapper returning only the `upi://pay` URI.
+ * Prefer `buildUpiPaymentRequest` when the caller also needs the QR/iOS variants.
+ */
+export function buildUpiPaymentUri(input: UpiPaymentRequestInput): string {
+  return buildUpiPaymentRequest(input).uri;
+}
+
+/** Decodes a `upi://pay` URI into its parameters (used for QR/deep-link equality checks). */
+export function parseUpiPaymentUri(uri: string): Record<string, string> {
+  const match = /^upi:\/\/pay\?(.*)$/.exec(String(uri ?? ""));
+  if (!match) {
+    throw new UpiPaymentRequestError("INVALID_URI", "Not a upi://pay URI.");
+  }
+  const out: Record<string, string> = {};
+  for (const pair of match[1].split("&")) {
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    const key = decodeURIComponent(eq >= 0 ? pair.slice(0, eq) : pair);
+    const value = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : "";
+    if (key in out) {
+      throw new UpiPaymentRequestError("INVALID_URI", `Duplicate UPI parameter: ${key}.`);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+export type UpiAppTarget = "GENERIC" | "GOOGLE_PAY" | "PHONEPE" | "PAYTM";
+
+const UPI_APP_SCHEME_PREFIX: Record<UpiAppTarget, string> = {
+  GENERIC: "upi://pay",
+  GOOGLE_PAY: "tez://upi/pay",
+  PHONEPE: "phonepe://pay",
+  PAYTM: "paytmmp://pay"
+};
+
+/**
+ * App-specific deep link (used on iOS, where there is no system UPI chooser).
+ * Accepts a `UpiPaymentRequest` or a canonical `upi://pay` URI string, and reuses
+ * its query string verbatim, so every app receives the same parameters as the QR.
+ */
+export function buildUpiAppDeepLink(request: UpiPaymentRequest | string, app: UpiAppTarget): string {
+  let query: string;
+  if (typeof request === "string") {
+    parseUpiPaymentUri(request); // validates scheme + well-formedness
+    query = request.slice(request.indexOf("?"));
+  } else {
+    query = request.query;
+  }
+  return `${UPI_APP_SCHEME_PREFIX[app]}${query}`;
 }
