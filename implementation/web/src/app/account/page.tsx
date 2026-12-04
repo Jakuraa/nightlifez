@@ -60,19 +60,23 @@ export default function AccountPage() {
   async function refreshAccount() {
     setLoading(true);
     try {
-      const [meRes, notifRes, qaRes] = await Promise.all([
+      const [meRes, notifRes] = await Promise.all([
         fetch("/api/auth/me"),
-        fetch("/api/notifications"),
-        fetch("/api/auth/qa-directory").catch(() => null)
+        fetch("/api/notifications")
       ]);
-      const meData = (await meRes.json()) as AuthSessionView;
+      const meData = (await meRes.json()) as AuthSessionView & { qaDirectoryAvailable?: boolean };
       const notifData = await notifRes.json();
       setSession(meData);
       setNotifications(notifData.notifications ?? []);
 
-      if (qaRes && qaRes.ok) {
-        const qaJson = (await qaRes.json()) as { identities?: QaIdentitySpec[] };
-        setQaDirectory(qaJson.identities ?? []);
+      if (meData.qaDirectoryAvailable) {
+        const qaRes = await fetch("/api/auth/qa-directory").catch(() => null);
+        if (qaRes && qaRes.ok) {
+          const qaJson = (await qaRes.json()) as { identities?: QaIdentitySpec[] };
+          setQaDirectory(qaJson.identities ?? []);
+        }
+      } else {
+        setQaDirectory([]);
       }
 
       if (meData.user) {
@@ -232,8 +236,12 @@ export default function AccountPage() {
     setNotice("Profile completed! Your NIGHTLIFEZ account is ready.");
   }
 
-  async function handleSignOut() {
-    await fetch("/api/auth/signout", { method: "POST" });
+  async function handleSignOut(allSessions = false) {
+    await fetch("/api/auth/signout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allSessions })
+    });
     setChallenge(null);
     setOtpCode("");
     setAuthStep("phone");
@@ -606,13 +614,22 @@ export default function AccountPage() {
                     {session.user.email ? ` · ${session.user.email}` : " · Phone-first account"}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className="rounded-xl border border-[#e4e6f0] px-4 py-2 text-xs font-bold text-[#5e6473] hover:border-[#111319]"
-                >
-                  Sign Out
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut(false)}
+                    className="rounded-xl border border-[#e4e6f0] px-4 py-2 text-xs font-bold text-[#5e6473] hover:border-[#111319]"
+                  >
+                    Sign Out
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut(true)}
+                    className="rounded-xl border border-[#fecaca] px-3 py-2 text-xs font-bold text-[#dc2626] hover:bg-[#fee2e2]"
+                  >
+                    Revoke All Devices
+                  </button>
+                </div>
               </div>
 
               {notice ? (

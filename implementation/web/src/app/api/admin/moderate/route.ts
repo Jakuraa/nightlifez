@@ -5,9 +5,17 @@ import { moderateTarget } from "@/lib/operationsStore";
 
 export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
+  if (!session.user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const targetType = String(body?.targetType ?? "");
+
+    if (!["event", "organization", "venue", "user"].includes(targetType)) {
+      return NextResponse.json({ error: "Invalid moderation targetType." }, { status: 400 });
+    }
+
     const perm =
       targetType === "organization"
         ? "platform:orgs:approve"

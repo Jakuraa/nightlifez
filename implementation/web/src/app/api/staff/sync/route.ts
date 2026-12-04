@@ -6,10 +6,13 @@ import { getEventDetail } from "@/lib/repository";
 
 export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
+  if (!session.user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const eventId = String(body?.eventId ?? "");
-    const detail = await getEventDetail(eventId);
+    const detail = await getEventDetail(eventId, { includeNonPublished: true });
     if (!detail) {
       return NextResponse.json({ error: "Assigned event not found." }, { status: 404 });
     }

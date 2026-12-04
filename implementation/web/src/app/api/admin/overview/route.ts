@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasPermission } from "@nightlifez/shared";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest, listAuditLogs, listUsersWithRoles } from "@/lib/authStore";
 import {
@@ -17,13 +18,35 @@ export async function GET(request: Request) {
   const auth = assertAuthorized(session, "platform:kpi:read");
   if (!auth.ok) return auth.response;
 
+  const canUsers =
+    hasPermission(session.assignments, "platform:users:manage") ||
+    hasPermission(session.assignments, "platform:roles:manage");
+  const canBookings =
+    hasPermission(session.assignments, "platform:bookings:support") ||
+    hasPermission(session.assignments, "platform:refunds:operate");
+  const canRefunds =
+    hasPermission(session.assignments, "platform:refunds:operate") ||
+    hasPermission(session.assignments, "platform:bookings:support");
+  const canLedger = hasPermission(session.assignments, "platform:ledger:read");
+  const canSettlements =
+    hasPermission(session.assignments, "platform:settlements:operate") || canLedger;
+  const canSupport = hasPermission(session.assignments, "platform:support:manage");
+  const canFlags = hasPermission(session.assignments, "platform:flags:manage");
+  const canAudit = hasPermission(session.assignments, "platform:audit:read");
+  const canOrgsVenuesEvents =
+    hasPermission(session.assignments, "platform:events:moderate") ||
+    hasPermission(session.assignments, "platform:orgs:approve") ||
+    hasPermission(session.assignments, "platform:venues:approve") ||
+    canSettlements ||
+    canUsers;
+
   const [
     kpis,
-    { cities, events },
+    citiesEvents,
     organizations,
     venues,
     usersData,
-    bookings,
+    rawBookings,
     refunds,
     ledger,
     settlements,
@@ -33,24 +56,26 @@ export async function GET(request: Request) {
     auditLogs
   ] = await Promise.all([
     getPlatformKpis(),
-    listCitiesAndEvents({}, { includeNonPublished: true }),
-    listOrganizations(),
-    listVenues(),
-    listUsersWithRoles(),
-    listBookings(),
-    listRefundRequests(),
-    listLedgerEntries(),
-    listSettlements(),
-    listSupportCases(),
-    listFeatureFlags(),
-    listNotifications(),
-    listAuditLogs(80)
+    canOrgsVenuesEvents ? listCitiesAndEvents({}, { includeNonPublished: true }) : Promise.resolve({ cities: [], events: [] }),
+    canOrgsVenuesEvents ? listOrganizations() : Promise.resolve([]),
+    canOrgsVenuesEvents ? listVenues() : Promise.resolve([]),
+    canUsers ? listUsersWithRoles() : Promise.resolve({ users: [] }),
+    canBookings ? listBookings() : Promise.resolve([]),
+    canRefunds ? listRefundRequests() : Promise.resolve([]),
+    canLedger ? listLedgerEntries() : Promise.resolve([]),
+    canSettlements ? listSettlements() : Promise.resolve([]),
+    canSupport ? listSupportCases() : Promise.resolve([]),
+    canFlags ? listFeatureFlags() : Promise.resolve([]),
+    listNotifications(session.user!.id),
+    canAudit ? listAuditLogs(80) : Promise.resolve([])
   ]);
+
+  const bookings = rawBookings.map(({ approvalToken: _redacted, ...rest }) => rest);
 
   return NextResponse.json({
     kpis,
-    cities,
-    events,
+    cities: citiesEvents.cities,
+    events: citiesEvents.events,
     organizations,
     venues,
     users: usersData.users,

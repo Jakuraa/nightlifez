@@ -118,6 +118,15 @@ export default function AdminConsolePage() {
     if (res.ok) await loadOverview();
   }
 
+  async function revokeRole(assignmentId: string, roleLabel: string) {
+    const res = await fetch(`/api/admin/roles?assignmentId=${encodeURIComponent(assignmentId)}`, {
+      method: "DELETE"
+    });
+    const json = await res.json();
+    setNotice(res.ok ? `Revoked ${roleLabel}.` : json?.error ?? "Role removal failed");
+    if (res.ok) await loadOverview();
+  }
+
   async function toggleFlag(flag: FeatureFlag) {
     const res = await fetch("/api/admin/flags", {
       method: "POST",
@@ -309,7 +318,7 @@ export default function AdminConsolePage() {
                 <form onSubmit={assignRole} className="grid gap-3 rounded-2xl border border-[#e4e6f0] bg-white p-5 sm:grid-cols-3">
                   <select value={roleUserId} onChange={(e) => setRoleUserId(e.target.value)} className="rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-xs font-bold">
                     {data.users.map((u) => (
-                      <option key={u.id} value={u.id}>{u.email}</option>
+                      <option key={u.id} value={u.id}>{u.fullName} ({u.email ?? u.phone ?? u.id})</option>
                     ))}
                   </select>
                   <select value={roleName} onChange={(e) => setRoleName(e.target.value)} className="rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-xs font-bold">
@@ -321,23 +330,40 @@ export default function AdminConsolePage() {
                 </form>
 
                 <div className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-white p-5 text-xs">
-                  {data.users.map((u) => (
-                    <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f6f7fb] p-3">
-                      <div>
-                        <div className="font-bold">{u.fullName} ({u.email})</div>
-                        <div className="text-[#5e6473]">
-                          Roles: {u.assignments.map((a) => a.role).join(", ")} · {u.status}
+                  {data.users.length === 0 ? (
+                    <p className="text-[#5e6473]">User directory requires user management permissions.</p>
+                  ) : (
+                    data.users.map((u) => (
+                      <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f6f7fb] p-3">
+                        <div className="space-y-1">
+                          <div className="font-bold">{u.fullName} ({u.email ?? u.phone ?? u.id}) · {u.status}</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {u.assignments.map((a) => (
+                              <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-[#111319] border border-[#e4e6f0]">
+                                {a.role}
+                                {a.organizationId ? ` (${a.organizationId})` : ""}
+                                <button
+                                  type="button"
+                                  aria-label={`Revoke ${a.role}`}
+                                  onClick={() => void revokeRole(a.id, a.role)}
+                                  className="ml-1 text-[#dc2626] hover:underline"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => void moderate("user", u.id, u.status === "ACTIVE" ? "SUSPEND" : "ACTIVATE")}
+                          className="rounded-lg border border-[#e4e6f0] bg-white px-3 py-1 font-bold"
+                        >
+                          {u.status === "ACTIVE" ? "Suspend" : "Activate"}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void moderate("user", u.id, u.status === "ACTIVE" ? "SUSPEND" : "ACTIVATE")}
-                        className="rounded-lg border border-[#e4e6f0] bg-white px-3 py-1 font-bold"
-                      >
-                        {u.status === "ACTIVE" ? "Suspend" : "Activate"}
-                      </button>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </section>
             ) : null}

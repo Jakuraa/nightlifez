@@ -26,6 +26,11 @@ export async function GET(request: Request) {
     (b) =>
       b.organizationId &&
       permittedOrgIds.has(b.organizationId) &&
+      (isPlatform ||
+        hasPermission(session.assignments, "org:approvals:decide", {
+          organizationId: b.organizationId,
+          eventId: b.eventId
+        })) &&
       (b.approvalStatus !== "NOT_REQUIRED" ||
         b.status === "PENDING_APPROVAL" ||
         b.status === "APPROVED_AWAITING_PAYMENT" ||

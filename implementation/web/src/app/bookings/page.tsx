@@ -1,27 +1,38 @@
 "use client";
 
 import Link from "next/link";
+import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { formatInr, SEED_CITIES, type BookingRecord, type RefundRequest } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 
-function DemoQrGraphic({ code, token }: { code: string; token?: string }) {
-  const source = token || code;
-  const cells: boolean[] = [];
-  for (let i = 0; i < 49; i++) {
-    const ch = source.charCodeAt(i % source.length) || 65;
-    cells.push(((ch + i * 7) % 3) !== 0);
-  }
+function TicketQrGraphic({ code, token }: { code: string; token?: string }) {
+  const payload = token || code;
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    QRCode.toDataURL(payload, { width: 140, margin: 1, errorCorrectionLevel: "M" })
+      .then((url) => {
+        if (!cancelled) setDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [payload]);
+
   return (
     <div className="inline-flex flex-col items-center rounded-2xl border border-[#e4e6f0] bg-white p-3">
-      <div className="grid grid-cols-7 gap-1">
-        {cells.map((filled, idx) => (
-          <span
-            key={idx}
-            className={`h-2.5 w-2.5 rounded-[2px] ${filled ? "bg-[#111319]" : "bg-[#f6f7fb]"}`}
-          />
-        ))}
-      </div>
+      {dataUrl ? (
+        <img src={dataUrl} alt={`QR pass for ${code}`} className="h-24 w-24 rounded-lg" />
+      ) : (
+        <div className="flex h-24 w-24 items-center justify-center rounded-lg bg-[#f6f7fb] text-[10px] text-[#5e6473]">
+          QR loading...
+        </div>
+      )}
       <span className="mt-2 font-mono text-[10px] font-bold text-[#5e6473]">{code}</span>
     </div>
   );
@@ -287,7 +298,7 @@ export default function BookingsPage() {
                     </div>
 
                     {b.status === "CONFIRMED_DEMO" ? (
-                      <DemoQrGraphic
+                      <TicketQrGraphic
                         code={b.tickets?.[0]?.ticketCode ?? b.referenceCode}
                         token={b.tickets?.[0]?.qrToken}
                       />

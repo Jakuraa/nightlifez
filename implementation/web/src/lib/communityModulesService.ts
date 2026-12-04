@@ -556,15 +556,23 @@ export async function createTripBookingRequest(input: {
 
 export async function submitTripAdvanceUpiClaim(referenceCode: string, upiTxRef: string): Promise<TripBookingRecord> {
   const ref = upiTxRef.trim();
-  if (ref.length < 6) throw new Error("Enter a valid UPI transaction reference / UTR.");
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(ref)) throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
   const pool = getPool();
   if (!pool) {
-    const b = getMemoryStore().tripBookings.find((x) => x.referenceCode === referenceCode);
+    const store = getMemoryStore();
+    const b = store.tripBookings.find((x) => x.referenceCode === referenceCode);
     if (!b) throw new Error("Trip booking not found.");
+    const dup = store.tripBookings.find((x) => x.id !== b.id && x.upiTxRef?.toLowerCase() === ref.toLowerCase() && x.paymentStatus !== "REJECTED");
+    if (dup) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
     b.upiTxRef = ref;
     b.paymentStatus = "AWAITING_VERIFICATION";
     return b;
   }
+  const dupRes = await pool.query(
+    `SELECT id FROM trip_bookings WHERE reference_code <> $1 AND LOWER(upi_tx_ref) = LOWER($2) AND payment_status <> 'REJECTED' LIMIT 1`,
+    [referenceCode, ref]
+  );
+  if ((dupRes.rowCount ?? 0) > 0) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
   const res = await pool.query(
     `UPDATE trip_bookings SET upi_tx_ref = $2, payment_status = 'AWAITING_VERIFICATION'
      WHERE reference_code = $1 RETURNING *`,
@@ -911,15 +919,23 @@ export async function createMembershipRequest(input: {
 
 export async function submitMembershipUpiClaim(referenceCode: string, upiTxRef: string): Promise<MembershipRecord> {
   const ref = upiTxRef.trim();
-  if (ref.length < 6) throw new Error("Enter a valid UPI transaction reference / UTR.");
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(ref)) throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
   const pool = getPool();
   if (!pool) {
-    const m = getMemoryStore().memberships.find((x) => x.referenceCode === referenceCode);
+    const store = getMemoryStore();
+    const m = store.memberships.find((x) => x.referenceCode === referenceCode);
     if (!m) throw new Error("Membership request not found.");
+    const dup = store.memberships.find((x) => x.id !== m.id && x.upiTxRef?.toLowerCase() === ref.toLowerCase() && x.status !== "REJECTED");
+    if (dup) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
     m.upiTxRef = ref;
     m.status = "AWAITING_VERIFICATION";
     return m;
   }
+  const dupRes = await pool.query(
+    `SELECT id FROM memberships WHERE reference_code <> $1 AND LOWER(upi_tx_ref) = LOWER($2) AND status <> 'REJECTED' LIMIT 1`,
+    [referenceCode, ref]
+  );
+  if ((dupRes.rowCount ?? 0) > 0) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
   const res = await pool.query(
     `UPDATE memberships SET upi_tx_ref = $2, status = 'AWAITING_VERIFICATION' WHERE reference_code = $1 RETURNING *`,
     [referenceCode, ref]

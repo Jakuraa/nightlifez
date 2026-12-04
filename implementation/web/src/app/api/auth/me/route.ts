@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSessionFromRequest, updateUserProfile } from "@/lib/authStore";
+import { isNonProductionEnvironment } from "@/lib/smsProvider";
 
 export async function GET(request: Request) {
   const session = await getSessionFromRequest(request);
-  return NextResponse.json(session);
+  return NextResponse.json({
+    ...session,
+    qaDirectoryAvailable: isNonProductionEnvironment()
+  });
 }
 
 export async function PATCH(request: Request) {

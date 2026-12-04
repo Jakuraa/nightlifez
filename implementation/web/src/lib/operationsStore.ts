@@ -31,7 +31,7 @@ import {
 } from "@nightlifez/shared";
 import { verifyQrPayload } from "./auth.ts";
 import { recordAuditLog } from "./authStore.ts";
-import { getPool } from "./db.ts";
+import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { getEventDetail, listBookings, listCitiesAndEvents, listRefundRequests, listVenues } from "./repository.ts";
 
@@ -163,6 +163,9 @@ export async function upsertOrganiserEvent(
     if (!isNew) {
       const existing = store.events.find((e) => e.id === eventId);
       if (!existing) throw new Error("Event not found.");
+      if (existing.organizationId && existing.organizationId !== org.id) {
+        throw new Error("Forbidden: event belongs to another organization.");
+      }
       const nextStatus = input.lifecycleStatus ?? existing.lifecycleStatus ?? "PUBLISHED";
       if (!canTransitionEventStatus(existing.lifecycleStatus ?? "PUBLISHED", nextStatus)) {
         throw new Error(`Invalid event status transition from ${existing.lifecycleStatus} to ${nextStatus}.`);
@@ -271,6 +274,9 @@ export async function upsertOrganiserEvent(
       const existingRes = await client.query("SELECT * FROM events WHERE id = $1 FOR UPDATE", [eventId]);
       if (existingRes.rowCount === 0) throw new Error("Event not found.");
       const existing = existingRes.rows[0];
+      if (existing.organization_id && String(existing.organization_id) !== org.id) {
+        throw new Error("Forbidden: event belongs to another organization.");
+      }
       const prevStatus = (existing.lifecycle_status as PulseEvent["lifecycleStatus"]) ?? "PUBLISHED";
       const nextStatus = input.lifecycleStatus ?? prevStatus;
       if (!canTransitionEventStatus(prevStatus, nextStatus)) {
@@ -394,7 +400,7 @@ export async function upsertOrganiserEvent(
       targetId: eventId,
       afterJson: { title: input.title, lifecycleStatus: input.lifecycleStatus ?? "PUBLISHED" }
     });
-    const created = await getEventDetail(eventId);
+    const created = await getEventDetail(eventId, { includeNonPublished: true });
     if (!created) throw new Error("Failed to load event after save.");
     return created.event;
   } catch (err) {
@@ -407,7 +413,7 @@ export async function upsertOrganiserEvent(
 
 export async function upsertEventOffer(rawInput: unknown) {
   const input = upsertOfferSchema.parse(rawInput);
-  const detail = await getEventDetail(input.eventId);
+  const detail = await getEventDetail(input.eventId, { includeNonPublished: true });
   if (!detail) throw new Error("Event not found.");
   const offer = {
     id: `off_${crypto.randomUUID().slice(0, 10)}`,
@@ -455,6 +461,26 @@ export async function inviteStaffMember(
   actor: { id: string; email: string | null; role: string }
 ): Promise<StaffInvitation> {
   const input = inviteStaffSchema.parse(rawInput);
+  if (!input.organizationId?.trim()) {
+    throw new Error("organizationId is required for staff invitations.");
+  }
+  const orgs = await listOrganizations([input.organizationId]);
+  if (orgs.length === 0) {
+    throw new Error("Organization not found.");
+  }
+  if (input.eventId) {
+    const evtDetail = await getEventDetail(input.eventId, { includeNonPublished: true });
+    if (!evtDetail || evtDetail.event.organizationId !== input.organizationId) {
+      throw new Error("Event does not belong to the specified organization.");
+    }
+  }
+  if (input.venueSlug) {
+    const venues = await listVenues();
+    const venue = venues.find((v) => v.slug === input.venueSlug);
+    if (!venue || (venue.organizationId && venue.organizationId !== input.organizationId)) {
+      throw new Error("Venue does not belong to the specified organization.");
+    }
+  }
   const invite: StaffInvitation = {
     id: `inv_${crypto.randomUUID().slice(0, 10)}`,
     email: input.email.toLowerCase(),
@@ -631,7 +657,7 @@ export async function verifyAndCheckInTicket(
   const input = verifyTicketScanSchema.parse(rawInput);
   const clientScanId = input.clientScanId ?? `scan_${crypto.randomUUID().slice(0, 10)}`;
   const scannedAt = input.scannedAt ?? new Date().toISOString();
-  const detail = await getEventDetail(input.eventId);
+  const detail = await getEventDetail(input.eventId, { includeNonPublished: true });
   const eventEndsAt = detail?.event.endsAt ?? null;
 
   let codeLookup = input.ticketCodeOrToken.trim();
@@ -1099,6 +1125,28 @@ export async function moderateTarget(
     }
     const user = store.users.find((u) => u.id === input.targetId);
     if (!user) throw new Error("User not found.");
+    if (input.decision === "SUSPEND") {
+      if (user.id === actor.id) {
+        throw new Error("Cannot suspend your own account.");
+      }
+      const targetIsSuperAdmin = store.roleAssignments.some(
+        (r) => r.userId === user.id && r.role === "platform_super_admin"
+      );
+      if (targetIsSuperAdmin) {
+        const remainingActiveAdmins = new Set(
+          store.roleAssignments
+            .filter((r) => {
+              if (r.role !== "platform_super_admin" || r.userId === user.id) return false;
+              const u = store.users.find((x) => x.id === r.userId);
+              return u && u.status !== "SUSPENDED";
+            })
+            .map((r) => r.userId)
+        );
+        if (remainingActiveAdmins.size === 0) {
+          throw new Error("Cannot suspend the last active platform_super_admin.");
+        }
+      }
+    }
     const before = { status: user.status };
     user.status = input.decision === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
     await recordAuditLog({
@@ -1112,6 +1160,67 @@ export async function moderateTarget(
       afterJson: { status: user.status, note: input.note }
     });
     return { id: user.id, status: user.status };
+  }
+
+  if (input.targetType === "user") {
+    if (input.decision === "SUSPEND" && input.targetId === actor.id) {
+      throw new Error("Cannot suspend your own account.");
+    }
+    const nextStatus = input.decision === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await acquireSuperAdminMutationLock(client);
+
+      const userRes = await client.query("SELECT id, status FROM users WHERE id = $1 FOR UPDATE", [input.targetId]);
+      if (userRes.rowCount === 0) {
+        throw new Error("User not found.");
+      }
+      const prevStatus = String(userRes.rows[0].status ?? "ACTIVE");
+
+      if (input.decision === "SUSPEND") {
+        const superRoleRes = await client.query(
+          "SELECT 1 FROM role_assignments WHERE user_id = $1 AND role = 'platform_super_admin' LIMIT 1",
+          [input.targetId]
+        );
+        if ((superRoleRes.rowCount ?? 0) > 0) {
+          const remainingRes = await client.query(
+            `SELECT COUNT(DISTINCT ra.user_id)::int AS cnt
+             FROM role_assignments ra
+             JOIN users u ON u.id = ra.user_id
+             WHERE ra.role = 'platform_super_admin'
+               AND u.id <> $1
+               AND u.status <> 'SUSPENDED'`,
+            [input.targetId]
+          );
+          if (Number(remainingRes.rows[0]?.cnt ?? 0) < 1) {
+            throw new Error("Cannot suspend the last active platform_super_admin.");
+          }
+        }
+      }
+
+      await client.query("UPDATE users SET status = $2 WHERE id = $1", [input.targetId, nextStatus]);
+      await recordAuditLog(
+        {
+          actorUserId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: `MOD_USER_${input.decision}`,
+          targetType: "user",
+          targetId: input.targetId,
+          beforeJson: { status: prevStatus },
+          afterJson: { status: nextStatus, decision: input.decision, note: input.note }
+        },
+        client
+      );
+      await client.query("COMMIT");
+      return { ok: true, id: input.targetId, status: nextStatus };
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   if (input.targetType === "organization") {
@@ -1142,9 +1251,6 @@ export async function moderateTarget(
       status,
       input.note ?? null
     ]);
-  } else if (input.targetType === "user") {
-    const status = input.decision === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
-    await pool.query("UPDATE users SET status = $2 WHERE id = $1", [input.targetId, status]);
   }
 
   await recordAuditLog({

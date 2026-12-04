@@ -1,4 +1,15 @@
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
+
+export const SUPER_ADMIN_MUTATION_LOCK_KEY = "nightlifez:super-admin:mutation-lock";
+
+/**
+ * Acquires a transaction-scoped PostgreSQL advisory lock shared by all
+ * Super Admin lifecycle mutations (initial bootstrap reconciliation,
+ * Super Admin role grant/revocation, and Super Admin suspension).
+ */
+export async function acquireSuperAdminMutationLock(client: PoolClient): Promise<void> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [SUPER_ADMIN_MUTATION_LOCK_KEY]);
+}
 
 declare global {
   var __nightlifezPool: Pool | undefined;

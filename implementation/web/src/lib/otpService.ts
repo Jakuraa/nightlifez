@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { PoolClient } from "pg";
 import {
   isOrganiserRole,
   isPlatformRole,
@@ -9,6 +10,7 @@ import {
   otpRequestSchema,
   otpResendSchema,
   otpVerifySchema,
+  SYNTHETIC_QA_IDENTITIES,
   SYNTHETIC_QA_PHONES,
   type AuthSessionView,
   type OtpPurpose,
@@ -24,7 +26,7 @@ import {
   hashSessionToken
 } from "./auth.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
-import { getPool } from "./db.ts";
+import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
 import { getMemoryStore, type MemoryOtpChallengeRecord } from "./memoryStore.ts";
 import { listOrganizations } from "./operationsStore.ts";
 import { getSmsOtpProvider, isNonProductionEnvironment } from "./smsProvider.ts";
@@ -40,17 +42,132 @@ export const OTP_MAX_RESENDS = 3;
  * Synthetic QA numbers are never eligible.
  */
 export function matchesInitialAdminPhone(
-  verifiedPhone: string,
+  verifiedPhone: string | null | undefined,
   runtimeEnvironment = process.env.VERCEL_ENV,
   configuredPhone = process.env.NIGHTLIFEZ_INITIAL_ADMIN_PHONE
 ): boolean {
-  if (runtimeEnvironment !== "production" || !configuredPhone?.trim()) return false;
+  if (runtimeEnvironment !== "production" || !verifiedPhone || !configuredPhone?.trim()) return false;
   try {
-    const normalized = normalizePhoneNumber(configuredPhone);
+    const cleanedEnv = configuredPhone
+      .replace(/\\n|\\r/g, "")
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .trim();
+    if (!cleanedEnv) return false;
+    const normalized = normalizePhoneNumber(cleanedEnv);
     return normalized === verifiedPhone && !SYNTHETIC_QA_PHONES.has(normalized);
   } catch {
     return false;
   }
+}
+
+const SYNTHETIC_QA_USER_IDS = SYNTHETIC_QA_IDENTITIES.map((u) => u.id);
+
+/**
+ * Atomically and idempotently reconciles the one-time initial platform_super_admin
+ * claim for a legitimately verified Production owner phone.
+ * Never overwrites or removes an existing active super admin, never promotes
+ * unrelated or unverified accounts, and always writes an audit trail.
+ */
+export async function reconcileInitialPlatformAdmin(
+  client: PoolClient,
+  user: UserAccount
+): Promise<boolean> {
+  if (!user.phone || !user.phoneVerifiedAt || user.status === "SUSPENDED") {
+    return false;
+  }
+  if (!matchesInitialAdminPhone(user.phone)) {
+    return false;
+  }
+
+  await acquireSuperAdminMutationLock(client);
+
+  // Check if the user already holds platform_super_admin
+  const alreadyRes = await client.query(
+    "SELECT 1 FROM role_assignments WHERE user_id = $1 AND role = 'platform_super_admin' LIMIT 1",
+    [user.id]
+  );
+  if ((alreadyRes.rowCount ?? 0) > 0) {
+    await client.query(
+      `INSERT INTO platform_bootstrap_claims (bootstrap_key, user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (bootstrap_key) DO NOTHING`,
+      ["initial_platform_admin", user.id]
+    );
+    return false;
+  }
+
+  // Check whether any active non-QA platform_super_admin already exists
+  const activeAdminRes = await client.query(
+    `SELECT u.id
+     FROM role_assignments ra
+     JOIN users u ON u.id = ra.user_id
+     WHERE ra.role = 'platform_super_admin'
+       AND u.status <> 'SUSPENDED'
+       AND NOT (u.id = ANY($1::text[]))
+     LIMIT 1`,
+    [SYNTHETIC_QA_USER_IDS]
+  );
+  const existingAdminId = activeAdminRes.rows[0]?.id as string | undefined;
+
+  if (existingAdminId) {
+    await client.query(
+      `INSERT INTO platform_bootstrap_claims (bootstrap_key, user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (bootstrap_key) DO NOTHING`,
+      ["initial_platform_admin", existingAdminId]
+    );
+    return false;
+  }
+
+  // No active super admin exists in Production. Claim or repair the claim for the verified owner.
+  const existingClaimRes = await client.query(
+    "SELECT user_id FROM platform_bootstrap_claims WHERE bootstrap_key = $1 FOR UPDATE",
+    ["initial_platform_admin"]
+  );
+  if ((existingClaimRes.rowCount ?? 0) === 0) {
+    await client.query(
+      `INSERT INTO platform_bootstrap_claims (bootstrap_key, user_id)
+       VALUES ($1, $2)`,
+      ["initial_platform_admin", user.id]
+    );
+  } else {
+    await client.query(
+      `UPDATE platform_bootstrap_claims
+       SET user_id = $2, claimed_at = NOW()
+       WHERE bootstrap_key = $1`,
+      ["initial_platform_admin", user.id]
+    );
+  }
+
+  const prevRolesRes = await client.query(
+    "SELECT role FROM role_assignments WHERE user_id = $1",
+    [user.id]
+  );
+  const prevRoles = prevRolesRes.rows.map((r) => String(r.role));
+
+  await client.query(
+    `INSERT INTO role_assignments (id, user_id, role, granted_by)
+     VALUES ($1, $2, 'platform_super_admin', $3)`,
+    ["ra_" + crypto.randomUUID().slice(0, 12), user.id, user.id]
+  );
+  await client.query(
+    `INSERT INTO audit_logs
+      (id, actor_user_id, actor_email, actor_role, action, target_type, target_id, before_json, after_json)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb)`,
+    [
+      "aud_" + crypto.randomUUID().slice(0, 12),
+      user.id,
+      user.email ?? user.phone,
+      "platform_super_admin",
+      "BOOTSTRAP_INITIAL_ADMIN",
+      "user",
+      user.id,
+      JSON.stringify({ roles: prevRoles.length > 0 ? prevRoles : ["attendee"] }),
+      JSON.stringify({ roles: [...new Set([...prevRoles, "platform_super_admin"])] })
+    ]
+  );
+  return true;
 }
 
 function getOtpHmacSecret(): string {
@@ -539,52 +656,7 @@ export async function verifyOtpChallenge(rawInput: unknown): Promise<OtpVerifyRe
     // One-time first-admin claim. The verified phone must match the explicitly
     // configured Production phone. An advisory transaction lock prevents two
     // simultaneous OTP verifications from creating competing first admins.
-    if (matchesInitialAdminPhone(phone)) {
-      await client.query(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
-        ["nightlifez:bootstrap:initial-platform-admin"]
-      );
-      const activeAdminRes = await client.query(
-        `SELECT u.id
-         FROM role_assignments ra
-         JOIN users u ON u.id = ra.user_id
-         WHERE ra.role = 'platform_super_admin'
-           AND u.status <> 'SUSPENDED'
-         LIMIT 1`
-      );
-      const existingAdminId = activeAdminRes.rows[0]?.id as string | undefined;
-      const claimRes = await client.query(
-        `INSERT INTO platform_bootstrap_claims (bootstrap_key, user_id)
-         VALUES ($1, $2)
-         ON CONFLICT (bootstrap_key) DO NOTHING
-         RETURNING bootstrap_key`,
-        ["initial_platform_admin", existingAdminId ?? user.id]
-      );
-
-      if (claimRes.rowCount && !existingAdminId) {
-        await client.query(
-          `INSERT INTO role_assignments (id, user_id, role, granted_by)
-           VALUES ($1, $2, 'platform_super_admin', $3)`,
-          ["ra_" + crypto.randomUUID().slice(0, 12), user.id, user.id]
-        );
-        await client.query(
-          `INSERT INTO audit_logs
-            (id, actor_user_id, actor_email, actor_role, action, target_type, target_id, before_json, after_json)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb)`,
-          [
-            "aud_" + crypto.randomUUID().slice(0, 12),
-            user.id,
-            user.email ?? user.phone,
-            "platform_super_admin",
-            "BOOTSTRAP_INITIAL_ADMIN",
-            "user",
-            user.id,
-            JSON.stringify({ roles: ["attendee"] }),
-            JSON.stringify({ roles: ["attendee", "platform_super_admin"] })
-          ]
-        );
-      }
-    }
+    await reconcileInitialPlatformAdmin(client, user);
 
     await client.query(
       "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4)",

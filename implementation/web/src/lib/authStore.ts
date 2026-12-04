@@ -17,10 +17,15 @@ import {
   hashSessionToken,
   verifyPassword
 } from "./auth.ts";
-import { getPool } from "./db.ts";
+import type { PoolClient } from "pg";
+import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getMemoryStore } from "./memoryStore.ts";
-import { resolveWorkspaces } from "./otpService.ts";
+import {
+  matchesInitialAdminPhone,
+  reconcileInitialPlatformAdmin,
+  resolveWorkspaces
+} from "./otpService.ts";
 
 function mapUserRow(row: Record<string, unknown>): UserAccount {
   return {
@@ -49,16 +54,19 @@ function mapRoleRow(row: Record<string, unknown>): RoleAssignmentRecord {
   };
 }
 
-export async function recordAuditLog(params: {
-  actorUserId: string | null;
-  actorEmail: string | null;
-  actorRole: string;
-  action: string;
-  targetType: string;
-  targetId: string;
-  beforeJson?: unknown;
-  afterJson?: unknown;
-}): Promise<AuditLogEntry> {
+export async function recordAuditLog(
+  params: {
+    actorUserId: string | null;
+    actorEmail: string | null;
+    actorRole: string;
+    action: string;
+    targetType: string;
+    targetId: string;
+    beforeJson?: unknown;
+    afterJson?: unknown;
+  },
+  client?: PoolClient
+): Promise<AuditLogEntry> {
   const safeActorEmail = params.actorEmail ?? "phone-user";
   const entry: AuditLogEntry = {
     id: `aud_${crypto.randomUUID().slice(0, 12)}`,
@@ -73,13 +81,32 @@ export async function recordAuditLog(params: {
     createdAt: new Date().toISOString()
   };
 
-  const pool = getPool();
-  if (!pool) {
-    getMemoryStore().auditLogs.unshift(entry);
+  if (!client) {
+    const pool = getPool();
+    if (!pool) {
+      getMemoryStore().auditLogs.unshift(entry);
+      return entry;
+    }
+    await pool.query(
+      `INSERT INTO audit_logs (id, actor_user_id, actor_email, actor_role, action, target_type, target_id, before_json, after_json, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10)`,
+      [
+        entry.id,
+        entry.actorUserId,
+        entry.actorEmail,
+        entry.actorRole,
+        entry.action,
+        entry.targetType,
+        entry.targetId,
+        JSON.stringify(entry.beforeJson),
+        JSON.stringify(entry.afterJson),
+        entry.createdAt
+      ]
+    );
     return entry;
   }
 
-  await pool.query(
+  await client.query(
     `INSERT INTO audit_logs (id, actor_user_id, actor_email, actor_role, action, target_type, target_id, before_json, after_json, created_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10)`,
     [
@@ -268,6 +295,31 @@ export async function signOutToken(token: string | null): Promise<void> {
   await pool.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash]);
 }
 
+export async function signOutAllUserSessions(userId: string): Promise<number> {
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const before = store.sessions.length;
+    store.sessions = store.sessions.filter((s) => s.userId !== userId);
+    return before - store.sessions.length;
+  }
+  const res = await pool.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
+  return res.rowCount ?? 0;
+}
+
+export async function cleanupExpiredSessions(): Promise<number> {
+  const nowMs = Date.now();
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const before = store.sessions.length;
+    store.sessions = store.sessions.filter((s) => new Date(s.expiresAt).getTime() > nowMs);
+    return before - store.sessions.length;
+  }
+  const res = await pool.query("DELETE FROM sessions WHERE expires_at <= NOW()");
+  return res.rowCount ?? 0;
+}
+
 export async function getSessionByToken(token: string | null): Promise<AuthSessionView> {
   if (!token) return { user: null, assignments: [], roles: [] };
   const tokenHash = hashSessionToken(token);
@@ -299,11 +351,32 @@ export async function getSessionByToken(token: string | null): Promise<AuthSessi
   );
   if (res.rowCount === 0) return { user: null, assignments: [], roles: [] };
   const user = mapUserRow(res.rows[0]);
-  const [raRes, orgRes] = await Promise.all([
+  let [raRes, orgRes] = await Promise.all([
     pool.query("SELECT * FROM role_assignments WHERE user_id = $1", [user.id]),
     pool.query("SELECT id, name FROM organizations")
   ]);
-  const assignments = raRes.rows.map(mapRoleRow);
+
+  let assignments = raRes.rows.map(mapRoleRow);
+  if (
+    user.phoneVerifiedAt &&
+    user.status !== "SUSPENDED" &&
+    matchesInitialAdminPhone(user.phone) &&
+    !assignments.some((a) => a.role === "platform_super_admin")
+  ) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await reconcileInitialPlatformAdmin(client, user);
+      await client.query("COMMIT");
+      raRes = await pool.query("SELECT * FROM role_assignments WHERE user_id = $1", [user.id]);
+      assignments = raRes.rows.map(mapRoleRow);
+    } catch {
+      await client.query("ROLLBACK").catch(() => {});
+    } finally {
+      client.release();
+    }
+  }
+
   const orgMap = new Map(orgRes.rows.map((o) => [String(o.id), String(o.name)]));
   const { workspaces, defaultWorkspacePath } = resolveWorkspaces(assignments, orgMap);
   return { user, assignments, roles: extractRolesFromAssignments(assignments), workspaces, defaultWorkspacePath };
@@ -344,7 +417,12 @@ export async function updateUserProfile(userId: string, rawInput: unknown): Prom
     }
     if (input.fullName !== undefined) found.fullName = input.fullName;
     if (normalizedEmail !== undefined) found.email = normalizedEmail;
-    if (normalizedPhone !== undefined) found.phone = normalizedPhone;
+    if (normalizedPhone !== undefined) {
+      if (normalizedPhone !== found.phone) {
+        found.phoneVerifiedAt = null;
+      }
+      found.phone = normalizedPhone;
+    }
     if (input.preferredCitySlug !== undefined) found.preferredCitySlug = input.preferredCitySlug;
     if (input.favoriteCategories !== undefined) found.favoriteCategories = input.favoriteCategories;
     const { passwordHash: _ignored, ...user } = found;
@@ -374,11 +452,14 @@ export async function updateUserProfile(userId: string, rawInput: unknown): Prom
     }
   }
 
+  const nextPhone = normalizedPhone !== undefined ? normalizedPhone : current.phone;
+  const phoneChanged = normalizedPhone !== undefined && normalizedPhone !== current.phone;
   const res = await pool.query(
     `UPDATE users SET
        full_name = $2,
        email = $3,
        phone = $4,
+       phone_verified_at = CASE WHEN $7::boolean THEN NULL ELSE phone_verified_at END,
        preferred_city_slug = $5,
        favorite_categories_json = $6::jsonb
      WHERE id = $1 RETURNING *`,
@@ -386,9 +467,10 @@ export async function updateUserProfile(userId: string, rawInput: unknown): Prom
       userId,
       input.fullName ?? current.fullName,
       normalizedEmail !== undefined ? normalizedEmail : current.email,
-      normalizedPhone !== undefined ? normalizedPhone : current.phone,
+      nextPhone,
       input.preferredCitySlug ?? current.preferredCitySlug,
-      JSON.stringify(input.favoriteCategories ?? current.favoriteCategories)
+      JSON.stringify(input.favoriteCategories ?? current.favoriteCategories),
+      phoneChanged
     ]
   );
   return mapUserRow(res.rows[0]);
@@ -449,6 +531,15 @@ export async function assignRoleToUser(
     if (!store.users.some((u) => u.id === input.userId)) {
       throw new Error("Target user not found.");
     }
+    const existing = store.roleAssignments.find(
+      (r) =>
+        r.userId === record.userId &&
+        r.role === record.role &&
+        r.organizationId === record.organizationId &&
+        r.venueSlug === record.venueSlug &&
+        r.eventId === record.eventId
+    );
+    if (existing) return existing;
     store.roleAssignments.push(record);
     await recordAuditLog({
       actorUserId: actor.id,
@@ -462,28 +553,148 @@ export async function assignRoleToUser(
     return record;
   }
 
-  await pool.query(
-    `INSERT INTO role_assignments (id, user_id, role, organization_id, venue_slug, event_id, granted_by, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [
-      record.id,
-      record.userId,
-      record.role,
-      record.organizationId,
-      record.venueSlug,
-      record.eventId,
-      record.grantedBy,
-      record.createdAt
-    ]
-  );
-  await recordAuditLog({
-    actorUserId: actor.id,
-    actorEmail: actor.email,
-    actorRole: "platform_super_admin",
-    action: "ASSIGN_ROLE",
-    targetType: "user",
-    targetId: input.userId,
-    afterJson: record
-  });
-  return record;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (record.role === "platform_super_admin") {
+      await acquireSuperAdminMutationLock(client);
+    }
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`assign-role:${input.userId}`]);
+    const userRes = await client.query("SELECT id FROM users WHERE id = $1 LIMIT 1", [input.userId]);
+    if (userRes.rowCount === 0) {
+      throw new Error("Target user not found.");
+    }
+    const dupRes = await client.query(
+      `SELECT * FROM role_assignments
+       WHERE user_id = $1 AND role = $2
+         AND organization_id IS NOT DISTINCT FROM $3
+         AND venue_slug IS NOT DISTINCT FROM $4
+         AND event_id IS NOT DISTINCT FROM $5
+       LIMIT 1`,
+      [record.userId, record.role, record.organizationId, record.venueSlug, record.eventId]
+    );
+    if ((dupRes.rowCount ?? 0) > 0) {
+      await client.query("COMMIT");
+      return mapRoleRow(dupRes.rows[0]);
+    }
+
+    await client.query(
+      `INSERT INTO role_assignments (id, user_id, role, organization_id, venue_slug, event_id, granted_by, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        record.id,
+        record.userId,
+        record.role,
+        record.organizationId,
+        record.venueSlug,
+        record.eventId,
+        record.grantedBy,
+        record.createdAt
+      ]
+    );
+    await recordAuditLog(
+      {
+        actorUserId: actor.id,
+        actorEmail: actor.email,
+        actorRole: "platform_super_admin",
+        action: "ASSIGN_ROLE",
+        targetType: "user",
+        targetId: input.userId,
+        afterJson: record
+      },
+      client
+    );
+    await client.query("COMMIT");
+    return record;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function revokeRoleFromUser(
+  assignmentId: string,
+  actor: UserAccount
+): Promise<RoleAssignmentRecord> {
+  if (!assignmentId.trim()) {
+    throw new Error("Assignment id is required.");
+  }
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const idx = store.roleAssignments.findIndex((r) => r.id === assignmentId);
+    if (idx < 0) throw new Error("Role assignment not found.");
+    const target = store.roleAssignments[idx]!;
+    if (target.role === "platform_super_admin") {
+      const remainingAdmins = store.roleAssignments.filter((r) => {
+        if (r.id === assignmentId || r.role !== "platform_super_admin") return false;
+        const u = store.users.find((x) => x.id === r.userId);
+        return u && u.status !== "SUSPENDED";
+      });
+      if (remainingAdmins.length === 0) {
+        throw new Error("Cannot revoke the last active platform_super_admin role.");
+      }
+    }
+    store.roleAssignments.splice(idx, 1);
+    await recordAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: "platform_super_admin",
+      action: "REVOKE_ROLE",
+      targetType: "user",
+      targetId: target.userId,
+      beforeJson: target,
+      afterJson: null
+    });
+    return target;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await acquireSuperAdminMutationLock(client);
+
+    const res = await client.query("SELECT * FROM role_assignments WHERE id = $1 FOR UPDATE", [assignmentId]);
+    if (res.rowCount === 0) throw new Error("Role assignment not found.");
+    const target = mapRoleRow(res.rows[0]);
+
+    if (target.role === "platform_super_admin") {
+      const rem = await client.query(
+        `SELECT COUNT(DISTINCT ra.user_id)::int AS cnt
+         FROM role_assignments ra
+         JOIN users u ON u.id = ra.user_id
+         WHERE ra.role = 'platform_super_admin'
+           AND ra.id <> $1
+           AND u.status <> 'SUSPENDED'`,
+        [assignmentId]
+      );
+      if (Number(rem.rows[0]?.cnt ?? 0) < 1) {
+        throw new Error("Cannot revoke the last active platform_super_admin role.");
+      }
+    }
+
+    await client.query("DELETE FROM role_assignments WHERE id = $1", [assignmentId]);
+    await recordAuditLog(
+      {
+        actorUserId: actor.id,
+        actorEmail: actor.email,
+        actorRole: "platform_super_admin",
+        action: "REVOKE_ROLE",
+        targetType: "user",
+        targetId: target.userId,
+        beforeJson: target,
+        afterJson: null
+      },
+      client
+    );
+    await client.query("COMMIT");
+    return target;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
 }
