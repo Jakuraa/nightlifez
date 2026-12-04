@@ -1,14 +1,61 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { formatInr, getMinTierPrice, NIGHTLIFEZ_TOKENS, SEED_EVENTS } from "@nightlifez/shared";
+import { formatInr, getMinTierPrice, NIGHTLIFEZ_TOKENS, type PulseEvent } from "@nightlifez/shared";
 import { useNativeSession } from "../../src/lib/session";
 
 export default function EventDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
-  const { savedEventSlugs, toggleSavedEvent } = useNativeSession();
-  const event = SEED_EVENTS.find((e) => e.slug === slug) ?? SEED_EVENTS[0];
+  const { client, configError, savedEventSlugs, toggleSavedEvent } = useNativeSession();
+  const [event, setEvent] = useState<PulseEvent | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  async function loadDetail() {
+    if (!slug) return;
+    if (configError) {
+      setError(configError);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await client.getEventBySlug(slug);
+      setEvent(res.event);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load event details");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadDetail();
+  }, [slug, client, configError]);
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color={NIGHTLIFEZ_TOKENS.colors.primary} />
+        <Text style={styles.metaDark}>Loading event details...</Text>
+      </View>
+    );
+  }
+
+  if (error || !event) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorText}>{error ?? "Event not found."}</Text>
+        <Pressable onPress={() => void loadDetail()} style={styles.bookButton}>
+          <Text style={styles.bookButtonText}>Retry</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   const minPrice = getMinTierPrice(event.tiers);
   const isSaved = savedEventSlugs.includes(event.slug);
 
@@ -95,6 +142,9 @@ export default function EventDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 },
+  metaDark: { fontSize: 13, color: NIGHTLIFEZ_TOKENS.colors.inkMuted },
+  errorText: { fontSize: 13, fontWeight: "700", color: "#DC2626", textAlign: "center" },
   container: { flex: 1, backgroundColor: NIGHTLIFEZ_TOKENS.colors.surfaceMuted },
   scroll: { paddingBottom: 90 },
   hero: { padding: 20, gap: 6 },

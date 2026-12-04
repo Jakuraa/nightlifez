@@ -3,6 +3,8 @@ import type {
   BookingRecord,
   City,
   InventoryHold,
+  LocationDirectoryResponse,
+  LocationType,
   OtpRequestResult,
   OtpVerifyResult,
   PlatformNotification,
@@ -72,6 +74,31 @@ export class NIGHTLIFEZClient {
     if (query.sort) params.set("sort", query.sort);
     const qs = params.toString();
     return this.request<EventsListResponse>(`/api/events${qs ? `?${qs}` : ""}`);
+  }
+
+  getLocations(params: {
+    q?: string;
+    letter?: string;
+    type?: LocationType | "ALL";
+    country?: string;
+    popular?: boolean;
+    lat?: number;
+    lng?: number;
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<LocationDirectoryResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.letter) qs.set("letter", params.letter);
+    if (params.type && params.type !== "ALL") qs.set("type", params.type);
+    if (params.country) qs.set("country", params.country);
+    if (params.popular) qs.set("popular", "1");
+    if (typeof params.lat === "number") qs.set("lat", String(params.lat));
+    if (typeof params.lng === "number") qs.set("lng", String(params.lng));
+    if (typeof params.limit === "number") qs.set("limit", String(params.limit));
+    if (typeof params.offset === "number") qs.set("offset", String(params.offset));
+    const queryStr = qs.toString();
+    return this.request<LocationDirectoryResponse>(`/api/locations${queryStr ? `?${queryStr}` : ""}`);
   }
 
   getEventBySlug(slug: string): Promise<EventDetailResponse> {
@@ -227,5 +254,52 @@ export class NIGHTLIFEZClient {
       method: "POST",
       body: JSON.stringify(input)
     });
+  }
+
+  lookupStaffTickets(eventId: string, q: string): Promise<{ tickets: TicketPass[] }> {
+    const qs = new URLSearchParams({ eventId, q });
+    return this.request(`/api/staff/lookup?${qs.toString()}`);
+  }
+
+  issueBoxOfficePass(input: {
+    eventId: string;
+    tierId: string;
+    fullName: string;
+    email: string;
+    guestType?: "WALK_IN" | "VIP" | "COMP";
+  }): Promise<{ booking: BookingRecord }> {
+    return this.request("/api/staff/boxoffice/issue", {
+      method: "POST",
+      body: JSON.stringify(input)
+    });
+  }
+
+  getOrganiserOverview(): Promise<{
+    organizations: Array<{ id: string; slug: string; name: string; citySlug: string; approvalStatus: string }>;
+    events: PulseEvent[];
+    venues: Venue[];
+    bookings: BookingRecord[];
+    refunds: RefundRequest[];
+    settlements: Array<{ id: string; periodLabel: string; netPayoutInr: number; status: string }>;
+  }> {
+    return this.request("/api/organiser/overview");
+  }
+
+  getVenuePortal(): Promise<{
+    venues: Venue[];
+    events: PulseEvent[];
+    bookings: BookingRecord[];
+  }> {
+    return this.request("/api/venue-portal");
+  }
+
+  getPromoterPortal(): Promise<{
+    promoters: Array<{ id: string; name: string; referralCode: string; availableCommissionInr?: number; earnedCommissionInr?: number }>;
+    assignedEvents: Array<{ id: string; slug: string; title: string; dateLabel: string; venueName: string }>;
+    links: Array<{ id: string; code: string; vanitySlug: string | null; destinationPath: string }>;
+    commissions: Array<{ id: string; totalCommissionInr: number; status: string }>;
+    payouts: Array<{ id: string; amountInr: number; paymentRef: string; paidAt: string }>;
+  }> {
+    return this.request("/api/promoter/portal");
   }
 }

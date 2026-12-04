@@ -179,6 +179,24 @@ export const SYNTHETIC_QA_IDENTITIES: readonly QaIdentitySpec[] = [
         eventId: "evt-southern-cipher-2026"
       }
     ]
+  },
+  {
+    id: "usr-promoter-partner",
+    email: "promoter@nightlifez.test",
+    phone: "+919876500012",
+    fullName: "Karan Malhotra (Promoter Partner)",
+    preferredCitySlug: "bengaluru",
+    favoriteCategories: ["concerts", "nightlife"],
+    workspaceHint: "/promoter",
+    roles: [
+      {
+        id: "ra-prm-1",
+        role: "promoter_partner",
+        organizationId: "org-nightlifez-originals",
+        venueSlug: null,
+        eventId: null
+      }
+    ]
   }
 ] as const;
 

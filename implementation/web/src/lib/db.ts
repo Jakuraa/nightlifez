@@ -1,4 +1,5 @@
 import { Pool, type PoolClient } from "pg";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 
 export const SUPER_ADMIN_MUTATION_LOCK_KEY = "nightlifez:super-admin:mutation-lock";
 
@@ -18,7 +19,7 @@ declare global {
 export function getPool(): Pool | null {
   const url = process.env.DATABASE_URL;
   if (!url) {
-    if (process.env.VERCEL_ENV === "production") {
+    if (isProductionRuntime()) {
       throw new Error("DATABASE_URL is required in the Production environment.");
     }
     return null;
@@ -39,4 +40,5 @@ export async function resetPoolForTests(): Promise<void> {
     await globalThis.__nightlifezPool.end().catch(() => {});
     globalThis.__nightlifezPool = undefined;
   }
+  globalThis.__nightlifezSchemaBootstrapped = undefined;
 }

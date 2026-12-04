@@ -3,17 +3,22 @@ import { hasPermission } from "@nightlifez/shared";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import {
+  getOrganizationFinanceSummary,
   listLedgerEntries,
   listOrganizations,
   listSettlements,
   listStaffInvitations
 } from "@/lib/operationsStore";
-import { listBookings, listCitiesAndEvents, listRefundRequests, listVenues } from "@/lib/repository";
+import { expireStaleUpiBookings } from "@/lib/organiserPaymentService";
+import { expireStaleHolds, listBookings, listCitiesAndEvents, listRefundRequests, listVenues } from "@/lib/repository";
 
 export async function GET(request: Request) {
   const session = await getSessionFromRequest(request);
   const auth = assertAuthorized(session, "org:read");
   if (!auth.ok) return auth.response;
+
+  await expireStaleHolds();
+  await expireStaleUpiBookings();
 
   const isPlatform = hasPermission(session.assignments, "platform:kpi:read");
   const allOrgs = await listOrganizations();
@@ -23,17 +28,20 @@ export async function GET(request: Request) {
         hasPermission(session.assignments, "org:read", { organizationId: o.id })
       );
   const orgIds = new Set(permittedOrgs.map((o) => o.id));
+  const orgIdList = [...orgIds];
 
-  const [{ cities, events }, venues, allBookings, allRefunds, invites, ledger, settlements] =
+  const [{ cities, events }, allVenues, allBookings, allRefunds, invites, ledger, settlements] =
     await Promise.all([
       listCitiesAndEvents({}, { includeNonPublished: true }),
       listVenues(),
-      listBookings(),
+      orgIdList.length > 0 ? listBookings({ organizationIds: orgIdList, limit: 1000 }) : Promise.resolve([]),
       listRefundRequests(),
       listStaffInvitations(),
       listLedgerEntries(),
       listSettlements()
     ]);
+
+  const venues = allVenues.filter((v) => !v.organizationId || orgIds.has(v.organizationId) || isPlatform);
 
   const orgEvents = isPlatform
     ? events.filter((e) => e.organizationId && orgIds.has(e.organizationId))
@@ -88,6 +96,15 @@ export async function GET(request: Request) {
           organizationId: s.organizationId
         }))
   );
+  const financeOrgIds = permittedOrgs
+    .filter(
+      (o) =>
+        isPlatform ||
+        hasPermission(session.assignments, "org:settlements:read", { organizationId: o.id }) ||
+        hasPermission(session.assignments, "org:payments:manage", { organizationId: o.id })
+    )
+    .map((o) => o.id);
+  const financeSummaries = await Promise.all(financeOrgIds.map((id) => getOrganizationFinanceSummary(id)));
 
   return NextResponse.json({
     organizations: permittedOrgs,
@@ -98,6 +115,7 @@ export async function GET(request: Request) {
     refunds: orgRefunds,
     invitations: orgInvites,
     ledger: orgLedger,
-    settlements: orgSettlements
+    settlements: orgSettlements,
+    financeSummaries
   });
 }

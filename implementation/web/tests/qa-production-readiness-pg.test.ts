@@ -7,6 +7,10 @@ import { ensureSchemaBootstrapped } from "../src/lib/bootstrapDb.ts";
 import { getPool, resetPoolForTests } from "../src/lib/db.ts";
 import { moderateTarget, verifyAndCheckInTicket } from "../src/lib/operationsStore.ts";
 import {
+  createSettlementBatch,
+  getOrganizationFinanceSummary
+} from "../src/lib/operationsStore.ts";
+import {
   submitAttendeeUpiClaim,
   upsertOrganiserPaymentProfile,
   verifyOrganiserUpiPayment
@@ -338,6 +342,66 @@ test(
         ]);
         assert.equal(scanRace.filter((s) => s.valid && s.result === "VALID").length, 1);
         assert.equal(scanRace.filter((s) => !s.valid && s.result === "ALREADY_USED").length, 1);
+
+        // 6. CR-08 & CR-11 PostgreSQL settlement concurrency & reconciliation test
+        const settlePeriod = `PG Settlement Race ${Date.now()}`;
+        const summaryBeforeSettle = await getOrganizationFinanceSummary("org-nightlifez-originals");
+        assert.ok(summaryBeforeSettle.currentAvailableBalanceInr > 0, "Expected positive unsettled balance before settlement");
+
+        const settleRace = await Promise.allSettled(
+          Array.from({ length: 5 }, (_, idx) =>
+            createSettlementBatch(
+              {
+                organizationId: "org-nightlifez-originals",
+                periodLabel: idx === 0 ? settlePeriod : `${settlePeriod} ${idx}`
+              },
+              { id: ownerId, email: "owner@nightlifez.test", role: "platform_super_admin" }
+            )
+          )
+        );
+        const settledOk = settleRace.filter((r) => r.status === "fulfilled");
+        const settledErr = settleRace.filter((r) => r.status === "rejected");
+        assert.equal(settledOk.length, 1, "Exactly 1 concurrent settlement batch may succeed for an organization");
+        assert.equal(settledErr.length, 4, "Remaining concurrent settlement attempts must fail safely");
+
+        const summaryAfterSettle = await getOrganizationFinanceSummary("org-nightlifez-originals");
+        assert.equal(summaryAfterSettle.currentAvailableBalanceInr, 0, "Available balance must drop to 0 after settlement");
+        assert.equal(
+          summaryAfterSettle.previousPayoutsInr,
+          summaryBeforeSettle.previousPayoutsInr + (settledOk[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof createSettlementBatch>>>).value.netPayoutInr
+        );
+
+        // 7. Verify India LGD locations catalog is bootstrapped into PostgreSQL
+        const lgdCountRes = await pool.query(
+          "SELECT COUNT(*)::int AS cnt FROM cities WHERE is_active = TRUE"
+        );
+        assert.ok(Number(lgdCountRes.rows[0].cnt) >= 5073, "PostgreSQL cities table must contain all 5,073+ India LGD locations");
+
+        // 8. CR-07 PostgreSQL check: NIGHTLIFEZ_ENV=production never leaks previewSyntheticOtp
+        const prevNlzEnv = process.env.NIGHTLIFEZ_ENV;
+        const prevSmsProv = process.env.NIGHTLIFEZ_SMS_PROVIDER;
+        const prevHook = process.env.SMS_WEBHOOK_URL;
+        const origFetch = globalThis.fetch;
+        process.env.NIGHTLIFEZ_ENV = "production";
+        process.env.NIGHTLIFEZ_SMS_PROVIDER = "webhook";
+        process.env.SMS_WEBHOOK_URL = "https://example.invalid/hook";
+        globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true }), { status: 200 })) as typeof fetch;
+        try {
+          const { requestOtpChallenge } = await import("../src/lib/otpService.ts");
+          const prodOtp = await requestOtpChallenge(
+            { phone: "+919876500001", countryCode: "+91" },
+            `pg-prod-${Date.now()}`
+          );
+          assert.equal(prodOtp.previewSyntheticOtp, undefined, "Production PG OTP must NEVER expose previewSyntheticOtp");
+        } finally {
+          globalThis.fetch = origFetch;
+          if (prevNlzEnv === undefined) delete process.env.NIGHTLIFEZ_ENV;
+          else process.env.NIGHTLIFEZ_ENV = prevNlzEnv;
+          if (prevSmsProv === undefined) delete process.env.NIGHTLIFEZ_SMS_PROVIDER;
+          else process.env.NIGHTLIFEZ_SMS_PROVIDER = prevSmsProv;
+          if (prevHook === undefined) delete process.env.SMS_WEBHOOK_URL;
+          else process.env.SMS_WEBHOOK_URL = prevHook;
+        }
       } finally {
         await pool.query("UPDATE ticket_tiers SET remaining_quota = $1 WHERE id = $2", [origQuota, testTierId]);
         await upsertOrganiserPaymentProfile(
@@ -347,7 +411,25 @@ test(
         );
       }
     } finally {
-      await resetPoolForTests();
+      // Restore synthetic QA accounts & clean up test-created bootstrap/settlement rows so shared local/CI DB remains usable for E2E
+      try {
+        delete process.env.VERCEL_ENV;
+        delete process.env.NIGHTLIFEZ_ENV;
+        delete process.env.NIGHTLIFEZ_INITIAL_ADMIN_PHONE;
+        await pool.query("DELETE FROM platform_bootstrap_claims WHERE bootstrap_key = 'initial_platform_admin'");
+        await pool.query("DELETE FROM ledger_entries WHERE entry_type = 'SETTLEMENT_PAYOUT' AND settlement_id IN (SELECT id FROM settlements WHERE period_label LIKE 'PG Settlement Race %')");
+        await pool.query("UPDATE ledger_entries SET settlement_id = NULL WHERE settlement_id IN (SELECT id FROM settlements WHERE period_label LIKE 'PG Settlement Race %')");
+        await pool.query("DELETE FROM settlements WHERE period_label LIKE 'PG Settlement Race %'");
+        await pool.query("DELETE FROM users WHERE phone IN ('+917667602907', '+919999911111')");
+        await pool.query("UPDATE users SET status = 'ACTIVE' WHERE id LIKE 'usr-%'");
+        await resetPoolForTests();
+        const restorePool = getPool();
+        if (restorePool) {
+          await ensureSchemaBootstrapped(restorePool);
+        }
+      } finally {
+        await resetPoolForTests();
+      }
       if (prevDb === undefined) delete process.env.DATABASE_URL;
       else process.env.DATABASE_URL = prevDb;
       if (prevEnv === undefined) delete process.env.VERCEL_ENV;

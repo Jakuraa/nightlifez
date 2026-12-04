@@ -12,10 +12,12 @@ import {
   SEED_EVENTS,
   SYNTHETIC_QA_IDENTITIES
 } from "../../shared/src/index.ts";
+import { resolveAndroidEnvironmentConfig } from "../src/lib/config.ts";
+import { resolveAndroidRoleEntryPoints } from "../src/lib/roles.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-test("Android Expo app configuration defines independent package id and EAS APK/AAB profiles", () => {
+test("Android Expo app configuration defines single package id com.jakuraa.nightlifez and EAS profiles", () => {
   const appJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../app.json"), "utf8"));
   const easJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../eas.json"), "utf8"));
   const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf8"));
@@ -30,8 +32,111 @@ test("Android Expo app configuration defines independent package id and EAS APK/
   assert.equal(easJson.build.production.android.buildType, "app-bundle");
 });
 
+test("CR-04 regression: Android release config fails closed without valid HTTPS production URL and strips preview/QA tools", () => {
+  const sessionSrc = fs.readFileSync(path.resolve(__dirname, "../src/lib/session.tsx"), "utf8");
+  const accountSrc = fs.readFileSync(path.resolve(__dirname, "../app/account.tsx"), "utf8");
+  assert.equal(sessionSrc.includes("nightlifez-git-feature"), false, "Must never hardcode Vercel preview branch URL");
+  assert.ok(accountSrc.includes("qaToolsEnabled"), "Account screen must gate QA tools behind qaToolsEnabled");
+
+  const missingProd = resolveAndroidEnvironmentConfig({ isDev: false });
+  assert.equal(missingProd.apiBaseUrl, "");
+  assert.equal(missingProd.qaToolsEnabled, false);
+  assert.ok(missingProd.configError);
+
+  const previewProd = resolveAndroidEnvironmentConfig({
+    isDev: false,
+    expoPublicApiUrl: "https://nightlifez-git-feat-jakuraa.vercel.app"
+  });
+  assert.equal(previewProd.apiBaseUrl, "");
+  assert.ok(previewProd.configError);
+
+  const httpProd = resolveAndroidEnvironmentConfig({
+    isDev: false,
+    expoPublicApiUrl: "http://nightlifez.com"
+  });
+  assert.equal(httpProd.apiBaseUrl, "");
+  assert.ok(httpProd.configError);
+
+  const validProd = resolveAndroidEnvironmentConfig({
+    isDev: false,
+    expoPublicApiUrl: "https://nightlifez.com/"
+  });
+  assert.equal(validProd.apiBaseUrl, "https://nightlifez.com");
+  assert.equal(validProd.qaToolsEnabled, false);
+  assert.equal(validProd.configError, null);
+});
+
+test("CR-03 regression: Android booking flow has no fabricated offline confirmed booking or hold fallbacks", () => {
+  const bookSrc = fs.readFileSync(path.resolve(__dirname, "../app/events/[slug]/book.tsx"), "utf8");
+  const sessionSrc = fs.readFileSync(path.resolve(__dirname, "../src/lib/session.tsx"), "utf8");
+  const indexSrc = fs.readFileSync(path.resolve(__dirname, "../app/(tabs)/index.tsx"), "utf8");
+
+  assert.equal(bookSrc.includes("NLZ-OFFLINE-"), false);
+  assert.equal(bookSrc.includes("Offline local hold active"), false);
+  assert.equal(bookSrc.includes("SEED_EVENTS"), false);
+  assert.equal(indexSrc.includes("SEED_EVENTS"), false);
+  assert.equal(sessionSrc.includes("cancelLocalOrRemoteBooking"), false);
+});
+
+test("Android role-aware entry points cover all 8 required roles and keep Super Admin web-only", () => {
+  const requiredRoles = [
+    "attendee",
+    "organiser_owner",
+    "organiser_admin",
+    "event_manager",
+    "promoter_partner",
+    "venue_manager",
+    "box_office",
+    "checkin_staff"
+  ] as const;
+
+  for (const role of requiredRoles) {
+    const res = resolveAndroidRoleEntryPoints(
+      [
+        {
+          id: `ra_${role}`,
+          userId: "u1",
+          role,
+          organizationId: role.startsWith("organiser") || role === "event_manager" || role === "promoter_partner" ? "org-1" : null,
+          venueSlug: role === "venue_manager" ? "venue-1" : null,
+          eventId: role === "box_office" || role === "checkin_staff" || role === "event_manager" ? "evt-1" : null,
+          grantedBy: "usr-super-admin",
+          createdAt: "2026-12-01T00:00:00Z"
+        }
+      ],
+      [role]
+    );
+    assert.equal(res.hasWebOnlyPlatformRole, false);
+    if (role === "attendee") {
+      assert.equal(res.entries.length, 2);
+    } else if (role === "box_office" || role === "checkin_staff") {
+      assert.ok(res.entries.some((e) => e.route === "/staff"), `Expected /staff entry for ${role}`);
+    } else {
+      assert.ok(res.entries.some((e) => e.route === "/partner"), `Expected /partner entry for ${role}`);
+    }
+  }
+
+  const superAdminRouting = resolveAndroidRoleEntryPoints(
+    [
+      {
+        id: "ra_sa",
+        userId: "u_sa",
+        role: "platform_super_admin",
+        organizationId: null,
+        venueSlug: null,
+        eventId: null,
+        grantedBy: null,
+        createdAt: "2026-12-01T00:00:00Z"
+      }
+    ],
+    ["platform_super_admin"]
+  );
+  assert.equal(superAdminRouting.hasWebOnlyPlatformRole, true);
+  assert.ok(!superAdminRouting.entries.some((e) => (e.route as string) === "/admin"));
+});
+
 test("Android booking screen shares deterministic pricing rules from @nightlifez/shared", () => {
-  const event = SEED_EVENTS[3]; // Tides & Tempo Goa
+  const event = SEED_EVENTS[3];
   const breakdown = calculatePriceBreakdown({
     tiers: event.tiers,
     selections: [{ tierId: "tier-tide-ga", quantity: 2 }],

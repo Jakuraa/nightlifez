@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import { PNG } from "pngjs";
-import { chromium } from "playwright";
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3100";
 
@@ -129,8 +128,9 @@ async function runDesktopFlow(browser) {
   await context.close();
 }
 
-const executablePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const browser = await chromium.launch({ executablePath, headless: true });
+import { launchPortableChromium } from "./e2e-browser.mjs";
+
+const browser = await launchPortableChromium();
 try {
   await runDesktopFlow(browser);
   console.log("Milestone 2 Direct UPI E2E passed (desktop + mobile)");

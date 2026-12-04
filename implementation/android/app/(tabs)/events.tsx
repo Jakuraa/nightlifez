@@ -1,26 +1,48 @@
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { getMinTierPrice, NIGHTLIFEZ_TOKENS, SEED_EVENTS } from "@nightlifez/shared";
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { NIGHTLIFEZ_TOKENS, type EventQueryInput, type PulseEvent } from "@nightlifez/shared";
 import { NativeEventCard, NativeTopBar } from "../../src/components/NativeDiscovery";
+import { useNativeSession } from "../../src/lib/session";
 
 export default function EventsTabScreen() {
-  const [citySlug, setCitySlug] = useState("all");
-  const [category, setCategory] = useState("all");
+  const params = useLocalSearchParams<{ category?: string }>();
+  const { client, configError, selectedCity, setSelectedCity } = useNativeSession();
+  const [category, setCategory] = useState<string>(params.category || "all");
   const [sortBy, setSortBy] = useState<"featured" | "price_asc">("featured");
+  const [events, setEvents] = useState<PulseEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const filtered = SEED_EVENTS.filter((e) => {
-    if (citySlug !== "all" && e.citySlug !== citySlug) return false;
-    if (category !== "all" && e.category !== category) return false;
-    return true;
-  }).sort((a, b) =>
-    sortBy === "price_asc"
-      ? getMinTierPrice(a.tiers) - getMinTierPrice(b.tiers)
-      : Number(b.isFeatured) - Number(a.isFeatured)
-  );
+  const loadEvents = useCallback(async () => {
+    if (configError) {
+      setError(configError);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await client.getEvents({
+        city: selectedCity,
+        category: category as EventQueryInput["category"],
+        sort: sortBy
+      });
+      setEvents(res.events ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load events");
+    } finally {
+      setLoading(false);
+    }
+  }, [client, selectedCity, category, sortBy, configError]);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
 
   return (
     <View style={styles.root}>
-      <NativeTopBar selectedCity={citySlug} onSelectCity={setCitySlug} />
+      <NativeTopBar selectedCity={selectedCity} onSelectCity={(slug) => void setSelectedCity(slug)} />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Live Events</Text>
 
@@ -53,8 +75,24 @@ export default function EventsTabScreen() {
           </Pressable>
         </View>
 
+        {loading ? <ActivityIndicator color={NIGHTLIFEZ_TOKENS.colors.primary} /> : null}
+        {error ? (
+          <View style={styles.stateBox}>
+            <Text style={styles.errorText}>{error}</Text>
+            <Pressable onPress={() => void loadEvents()}>
+              <Text style={styles.retryText}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {!loading && !error && events.length === 0 ? (
+          <View style={styles.stateBox}>
+            <Text style={styles.emptyText}>No live events matched this filter.</Text>
+          </View>
+        ) : null}
+
         <View style={styles.list}>
-          {filtered.map((evt) => (
+          {events.map((evt) => (
             <NativeEventCard key={evt.id} event={evt} />
           ))}
         </View>
@@ -96,5 +134,15 @@ const styles = StyleSheet.create({
     backgroundColor: NIGHTLIFEZ_TOKENS.colors.primarySoft
   },
   sortText: { fontSize: 11, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.ink },
+  stateBox: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    padding: 16,
+    alignItems: "center",
+    gap: 6
+  },
+  errorText: { fontSize: 12, fontWeight: "700", color: "#DC2626" },
+  retryText: { fontSize: 12, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.primary },
+  emptyText: { fontSize: 12, color: NIGHTLIFEZ_TOKENS.colors.inkMuted },
   list: { gap: 12 }
 });

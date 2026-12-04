@@ -1,17 +1,12 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { OtpError, resendOtpChallenge } from "@/lib/otpService";
-
-function getClientIp(request: Request): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0]?.trim() || "local";
-  return request.headers.get("x-real-ip") ?? "local";
-}
+import { getTrustedClientIp } from "@/lib/rateLimit";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const result = await resendOtpChallenge(body, getClientIp(request));
+    const result = await resendOtpChallenge(body, getTrustedClientIp(request));
     return NextResponse.json(result, { status: 200 });
   } catch (err) {
     if (err instanceof OtpError) {

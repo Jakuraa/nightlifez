@@ -1,6 +1,6 @@
 import {
   DISCOVERY_CATEGORIES,
-  SEED_CITIES,
+  INDIA_LOCATIONS_CATALOG,
   SEED_EVENTS,
   SEED_FEATURE_FLAGS,
   SEED_NOTIFICATIONS,
@@ -12,10 +12,15 @@ import {
   type BookingAttendeeRecord,
   type BookingQuestion,
   type BookingRecord,
+  type CampaignAsset,
   type City,
+  type CommunicationConsentRecord,
+  type CommunicationOutboxRecord,
+  type CommunicationTemplateRecord,
   type FeatureFlag,
   type InventoryHold,
   type LedgerEntry,
+  type MarketingCampaign,
   type MembershipPlan,
   type MembershipRecord,
   type Organization,
@@ -23,8 +28,12 @@ import {
   type OtpPurpose,
   type PlatformNotification,
   type Promoter,
+  type PromoterCommissionRecord,
   type PromoterPayout,
   type PulseEvent,
+  type ReferralAttributionRecord,
+  type ReferralLink,
+  type ReferralTouchpoint,
   type RefundRequest,
   type RoleAssignmentRecord,
   type SavedItem,
@@ -96,6 +105,15 @@ export interface MemoryStore {
   auditLogs: AuditLogEntry[];
   promoters: Promoter[];
   promoterPayouts: PromoterPayout[];
+  campaigns: MarketingCampaign[];
+  referralLinks: ReferralLink[];
+  referralTouchpoints: ReferralTouchpoint[];
+  referralAttributions: ReferralAttributionRecord[];
+  promoterCommissions: PromoterCommissionRecord[];
+  campaignAssets: CampaignAsset[];
+  communicationConsents: CommunicationConsentRecord[];
+  communicationTemplates: CommunicationTemplateRecord[];
+  communicationOutbox: CommunicationOutboxRecord[];
   trips: TripListing[];
   tripBookings: TripBookingRecord[];
   membershipPlans: MembershipPlan[];
@@ -157,7 +175,7 @@ function createInitialStore(): MemoryStore {
   }));
 
   return {
-    cities: structuredClone(SEED_CITIES),
+    cities: structuredClone(INDIA_LOCATIONS_CATALOG),
     categories: DISCOVERY_CATEGORIES.map((c) => ({
       key: c.key,
       label: c.label,
@@ -190,6 +208,15 @@ function createInitialStore(): MemoryStore {
     auditLogs: [],
     promoters: [],
     promoterPayouts: [],
+    campaigns: [],
+    referralLinks: [],
+    referralTouchpoints: [],
+    referralAttributions: [],
+    promoterCommissions: [],
+    campaignAssets: [],
+    communicationConsents: [],
+    communicationTemplates: [],
+    communicationOutbox: [],
     trips: [],
     tripBookings: [],
     membershipPlans: [],

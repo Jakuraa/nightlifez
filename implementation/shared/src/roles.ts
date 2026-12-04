@@ -15,11 +15,14 @@ export const VENUE_ROLES = ["venue_manager"] as const;
 
 export const STAFF_ROLES = ["box_office", "checkin_staff"] as const;
 
+export const PROMOTER_ROLES = ["promoter_partner"] as const;
+
 export const ALL_ELEVATED_ROLES = [
   ...PLATFORM_ROLES,
   ...ORGANISER_ROLES,
   ...VENUE_ROLES,
-  ...STAFF_ROLES
+  ...STAFF_ROLES,
+  ...PROMOTER_ROLES
 ] as const;
 
 export const ALL_ROLES = ["attendee", ...ALL_ELEVATED_ROLES] as const;
@@ -28,6 +31,7 @@ export type PlatformRole = (typeof PLATFORM_ROLES)[number];
 export type OrganiserRole = (typeof ORGANISER_ROLES)[number];
 export type VenueRole = (typeof VENUE_ROLES)[number];
 export type StaffRole = (typeof STAFF_ROLES)[number];
+export type PromoterRole = (typeof PROMOTER_ROLES)[number];
 export type ElevatedRole = (typeof ALL_ELEVATED_ROLES)[number];
 export type AppRole = (typeof ALL_ROLES)[number];
 
@@ -62,6 +66,18 @@ export type Permission =
   | "org:staff:invite"
   | "org:reports:read"
   | "org:settlements:read"
+  | "org:campaigns:read"
+  | "org:campaigns:write"
+  | "org:promoters:read"
+  | "org:promoters:write"
+  | "org:commissions:approve"
+  | "org:commissions:pay"
+  | "org:crm:read"
+  | "org:crm:export"
+  | "org:comms:read"
+  | "org:comms:send"
+  | "promoter:portal:read"
+  | "promoter:portal:support"
   | "venue:read"
   | "venue:write"
   | "venue:sections:write"
@@ -122,6 +138,18 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "org:staff:invite",
     "org:reports:read",
     "org:settlements:read",
+    "org:campaigns:read",
+    "org:campaigns:write",
+    "org:promoters:read",
+    "org:promoters:write",
+    "org:commissions:approve",
+    "org:commissions:pay",
+    "org:crm:read",
+    "org:crm:export",
+    "org:comms:read",
+    "org:comms:send",
+    "promoter:portal:read",
+    "promoter:portal:support",
     "venue:read",
     "venue:write",
     "venue:sections:write",
@@ -157,7 +185,11 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "platform:refunds:operate",
     "platform:ledger:read",
     "platform:settlements:operate",
-    "platform:audit:read"
+    "platform:audit:read",
+    "org:reports:read",
+    "org:settlements:read",
+    "org:commissions:approve",
+    "org:commissions:pay"
   ],
   organiser_owner: [
     "org:read",
@@ -174,6 +206,16 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "org:staff:invite",
     "org:reports:read",
     "org:settlements:read",
+    "org:campaigns:read",
+    "org:campaigns:write",
+    "org:promoters:read",
+    "org:promoters:write",
+    "org:commissions:approve",
+    "org:commissions:pay",
+    "org:crm:read",
+    "org:crm:export",
+    "org:comms:read",
+    "org:comms:send",
     "venue:read",
     "staff:events:read",
     "staff:tickets:scan",
@@ -194,6 +236,15 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "org:refunds:decide",
     "org:staff:invite",
     "org:reports:read",
+    "org:campaigns:read",
+    "org:campaigns:write",
+    "org:promoters:read",
+    "org:promoters:write",
+    "org:commissions:approve",
+    "org:crm:read",
+    "org:crm:export",
+    "org:comms:read",
+    "org:comms:send",
     "staff:events:read",
     "staff:tickets:scan",
     "staff:tickets:lookup"
@@ -208,9 +259,17 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "org:approvals:decide",
     "org:guests:manage",
     "org:reports:read",
+    "org:campaigns:read",
+    "org:promoters:read",
+    "org:crm:read",
+    "org:comms:read",
     "staff:events:read",
     "staff:tickets:scan",
     "staff:tickets:lookup"
+  ],
+  promoter_partner: [
+    "promoter:portal:read",
+    "promoter:portal:support"
   ],
   venue_manager: [
     "venue:read",
@@ -248,6 +307,10 @@ export function isVenueRole(role: AppRole): boolean {
 
 export function isStaffRole(role: AppRole): boolean {
   return (STAFF_ROLES as readonly string[]).includes(role);
+}
+
+export function isPromoterRole(role: AppRole): boolean {
+  return (PROMOTER_ROLES as readonly string[]).includes(role);
 }
 
 export function assignmentMatchesScope(

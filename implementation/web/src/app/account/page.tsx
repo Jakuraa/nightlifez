@@ -16,7 +16,10 @@ import {
   type SavedItem,
   type SupportCase
 } from "@nightlifez/shared";
+import { AdminHeader } from "@/components/AdminHeader";
 import { AppHeader } from "@/components/AppHeader";
+import { PartnerHeader } from "@/components/PartnerHeader";
+import { classifyHost, targetHostForSurface, type HostSurface } from "@/lib/hostRouting";
 
 type AuthStep = "phone" | "otp" | "onboarding";
 
@@ -46,6 +49,13 @@ export default function AccountPage() {
   const [favoriteCategories, setFavoriteCategories] = useState<string[]>(["concerts", "dining"]);
   const [authError, setAuthError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [hostSurface, setHostSurface] = useState<HostSurface>("preview");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setHostSurface(classifyHost(window.location.host));
+    }
+  }, []);
 
   // Non-prod QA directory
   const [qaDirectory, setQaDirectory] = useState<QaIdentitySpec[]>([]);
@@ -299,11 +309,51 @@ export default function AccountPage() {
     );
   }
 
+  async function openWorkspacePath(targetPath: string) {
+    const destSurface: "public" | "admin" | "partner" =
+      targetPath.startsWith("/admin")
+        ? "admin"
+        : targetPath.startsWith("/organiser") ||
+          targetPath.startsWith("/promoter") ||
+          targetPath.startsWith("/venue-portal") ||
+          targetPath.startsWith("/staff")
+        ? "partner"
+        : "public";
+
+    const currentHost = typeof window !== "undefined" ? window.location.host.toLowerCase() : "";
+    const currentHostname = typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "";
+    const isLocalhostSimulation = currentHostname === "localhost" || currentHostname.endsWith(".localhost");
+    const targetHost = currentHost ? targetHostForSurface(destSurface, currentHost) : "";
+
+    if ((hostSurface === "preview" && !isLocalhostSimulation) || hostSurface === destSurface || (targetHost && targetHost === currentHost)) {
+      router.push(targetPath);
+      return;
+    }
+
+    const res = await fetch("/api/auth/host-handoff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetSurface: destSurface, targetPath })
+    });
+    const json = (await res.json().catch(() => null)) as { redirectUrl?: string; error?: string } | null;
+    if (res.ok && json?.redirectUrl) {
+      window.location.href = json.redirectUrl;
+      return;
+    }
+    setAuthError(json?.error ?? "Could not switch host surface.");
+  }
+
   const workspaces = session.workspaces ?? [];
 
   return (
     <div className="min-h-screen pb-14">
-      <AppHeader cities={SEED_CITIES} selectedCity={citySlug} />
+      {hostSurface === "admin" ? (
+        <AdminHeader activePath="/account" />
+      ) : hostSurface === "partner" ? (
+        <PartnerHeader surfaceLabel="Partner Account & Sessions" />
+      ) : (
+        <AppHeader cities={SEED_CITIES} selectedCity={citySlug} />
+      )}
 
       <main className="mx-auto max-w-4xl space-y-6 px-3 py-6 sm:px-6">
         {loading ? (
@@ -658,7 +708,7 @@ export default function AccountPage() {
                       <button
                         key={ws.key}
                         type="button"
-                        onClick={() => router.push(href)}
+                        onClick={() => void openWorkspacePath(href)}
                         className="flex items-center justify-between rounded-xl border border-[#e4e6f0] bg-white px-3.5 py-2.5 text-left hover:border-[#5b3df5]"
                       >
                         <div>

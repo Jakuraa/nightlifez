@@ -3,7 +3,7 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
-import { NIGHTLIFEZ_TOKENS, type PulseEvent, type TicketScanLog } from "@nightlifez/shared";
+import { hasPermission, NIGHTLIFEZ_TOKENS, type PulseEvent, type TicketPass, type TicketScanLog } from "@nightlifez/shared";
 import { useNativeSession } from "../src/lib/session";
 
 interface OfflineScanItem {
@@ -26,12 +26,20 @@ export default function NativeStaffScannerScreen() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [offlineQueue, setOfflineQueue] = useState<OfflineScanItem[]>([]);
   const [manualCode, setManualCode] = useState("");
+  const [lookupQuery, setLookupQuery] = useState("");
+  const [lookupResults, setLookupResults] = useState<TicketPass[]>([]);
+  const [walkInName, setWalkInName] = useState("");
+  const [walkInEmail, setWalkInEmail] = useState("");
+  const [boxOfficeNotice, setBoxOfficeNotice] = useState<string | null>(null);
   const [lastOutcome, setLastOutcome] = useState<{
     valid: boolean;
     result: string;
     message: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const canBoxOffice = hasPermission(session.assignments, "staff:boxoffice:sell");
+  const canLookup = hasPermission(session.assignments, "staff:tickets:lookup");
 
   useEffect(() => {
     AsyncStorage.getItem(OFFLINE_QUEUE_KEY)
@@ -121,6 +129,37 @@ export default function NativeStaffScannerScreen() {
         result: "SYNC_FAILED",
         message: err instanceof Error ? err.message : "Network unreachable"
       });
+    }
+  }
+
+  async function runLookup() {
+    if (!selectedEventId || !lookupQuery.trim()) return;
+    try {
+      const res = await client.lookupStaffTickets(selectedEventId, lookupQuery.trim());
+      setLookupResults(res.tickets ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lookup failed");
+    }
+  }
+
+  async function issueWalkIn() {
+    const evt = events.find((e) => e.id === selectedEventId);
+    const tierId = evt?.tiers[0]?.id;
+    if (!evt || !tierId || !walkInName.trim() || !walkInEmail.trim()) return;
+    setBoxOfficeNotice(null);
+    try {
+      const res = await client.issueBoxOfficePass({
+        eventId: evt.id,
+        tierId,
+        fullName: walkInName.trim(),
+        email: walkInEmail.trim(),
+        guestType: "WALK_IN"
+      });
+      setWalkInName("");
+      setWalkInEmail("");
+      setBoxOfficeNotice(`Walk-in pass issued: ${res.booking.tickets?.[0]?.ticketCode ?? res.booking.referenceCode}`);
+    } catch (err) {
+      setBoxOfficeNotice(err instanceof Error ? err.message : "Could not issue walk-in pass");
     }
   }
 
@@ -226,6 +265,51 @@ export default function NativeStaffScannerScreen() {
           <Pressable onPress={() => void syncQueue()} style={styles.primaryBtn}>
             <Text style={styles.primaryBtnText}>Sync Offline Scans Now</Text>
           </Pressable>
+        </View>
+      ) : null}
+
+      {canLookup ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Attendee Ticket Lookup</Text>
+          <TextInput
+            value={lookupQuery}
+            onChangeText={setLookupQuery}
+            placeholder="Name, email, or NLZ-TKT code"
+            style={styles.input}
+          />
+          <Pressable onPress={() => void runLookup()} style={styles.secondaryBtn}>
+            <Text style={styles.secondaryBtnText}>Search Passes</Text>
+          </Pressable>
+          {lookupResults.map((t) => (
+            <View key={t.id} style={styles.scanRow}>
+              <Text style={styles.scanCode}>{t.holderName} · {t.ticketCode}</Text>
+              <Text style={styles.scanStatus}>{t.status}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {canBoxOffice ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Box Office Walk-In Pass Issuance</Text>
+          <TextInput
+            value={walkInName}
+            onChangeText={setWalkInName}
+            placeholder="Guest full name"
+            style={styles.input}
+          />
+          <TextInput
+            value={walkInEmail}
+            onChangeText={setWalkInEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            placeholder="Guest email"
+            style={styles.input}
+          />
+          <Pressable onPress={() => void issueWalkIn()} style={styles.primaryBtn}>
+            <Text style={styles.primaryBtnText}>Issue Walk-In Pass</Text>
+          </Pressable>
+          {boxOfficeNotice ? <Text style={styles.meta}>{boxOfficeNotice}</Text> : null}
         </View>
       ) : null}
 

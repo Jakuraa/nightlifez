@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { OtpError, verifyOtpChallenge } from "@/lib/otpService";
+import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 
 export async function POST(request: Request) {
   try {
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
     res.cookies.set(SESSION_COOKIE_NAME, result.token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookie(request),
       path: "/",
       maxAge: 60 * 60 * 24 * 7
     });

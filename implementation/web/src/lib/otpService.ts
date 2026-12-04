@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import {
   isOrganiserRole,
   isPlatformRole,
+  isPromoterRole,
   isStaffRole,
   isVenueRole,
   maskPhoneNumber,
@@ -21,7 +22,6 @@ import {
   type WorkspaceOption
 } from "@nightlifez/shared";
 import {
-  checkRateLimit,
   extractRolesFromAssignments,
   hashSessionToken
 } from "./auth.ts";
@@ -29,6 +29,8 @@ import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
 import { getMemoryStore, type MemoryOtpChallengeRecord } from "./memoryStore.ts";
 import { listOrganizations } from "./operationsStore.ts";
+import { checkSharedRateLimit } from "./rateLimit.ts";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 import { getSmsOtpProvider, isNonProductionEnvironment } from "./smsProvider.ts";
 
 export const OTP_TTL_SECONDS = 300; // 5 minutes
@@ -43,10 +45,12 @@ export const OTP_MAX_RESENDS = 3;
  */
 export function matchesInitialAdminPhone(
   verifiedPhone: string | null | undefined,
-  runtimeEnvironment = process.env.VERCEL_ENV,
+  runtimeEnvironment?: string,
   configuredPhone = process.env.NIGHTLIFEZ_INITIAL_ADMIN_PHONE
 ): boolean {
-  if (runtimeEnvironment !== "production" || !verifiedPhone || !configuredPhone?.trim()) return false;
+  const isProd =
+    runtimeEnvironment !== undefined ? runtimeEnvironment === "production" : isProductionRuntime();
+  if (!isProd || !verifiedPhone || !configuredPhone?.trim()) return false;
   try {
     const cleanedEnv = configuredPhone
       .replace(/\\n|\\r/g, "")
@@ -172,7 +176,7 @@ export async function reconcileInitialPlatformAdmin(
 
 function getOtpHmacSecret(): string {
   const secret = process.env.NIGHTLIFEZ_SESSION_SECRET;
-  if (process.env.VERCEL_ENV === "production" && !secret) {
+  if (isProductionRuntime() && !secret) {
     throw new Error("NIGHTLIFEZ_SESSION_SECRET is required in Production.");
   }
   return secret || "nightlifez-local-development-only-signing-key";
@@ -264,6 +268,22 @@ export function resolveWorkspaces(
           eventId: a.eventId
         });
       }
+    } else if (isPromoterRole(a.role)) {
+      const key = `promoter:${a.organizationId ?? "default"}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        const orgName = a.organizationId ? orgNamesById.get(a.organizationId) ?? a.organizationId : "Partner";
+        workspaces.push({
+          key,
+          role: a.role,
+          label: `Promoter Portal (${orgName})`,
+          path: "/promoter",
+          organizationId: a.organizationId,
+          organizationName: orgName,
+          venueSlug: null,
+          eventId: a.eventId
+        });
+      }
     }
   }
 
@@ -333,10 +353,10 @@ export async function requestOtpChallenge(
   const input = otpRequestSchema.parse(rawInput);
   const phone = normalizePhoneNumber(input.phone, input.countryCode);
 
-  if (!checkRateLimit(`otp_ip:${clientIp}`, 15, 10 * 60_000)) {
+  if (!(await checkSharedRateLimit(`otp_ip:${clientIp}`, 15, 10 * 60_000))) {
     throw new OtpError("Too many OTP requests from this network. Please wait a few minutes.", 429, "RATE_LIMITED_IP", 60);
   }
-  if (!checkRateLimit(`otp_phone:${phone}`, 5, 10 * 60_000)) {
+  if (!(await checkSharedRateLimit(`otp_phone:${phone}`, 5, 10 * 60_000))) {
     throw new OtpError("Too many OTP requests for this phone number. Please wait before trying again.", 429, "RATE_LIMITED_PHONE", 60);
   }
 
@@ -393,7 +413,7 @@ export async function resendOtpChallenge(
 ): Promise<OtpRequestResult> {
   const input = otpResendSchema.parse(rawInput);
 
-  if (!checkRateLimit(`otp_ip:${clientIp}`, 15, 10 * 60_000)) {
+  if (!(await checkSharedRateLimit(`otp_ip:${clientIp}`, 15, 10 * 60_000))) {
     throw new OtpError("Too many OTP requests from this network. Please wait a few minutes.", 429, "RATE_LIMITED_IP", 60);
   }
 
@@ -421,7 +441,7 @@ export async function resendOtpChallenge(
     if (ch.resendCount >= OTP_MAX_RESENDS) {
       throw new OtpError("Maximum resend limit reached. Please start a new login attempt.", 429, "RESEND_LIMIT");
     }
-    if (!checkRateLimit(`otp_phone:${ch.phone}`, 5, 10 * 60_000)) {
+    if (!(await checkSharedRateLimit(`otp_phone:${ch.phone}`, 5, 10 * 60_000))) {
       throw new OtpError("Too many OTP requests for this phone number. Please wait before trying again.", 429, "RATE_LIMITED_PHONE", 60);
     }
     ch.otpHash = nextHash;
@@ -449,7 +469,7 @@ export async function resendOtpChallenge(
       throw new OtpError("Maximum resend limit reached. Please start a new login attempt.", 429, "RESEND_LIMIT");
     }
     phone = String(row.phone);
-    if (!checkRateLimit(`otp_phone:${phone}`, 5, 10 * 60_000)) {
+    if (!(await checkSharedRateLimit(`otp_phone:${phone}`, 5, 10 * 60_000))) {
       throw new OtpError("Too many OTP requests for this phone number. Please wait before trying again.", 429, "RATE_LIMITED_PHONE", 60);
     }
     await pool.query(

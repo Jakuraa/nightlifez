@@ -1,11 +1,10 @@
-import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { launchPortableChromium } from "./e2e-browser.mjs";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 
 async function run() {
-  const executablePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const browser = await launchPortableChromium();
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -95,9 +94,14 @@ async function run() {
     await page.waitForURL("**/events/**/book");
     await page.getByRole("button", { name: "1", exact: true }).click();
     await page.getByRole("button", { name: "Proceed", exact: true }).click();
-    const igInput = page.locator('input[type="text"]').last();
-    if (await igInput.isVisible()) {
-      await igInput.fill("@e2e.requester");
+    await page.getByPlaceholder("Asha Rao").fill("Approval E2E Requester");
+    await page.getByPlaceholder("asha@example.com").fill(`approval.e2e.${Date.now()}@nightlifez.test`);
+    if (await page.getByText("Attendee Details & Questions").isVisible().catch(() => false)) {
+      const textInputs = page.locator('form input[type="text"]');
+      const count = await textInputs.count();
+      if (count > 2) {
+        await textInputs.last().fill("@e2e.requester");
+      }
     }
     await page.getByRole("button", { name: /Request Spot \(Approval Required/i }).click();
     await page.getByText(/REQUEST SUBMITTED · AWAITING ORGANISER APPROVAL/i).waitFor({ timeout: 8000 });

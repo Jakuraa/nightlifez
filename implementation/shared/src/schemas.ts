@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ALL_ROLES } from "./roles.ts";
 
 export const eventQuerySchema = z.object({
-  city: z.string().trim().min(1).max(60).optional(),
+  city: z.string().trim().min(1).max(120).optional(),
   category: z
     .enum([
       "all",
@@ -55,6 +55,12 @@ export const createBookingSchema = z.object({
   holdId: z.string().trim().max(60).optional().nullable(),
   idempotencyKey: z.string().trim().min(4).max(80).optional().nullable(),
   referralCode: z.string().trim().max(40).optional().nullable(),
+  campaignId: z.string().trim().max(60).optional().nullable(),
+  placementId: z.string().trim().max(60).optional().nullable(),
+  utmSource: z.string().trim().max(80).optional().nullable(),
+  utmMedium: z.string().trim().max(80).optional().nullable(),
+  utmCampaign: z.string().trim().max(80).optional().nullable(),
+  visitorToken: z.string().trim().max(120).optional().nullable(),
   simulatePaymentOutcome: z.enum(["CONFIRMED", "FAILED"]).optional(),
   paymentChannel: z.enum(["DEMO_SANDBOX", "ORGANISER_UPI"]).optional(),
   items: z.array(bookingItemInputSchema).min(1).max(6),
@@ -156,6 +162,7 @@ export const upsertEventSchema = z.object({
   lifecycleStatus: z
     .enum(["DRAFT", "PENDING_APPROVAL", "PUBLISHED", "PAUSED", "CANCELLED"])
     .optional(),
+  publishAt: z.string().trim().optional().nullable(),
   visibility: z.enum(["PUBLIC", "UNLISTED", "INVITE_ONLY"]).optional(),
   approvalRequired: z.boolean().optional(),
   goalTickets: z.number().int().min(1).max(500000).optional().nullable(),
@@ -189,6 +196,11 @@ export const upsertEventSchema = z.object({
 
 export const upsertOfferSchema = z.object({
   eventId: z.string().trim().min(1),
+  campaignId: z.string().trim().max(60).optional().nullable(),
+  promoterId: z.string().trim().max(60).optional().nullable(),
+  tierIds: z.array(z.string().trim().min(1)).max(20).optional(),
+  maxRedemptions: z.number().int().min(1).max(1000000).optional().nullable(),
+  perUserLimit: z.number().int().min(1).max(100).default(1),
   code: z.string().trim().min(3).max(24).toUpperCase(),
   title: z.string().trim().min(3).max(100),
   description: z.string().trim().min(3).max(250),
@@ -198,6 +210,165 @@ export const upsertOfferSchema = z.object({
   minOrderInr: z.number().int().min(0).max(500000),
   minQty: z.number().int().min(1).max(10),
   expiresAt: z.string().trim().min(1)
+});
+
+export const upsertCampaignSchema = z.object({
+  id: z.string().trim().optional(),
+  organizationId: z.string().trim().min(1),
+  name: z.string().trim().min(3).max(120),
+  description: z.string().trim().max(500).optional().nullable(),
+  eventIds: z.array(z.string().trim().min(1)).min(1).max(50),
+  attributionModel: z.enum(["FIRST_CLICK", "LAST_CLICK"]).default("LAST_CLICK"),
+  attributionWindowDays: z.number().int().min(1).max(90).default(14),
+  budgetInr: z.number().int().min(0).max(100000000).optional().nullable(),
+  salesTargetInr: z.number().int().min(0).max(100000000).optional().nullable(),
+  status: z.enum(["ACTIVE", "PAUSED", "ENDED"]).default("ACTIVE"),
+  startsAt: z.string().trim().min(1),
+  endsAt: z.string().trim().min(1)
+});
+
+export const upsertPromoterSchema = z.object({
+  id: z.string().trim().optional(),
+  organizationId: z.string().trim().min(1),
+  eventId: z.string().trim().optional().nullable(),
+  userId: z.string().trim().optional().nullable(),
+  promoterType: z
+    .enum(["INDEPENDENT", "INFLUENCER", "AFFILIATE", "CAMPUS_AMBASSADOR", "VENUE_PARTNER", "AGENCY"])
+    .default("INDEPENDENT"),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(120),
+  phone: z.string().trim().max(24).optional().nullable(),
+  handle: z.string().trim().max(64).optional().nullable(),
+  referralCode: z.string().trim().min(3).max(32),
+  commissionMode: z.enum(["PERCENTAGE", "FLAT", "HYBRID"]).default("PERCENTAGE"),
+  commissionPercent: z.number().int().min(0).max(100).default(10),
+  commissionFlatInr: z.number().int().min(0).max(100000).default(0),
+  tierRates: z
+    .array(
+      z.object({
+        tierId: z.string().trim().min(1),
+        commissionPercent: z.number().int().min(0).max(100).optional(),
+        commissionFlatInr: z.number().int().min(0).max(100000).optional()
+      })
+    )
+    .max(20)
+    .optional(),
+  bonusRules: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1),
+        label: z.string().trim().min(2).max(80),
+        minBookings: z.number().int().min(1).max(100000),
+        minCheckedInTickets: z.number().int().min(0).max(100000).optional(),
+        bonusInr: z.number().int().min(1).max(1000000)
+      })
+    )
+    .max(10)
+    .optional(),
+  minSalesTarget: z.number().int().min(0).max(100000).optional().nullable(),
+  commissionCapInr: z.number().int().min(0).max(10000000).optional().nullable(),
+  holdDays: z.number().int().min(0).max(90).default(7),
+  status: z.enum(["INVITED", "ACTIVE", "SUSPENDED", "DEACTIVATED"]).default("ACTIVE"),
+  agreementSummary: z.string().trim().max(1000).optional().nullable(),
+  notes: z.string().trim().max(1000).optional().nullable()
+});
+
+export const promoterPayoutSchema = z.object({
+  organizationId: z.string().trim().min(1),
+  promoterId: z.string().trim().min(1),
+  amountInr: z.number().int().min(1).max(100000000),
+  paymentRef: z.string().trim().min(3).max(80),
+  idempotencyKey: z.string().trim().min(4).max(80).optional().nullable(),
+  note: z.string().trim().max(300).optional().nullable()
+});
+
+export const createReferralLinkSchema = z.object({
+  organizationId: z.string().trim().min(1),
+  campaignId: z.string().trim().optional().nullable(),
+  promoterId: z.string().trim().min(1),
+  eventId: z.string().trim().min(1),
+  vanitySlug: z
+    .string()
+    .trim()
+    .min(3)
+    .max(64)
+    .regex(/^[a-zA-Z0-9_-]+$/, "Vanity slug must be alphanumeric, dashes, or underscores.")
+    .optional()
+    .nullable(),
+  placementId: z.string().trim().max(64).optional().nullable(),
+  utmSource: z.string().trim().max(64).optional().nullable(),
+  utmMedium: z.string().trim().max(64).optional().nullable(),
+  utmCampaign: z.string().trim().max(64).optional().nullable()
+});
+
+export const trackTouchpointSchema = z.object({
+  code: z.string().trim().min(2).max(64),
+  eventId: z.string().trim().optional().nullable(),
+  touchType: z.enum(["CLICK", "PAGE_VIEW", "CHECKOUT_START"]).default("CLICK"),
+  placementId: z.string().trim().max(64).optional().nullable(),
+  utmSource: z.string().trim().max(64).optional().nullable(),
+  utmCampaign: z.string().trim().max(64).optional().nullable(),
+  visitorToken: z.string().trim().max(120).optional().nullable()
+});
+
+export const createCampaignAssetSchema = z.object({
+  organizationId: z.string().trim().min(1),
+  campaignId: z.string().trim().optional().nullable(),
+  eventId: z.string().trim().optional().nullable(),
+  title: z.string().trim().min(2).max(120),
+  assetType: z.enum(["IMAGE", "COPY", "VIDEO", "GUIDELINE"]).default("COPY"),
+  url: z.string().trim().max(400).optional().nullable(),
+  copyText: z.string().trim().max(1200).optional().nullable(),
+  dimensions: z.string().trim().max(40).optional().nullable()
+});
+
+export const commsConsentSchema = z.object({
+  organizationId: z.string().trim().min(1),
+  phone: z.string().trim().min(6).max(24),
+  email: z.string().trim().email().max(120).optional().nullable(),
+  purpose: z.enum(["TRANSACTIONAL", "MARKETING"]).default("MARKETING"),
+  status: z.enum(["OPTED_IN", "OPTED_OUT"]),
+  source: z.string().trim().min(2).max(80).default("organizer_os"),
+  noticeVersion: z.string().trim().max(32).default("DPDP-2026-v1")
+});
+
+export const upsertCommsTemplateSchema = z.object({
+  organizationId: z.string().trim().min(1),
+  name: z.string().trim().min(2).max(100),
+  category: z.enum(["UTILITY", "MARKETING", "AUTHENTICATION"]).default("UTILITY"),
+  language: z.string().trim().min(2).max(16).default("en_US"),
+  bodyTemplate: z.string().trim().min(5).max(1000),
+  variables: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
+  approvalStatus: z.enum(["DRAFT", "PENDING_META", "APPROVED"]).default("DRAFT"),
+  metaTemplateName: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9_]{2,128}$/, "Meta template name must be lowercase alphanumeric/underscores.")
+});
+
+export const scheduleCommsSchema = z.object({
+  organizationId: z.string().trim().min(1),
+  eventId: z.string().trim().optional().nullable(),
+  campaignId: z.string().trim().optional().nullable(),
+  templateId: z.string().trim().optional().nullable(),
+  purpose: z.enum(["TRANSACTIONAL", "MARKETING"]).default("TRANSACTIONAL"),
+  segment: z
+    .enum(["FIRST_TIME", "REPEAT", "VIP", "HIGH_VALUE", "INACTIVE", "CATEGORY", "UPCOMING", "CUSTOM"])
+    .optional(),
+  recipients: z
+    .array(
+      z.object({
+        phone: z.string().trim().min(6).max(24),
+        name: z.string().trim().min(1).max(80),
+        variables: z.record(z.string(), z.string().max(240)).default({})
+      })
+    )
+    .max(500)
+    .optional(),
+  renderedBody: z.string().trim().min(3).max(1000),
+  scheduledFor: z.string().trim().optional().nullable(),
+  timezone: z.string().trim().min(2).max(64).default("Asia/Kolkata"),
+  idempotencyKey: z.string().trim().min(4).max(120).optional()
 });
 
 export const inviteStaffSchema = z.object({

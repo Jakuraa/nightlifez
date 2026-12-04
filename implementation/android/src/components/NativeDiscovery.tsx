@@ -1,14 +1,28 @@
-import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
+} from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
+  findLocationBySlug,
   formatInr,
   getMinTierPrice,
   NIGHTLIFEZ_TOKENS,
-  SEED_CITIES,
+  type City,
+  type LocationDirectoryResponse,
   type PulseEvent
 } from "@nightlifez/shared";
+import { useNativeSession } from "../lib/session";
+
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 interface NativeTopBarProps {
   selectedCity: string;
@@ -17,11 +31,61 @@ interface NativeTopBarProps {
 
 export function NativeTopBar({ selectedCity, onSelectCity }: NativeTopBarProps) {
   const router = useRouter();
+  const { client, configError } = useNativeSession();
   const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [activeLetter, setActiveLetter] = useState("");
+  const [directory, setDirectory] = useState<LocationDirectoryResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const cityObj = SEED_CITIES.find((c) => c.slug === selectedCity);
+  const cityObj =
+    directory?.items.find((c) => c.slug === selectedCity) ??
+    directory?.popular.find((c) => c.slug === selectedCity) ??
+    findLocationBySlug(selectedCity);
+  const parentCity = cityObj?.parentSlug ? findLocationBySlug(cityObj.parentSlug) : null;
   const cityLabel = selectedCity === "all" ? "All Cities" : cityObj?.name ?? selectedCity;
-  const locality = selectedCity === "all" ? "India · Pan-city" : cityObj?.locality ?? cityObj?.state ?? "";
+  const locality =
+    selectedCity === "all"
+      ? "India · Pan-city"
+      : parentCity
+      ? `${parentCity.name} · ${cityObj?.state ?? ""}`
+      : cityObj?.locality ?? cityObj?.state ?? "";
+
+  async function loadLocations(q: string, letter: string) {
+    if (configError) {
+      setError(configError);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await client.getLocations({
+        q: q.trim() || undefined,
+        letter: letter || undefined,
+        country: "IN",
+        limit: 90
+      });
+      setDirectory(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load India location directory");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!cityModalOpen) return;
+    const handle = setTimeout(() => {
+      void loadLocations(search, activeLetter);
+    }, search.trim() ? 180 : 0);
+    return () => clearTimeout(handle);
+  }, [cityModalOpen, search, activeLetter]);
+
+  function selectItem(item: City | null) {
+    onSelectCity(item ? item.slug : "all");
+    setCityModalOpen(false);
+  }
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeTop}>
@@ -87,29 +151,98 @@ export function NativeTopBar({ selectedCity, onSelectCity }: NativeTopBarProps) 
                 <Text style={styles.modalClose}>Close</Text>
               </Pressable>
             </View>
-            <Pressable
-              onPress={() => {
-                onSelectCity("all");
-                setCityModalOpen(false);
+
+            <TextInput
+              value={search}
+              onChangeText={(txt) => {
+                setSearch(txt);
+                if (txt.trim()) setActiveLetter("");
               }}
-              style={[styles.cityOption, selectedCity === "all" && styles.cityOptionActive]}
-            >
-              <Text style={styles.cityOptionTitle}>All Cities</Text>
-              <Text style={styles.cityOptionSub}>Pan-India Discovery</Text>
-            </Pressable>
-            {SEED_CITIES.map((c) => (
+              placeholder="Search city, town or locality across India"
+              style={styles.searchInput}
+            />
+
+            <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 8, paddingBottom: 16 }}>
+              <Text style={styles.groupHeading}>Popular Cities</Text>
               <Pressable
-                key={c.slug}
-                onPress={() => {
-                  onSelectCity(c.slug);
-                  setCityModalOpen(false);
-                }}
-                style={[styles.cityOption, selectedCity === c.slug && styles.cityOptionActive]}
+                onPress={() => selectItem(null)}
+                style={[styles.cityOption, selectedCity === "all" && styles.cityOptionActive]}
               >
-                <Text style={styles.cityOptionTitle}>{c.name}</Text>
-                <Text style={styles.cityOptionSub}>{c.locality ?? c.state}</Text>
+                <Text style={styles.cityOptionTitle}>All Cities</Text>
+                <Text style={styles.cityOptionSub}>Pan-India Discovery</Text>
               </Pressable>
-            ))}
+
+              <View style={styles.popularGrid}>
+                {(directory?.popular ?? []).slice(0, 14).map((c) => (
+                  <Pressable
+                    key={c.slug}
+                    onPress={() => selectItem(c)}
+                    style={[styles.popularTile, selectedCity === c.slug && styles.cityOptionActive]}
+                  >
+                    <Text style={styles.cityOptionTitle} numberOfLines={1}>
+                      {c.name}
+                    </Text>
+                    <Text style={styles.cityOptionSub} numberOfLines={1}>
+                      {c.locality ?? c.state}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text style={styles.groupHeading}>
+                All Cities &amp; Localities ({directory?.totalCount ?? 0})
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.azRow}>
+                <Pressable
+                  onPress={() => setActiveLetter("")}
+                  style={[styles.azChip, activeLetter === "" && styles.azChipActive]}
+                >
+                  <Text style={[styles.azText, activeLetter === "" && styles.azTextActive]}>All</Text>
+                </Pressable>
+                {ALPHABET.map((ltr) => (
+                  <Pressable
+                    key={ltr}
+                    onPress={() => setActiveLetter(activeLetter === ltr ? "" : ltr)}
+                    style={[styles.azChip, activeLetter === ltr && styles.azChipActive]}
+                  >
+                    <Text style={[styles.azText, activeLetter === ltr && styles.azTextActive]}>{ltr}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              {loading ? <ActivityIndicator color={NIGHTLIFEZ_TOKENS.colors.primary} /> : null}
+              {error ? (
+                <View style={styles.errorBox}>
+                  <Text style={styles.errorText}>{error}</Text>
+                  <Pressable onPress={() => void loadLocations(search, activeLetter)}>
+                    <Text style={styles.modalClose}>Retry</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {!loading && !error && (directory?.items.length ?? 0) === 0 ? (
+                <Text style={styles.cityOptionSub}>No matching locations found.</Text>
+              ) : null}
+
+              {(directory?.items ?? []).map((c) => {
+                const p = c.parentSlug ? findLocationBySlug(c.parentSlug) : null;
+                const sub = p
+                  ? `${p.name} · ${c.state}`
+                  : c.district && c.district !== c.name
+                  ? `${c.district}, ${c.state}`
+                  : c.state;
+                return (
+                  <Pressable
+                    key={c.slug}
+                    onPress={() => selectItem(c)}
+                    style={[styles.cityOption, selectedCity === c.slug && styles.cityOptionActive]}
+                  >
+                    <Text style={styles.cityOptionTitle}>{c.name}</Text>
+                    <Text style={styles.cityOptionSub}>{sub}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -223,16 +356,53 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
-    gap: 8
+    gap: 10
   },
   modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 6
+    alignItems: "center"
   },
   modalTitle: { fontSize: 17, fontWeight: "800", color: NIGHTLIFEZ_TOKENS.colors.ink },
   modalClose: { fontSize: 13, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.primary },
+  searchInput: {
+    borderWidth: 1,
+    borderColor: NIGHTLIFEZ_TOKENS.colors.border,
+    backgroundColor: NIGHTLIFEZ_TOKENS.colors.surfaceMuted,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13
+  },
+  groupHeading: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: NIGHTLIFEZ_TOKENS.colors.inkMuted,
+    textTransform: "uppercase",
+    marginTop: 4
+  },
+  popularGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8
+  },
+  popularTile: {
+    width: "48%",
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: NIGHTLIFEZ_TOKENS.colors.border
+  },
+  azRow: { gap: 6, paddingVertical: 4 },
+  azChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: NIGHTLIFEZ_TOKENS.colors.surfaceMuted
+  },
+  azChipActive: { backgroundColor: NIGHTLIFEZ_TOKENS.colors.primary },
+  azText: { fontSize: 11, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.ink },
+  azTextActive: { color: "#FFFFFF" },
   cityOption: {
     padding: 12,
     borderRadius: 14,
@@ -245,64 +415,67 @@ const styles = StyleSheet.create({
   },
   cityOptionTitle: { fontSize: 14, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.ink },
   cityOptionSub: { fontSize: 11, color: NIGHTLIFEZ_TOKENS.colors.inkMuted },
+  errorBox: { padding: 10, borderRadius: 10, backgroundColor: "#FEF2F2", gap: 4 },
+  errorText: { fontSize: 12, fontWeight: "700", color: "#DC2626" },
   eventCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 18,
-    overflow: "hidden",
     borderWidth: 1,
-    borderColor: NIGHTLIFEZ_TOKENS.colors.border
+    borderColor: NIGHTLIFEZ_TOKENS.colors.border,
+    overflow: "hidden"
   },
   posterArea: {
-    height: 142,
-    padding: 12,
+    height: 128,
+    padding: 14,
     justifyContent: "space-between",
     overflow: "hidden"
   },
-  posterDecorCircle: {
-    position: "absolute",
-    right: -24,
-    top: -24,
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    backgroundColor: "rgba(255,255,255,0.14)"
-  },
-  posterTopRow: { flexDirection: "row", justifyContent: "space-between", gap: 6 },
+  posterTopRow: { flexDirection: "row", justifyContent: "space-between" },
   badgeDark: {
-    backgroundColor: "rgba(17,19,25,0.65)",
-    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.4)",
     paddingHorizontal: 8,
-    paddingVertical: 3
+    paddingVertical: 3,
+    borderRadius: 999
   },
   badgePrimary: {
     backgroundColor: NIGHTLIFEZ_TOKENS.colors.primary,
-    borderRadius: 999,
     paddingHorizontal: 8,
-    paddingVertical: 3
+    paddingVertical: 3,
+    borderRadius: 999
   },
-  badgeText: { color: "#FFFFFF", fontSize: 9, fontWeight: "800" },
+  badgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
+  posterDecorCircle: {
+    position: "absolute",
+    right: -18,
+    bottom: -24,
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: "rgba(255,255,255,0.14)"
+  },
   posterHeadline: { color: "#FFFFFF", fontSize: 16, fontWeight: "800" },
-  cardBody: { padding: 12, gap: 4 },
-  cardDate: { fontSize: 11, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.primary },
-  cardTitle: { fontSize: 15, fontWeight: "800", color: NIGHTLIFEZ_TOKENS.colors.ink },
+  cardBody: { padding: 14, gap: 4 },
+  cardDate: { fontSize: 11, fontWeight: "800", color: NIGHTLIFEZ_TOKENS.colors.primary },
+  cardTitle: { fontSize: 16, fontWeight: "800", color: NIGHTLIFEZ_TOKENS.colors.ink },
   cardVenue: { fontSize: 12, color: NIGHTLIFEZ_TOKENS.colors.inkMuted },
   offerChip: {
+    alignSelf: "flex-start",
     backgroundColor: NIGHTLIFEZ_TOKENS.colors.primarySoft,
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 4,
     marginTop: 2
   },
-  offerChipText: { fontSize: 10, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.primary },
+  offerChipText: { fontSize: 11, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.primary },
   cardFooter: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    borderTopWidth: 1,
-    borderTopColor: NIGHTLIFEZ_TOKENS.colors.border,
+    marginTop: 6,
     paddingTop: 8,
-    marginTop: 4
+    borderTopWidth: 1,
+    borderTopColor: NIGHTLIFEZ_TOKENS.colors.border
   },
   priceText: { fontSize: 14, fontWeight: "800", color: NIGHTLIFEZ_TOKENS.colors.ink },
-  bookLink: { fontSize: 12, fontWeight: "700", color: NIGHTLIFEZ_TOKENS.colors.primary }
+  bookLink: { fontSize: 12, fontWeight: "800", color: NIGHTLIFEZ_TOKENS.colors.primary }
 });

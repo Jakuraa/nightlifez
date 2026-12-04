@@ -18,6 +18,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ settlement }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not create settlement batch";
-    return NextResponse.json({ error: message }, { status: 400 });
+    const status =
+      /already exists|no unsettled balance/i.test(message) ||
+      (err as { code?: string })?.code === "23505"
+        ? 409
+        : 400;
+    return NextResponse.json({ error: message }, { status });
   }
 }

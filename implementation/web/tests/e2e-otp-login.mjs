@@ -1,22 +1,21 @@
-import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { launchPortableChromium } from "./e2e-browser.mjs";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 
 async function run() {
-  const executablePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const browser = await launchPortableChromium();
 
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
 
-    // 1. Account page renders phone-first login + non-prod QA directory of all 11 roles
+    // 1. Account page renders phone-first login + non-prod QA directory of all 12 roles
     await page.goto(`${BASE_URL}/account`, { waitUntil: "networkidle" });
     await page.getByText("Log in or sign up").waitFor();
     const qaDir = page.getByTestId("qa-identity-directory");
     await qaDir.waitFor();
-    await page.getByText(/Synthetic Role Identities \(11 roles\)/i).waitFor();
+    await page.getByText(/Synthetic Role Identities \(12 roles\)/i).waitFor();
 
     // 2. Test invalid OTP error state & change phone number action
     await page.locator("#nlz-phone-input").fill("9876500002");

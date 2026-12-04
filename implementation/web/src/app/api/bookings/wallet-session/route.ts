@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyWalletAccessToken } from "@/lib/organiserPaymentService";
+import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 
 const WALLET_COOKIE_NAME = "nlz_wallet";
 
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
     res.cookies.set(WALLET_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookie(request),
       path: "/",
       maxAge: Math.max(60, verified.exp - Math.floor(Date.now() / 1000))
     });

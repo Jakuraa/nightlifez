@@ -3,6 +3,7 @@ import { hasPermission } from "@nightlifez/shared";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest, listAuditLogs, listUsersWithRoles } from "@/lib/authStore";
 import {
+  getOrganizationFinanceSummary,
   getPlatformKpis,
   listFeatureFlags,
   listLedgerEntries,
@@ -70,6 +71,10 @@ export async function GET(request: Request) {
     canAudit ? listAuditLogs(80) : Promise.resolve([])
   ]);
 
+  const financeSummaries = canSettlements
+    ? await Promise.all(organizations.map((o) => getOrganizationFinanceSummary(o.id)))
+    : [];
+
   const bookings = rawBookings.map(({ approvalToken: _redacted, ...rest }) => rest);
 
   return NextResponse.json({
@@ -83,6 +88,7 @@ export async function GET(request: Request) {
     refunds,
     ledger,
     settlements,
+    financeSummaries,
     supportCases,
     featureFlags,
     notifications,

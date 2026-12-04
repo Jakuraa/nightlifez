@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import {
   DISCOVERY_CATEGORIES,
-  SEED_CITIES,
+  INDIA_LOCATIONS_CATALOG,
   SEED_EVENTS,
   SEED_FEATURE_FLAGS,
   SEED_NOTIFICATIONS,
@@ -11,6 +11,7 @@ import {
   SYNTHETIC_QA_IDENTITIES
 } from "@nightlifez/shared";
 import { hashPassword } from "./auth.ts";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 
 declare global {
   var __nightlifezSchemaBootstrapped: Promise<void> | undefined;
@@ -85,13 +86,43 @@ ALTER TABLE organizations ADD COLUMN IF NOT EXISTS promoted_event_slugs_json JSO
 
 CREATE TABLE IF NOT EXISTS cities (
   slug TEXT PRIMARY KEY,
+  id TEXT,
   name TEXT NOT NULL,
+  local_name TEXT,
+  aliases_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  country_code TEXT NOT NULL DEFAULT 'IN',
   state TEXT NOT NULL,
+  district TEXT,
+  parent_slug TEXT,
+  location_type TEXT NOT NULL DEFAULT 'CITY',
+  lgd_code TEXT,
+  census_code TEXT,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
   locality TEXT,
-  is_popular BOOLEAN NOT NULL DEFAULT FALSE
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_popular BOOLEAN NOT NULL DEFAULT FALSE,
+  source TEXT NOT NULL DEFAULT 'LGD_2026_12_01',
+  imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS id TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS local_name TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS aliases_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS country_code TEXT NOT NULL DEFAULT 'IN';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS district TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS parent_slug TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS location_type TEXT NOT NULL DEFAULT 'CITY';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS lgd_code TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS census_code TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
 ALTER TABLE cities ADD COLUMN IF NOT EXISTS locality TEXT;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'LGD_2026_12_01';
+ALTER TABLE cities ADD COLUMN IF NOT EXISTS imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS idx_cities_active_name ON cities (is_active, is_popular DESC, name ASC);
+CREATE INDEX IF NOT EXISTS idx_cities_parent_slug ON cities (parent_slug);
 
 CREATE TABLE IF NOT EXISTS venues (
   slug TEXT PRIMARY KEY,
@@ -172,6 +203,16 @@ CREATE TABLE IF NOT EXISTS booking_questions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_booking_questions_event ON booking_questions (event_id, sort_order ASC);
+
+CREATE TABLE IF NOT EXISTS event_occurrences (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  starts_at TIMESTAMPTZ NOT NULL,
+  ends_at TIMESTAMPTZ,
+  capacity INTEGER NOT NULL DEFAULT 500,
+  status TEXT NOT NULL DEFAULT 'AVAILABLE'
+);
 
 CREATE TABLE IF NOT EXISTS rate_limits (
   key TEXT PRIMARY KEY,
@@ -444,6 +485,9 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_ledger_entries_org_unsettled
+  ON ledger_entries (organization_id, settlement_id, created_at);
+
 CREATE TABLE IF NOT EXISTS settlements (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL REFERENCES organizations(id),
@@ -451,12 +495,21 @@ CREATE TABLE IF NOT EXISTS settlements (
   gross_inr INTEGER NOT NULL,
   fees_inr INTEGER NOT NULL,
   refunds_inr INTEGER NOT NULL,
+  commission_debits_inr INTEGER NOT NULL DEFAULT 0,
   net_payout_inr INTEGER NOT NULL,
+  previous_payouts_inr INTEGER NOT NULL DEFAULT 0,
+  available_balance_inr INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'PENDING',
   approved_by TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   settled_at TIMESTAMPTZ
 );
+
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS commission_debits_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS previous_payouts_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS available_balance_inr INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_settlements_org_period
+  ON settlements (organization_id, LOWER(period_label));
 
 CREATE TABLE IF NOT EXISTS support_cases (
   id TEXT PRIMARY KEY,
@@ -524,7 +577,20 @@ CREATE TABLE IF NOT EXISTS master_categories (
 ALTER TABLE events ADD COLUMN IF NOT EXISTS goal_tickets INTEGER;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS goal_revenue_inr INTEGER;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS max_capacity INTEGER;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS publish_at TIMESTAMPTZ;
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS campaign_id TEXT;
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS promoter_id TEXT;
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS tier_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS max_redemptions INTEGER;
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS per_user_limit INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS referral_code TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS campaign_id TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS promoter_id TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS attribution_id TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS utm_source TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS utm_medium TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS utm_campaign TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS placement_id TEXT;
 
 CREATE TABLE IF NOT EXISTS promoters (
   id TEXT PRIMARY KEY,
@@ -540,6 +606,19 @@ CREATE TABLE IF NOT EXISTS promoters (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS user_id TEXT;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS promoter_type TEXT NOT NULL DEFAULT 'INDEPENDENT';
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS handle TEXT;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS commission_mode TEXT NOT NULL DEFAULT 'PERCENTAGE';
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS tier_rates_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS bonus_rules_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS min_sales_target INTEGER;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS commission_cap_inr INTEGER;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS hold_days INTEGER NOT NULL DEFAULT 7;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ACTIVE';
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS agreement_summary TEXT;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS notes TEXT;
+
 CREATE TABLE IF NOT EXISTS promoter_payouts (
   id TEXT PRIMARY KEY,
   promoter_id TEXT NOT NULL REFERENCES promoters(id) ON DELETE CASCADE,
@@ -550,6 +629,191 @@ CREATE TABLE IF NOT EXISTS promoter_payouts (
   paid_by TEXT NOT NULL,
   paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE promoter_payouts ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'COMPLETED';
+ALTER TABLE promoter_payouts ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_promoter_payouts_org_ref
+  ON promoter_payouts (organization_id, LOWER(payment_ref));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_promoter_payouts_org_idem
+  ON promoter_payouts (organization_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS marketing_campaigns (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT,
+  event_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  attribution_model TEXT NOT NULL DEFAULT 'LAST_CLICK',
+  attribution_window_days INTEGER NOT NULL DEFAULT 14,
+  budget_inr INTEGER,
+  sales_target_inr INTEGER,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  starts_at TIMESTAMPTZ NOT NULL,
+  ends_at TIMESTAMPTZ NOT NULL,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS referral_links (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  campaign_id TEXT REFERENCES marketing_campaigns(id) ON DELETE SET NULL,
+  promoter_id TEXT NOT NULL REFERENCES promoters(id) ON DELETE CASCADE,
+  event_id TEXT,
+  code TEXT NOT NULL,
+  vanity_slug TEXT,
+  destination_path TEXT NOT NULL,
+  placement_id TEXT,
+  utm_source TEXT,
+  utm_medium TEXT,
+  utm_campaign TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_referral_links_vanity
+  ON referral_links (LOWER(vanity_slug)) WHERE vanity_slug IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_referral_links_promoter
+  ON referral_links (promoter_id, organization_id);
+
+CREATE TABLE IF NOT EXISTS referral_touchpoints (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  campaign_id TEXT REFERENCES marketing_campaigns(id) ON DELETE SET NULL,
+  promoter_id TEXT NOT NULL REFERENCES promoters(id) ON DELETE CASCADE,
+  link_id TEXT REFERENCES referral_links(id) ON DELETE SET NULL,
+  event_id TEXT,
+  visitor_token_hash TEXT NOT NULL,
+  user_id TEXT,
+  placement_id TEXT,
+  utm_source TEXT,
+  utm_campaign TEXT,
+  touch_type TEXT NOT NULL,
+  ip_hash TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_referral_touchpoints_visitor
+  ON referral_touchpoints (visitor_token_hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_referral_touchpoints_promoter
+  ON referral_touchpoints (promoter_id, touch_type, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS referral_attributions (
+  id TEXT PRIMARY KEY,
+  booking_id TEXT UNIQUE NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  campaign_id TEXT REFERENCES marketing_campaigns(id) ON DELETE SET NULL,
+  promoter_id TEXT NOT NULL REFERENCES promoters(id) ON DELETE CASCADE,
+  link_id TEXT REFERENCES referral_links(id) ON DELETE SET NULL,
+  coupon_code TEXT,
+  attribution_model TEXT NOT NULL,
+  attribution_source TEXT NOT NULL,
+  placement_id TEXT,
+  touchpoint_history_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  is_suspicious BOOLEAN NOT NULL DEFAULT FALSE,
+  fraud_reasons_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS promoter_commissions (
+  id TEXT PRIMARY KEY,
+  booking_id TEXT UNIQUE NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  attribution_id TEXT REFERENCES referral_attributions(id) ON DELETE SET NULL,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  campaign_id TEXT REFERENCES marketing_campaigns(id) ON DELETE SET NULL,
+  promoter_id TEXT NOT NULL REFERENCES promoters(id) ON DELETE CASCADE,
+  gross_booking_inr INTEGER NOT NULL,
+  discount_inr INTEGER NOT NULL,
+  net_eligible_inr INTEGER NOT NULL,
+  rule_snapshot_json JSONB NOT NULL,
+  base_commission_inr INTEGER NOT NULL,
+  bonus_commission_inr INTEGER NOT NULL DEFAULT 0,
+  total_commission_inr INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT',
+  eligible_at TIMESTAMPTZ,
+  approved_by TEXT,
+  approved_at TIMESTAMPTZ,
+  payout_id TEXT REFERENCES promoter_payouts(id) ON DELETE SET NULL,
+  reversed_reason TEXT,
+  reversed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_promoter_commissions_org_status
+  ON promoter_commissions (organization_id, promoter_id, status);
+
+CREATE TABLE IF NOT EXISTS campaign_assets (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  campaign_id TEXT REFERENCES marketing_campaigns(id) ON DELETE SET NULL,
+  event_id TEXT,
+  title TEXT NOT NULL,
+  asset_type TEXT NOT NULL,
+  url TEXT,
+  copy_text TEXT,
+  dimensions TEXT,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS communication_consents (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id TEXT,
+  phone TEXT NOT NULL,
+  email TEXT,
+  channel TEXT NOT NULL DEFAULT 'WHATSAPP',
+  purpose TEXT NOT NULL,
+  status TEXT NOT NULL,
+  source TEXT NOT NULL,
+  notice_version TEXT NOT NULL DEFAULT 'DPDP-2026-v1',
+  consented_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  withdrawn_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_comms_consent_unique
+  ON communication_consents (organization_id, phone, channel, purpose);
+
+CREATE TABLE IF NOT EXISTS communication_templates (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  language TEXT NOT NULL DEFAULT 'en_US',
+  body_template TEXT NOT NULL,
+  variables_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  approval_status TEXT NOT NULL DEFAULT 'DRAFT',
+  meta_template_name TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS communication_outbox (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT,
+  campaign_id TEXT,
+  template_id TEXT REFERENCES communication_templates(id) ON DELETE SET NULL,
+  recipient_phone TEXT NOT NULL,
+  recipient_name TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  rendered_body TEXT NOT NULL,
+  variables_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  idempotency_key TEXT UNIQUE NOT NULL,
+  status TEXT NOT NULL DEFAULT 'QUEUED',
+  provider TEXT NOT NULL DEFAULT 'whatsapp',
+  provider_message_id TEXT,
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  next_retry_at TIMESTAMPTZ,
+  scheduled_for TIMESTAMPTZ,
+  timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+  failure_reason TEXT,
+  sent_at TIMESTAMPTZ,
+  delivered_at TIMESTAMPTZ,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_comms_outbox_org_status
+  ON communication_outbox (organization_id, status, scheduled_for);
+CREATE INDEX IF NOT EXISTS idx_comms_outbox_provider_msg
+  ON communication_outbox (provider_message_id) WHERE provider_message_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS trips (
   id TEXT PRIMARY KEY,
@@ -628,15 +892,68 @@ async function runBootstrap(pool: Pool): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // Serialize concurrent cold-start schema bootstraps so CREATE TABLE IF NOT EXISTS never collides on pg_type
+    await client.query("SELECT pg_advisory_xact_lock(9283746501)");
     await client.query(DDL_STATEMENTS);
 
-    for (const city of SEED_CITIES) {
-      await client.query(
-        `INSERT INTO cities (slug, name, state, locality, is_popular)
-         VALUES ($1,$2,$3,$4,$5)
-         ON CONFLICT (slug) DO UPDATE SET locality = COALESCE(cities.locality, EXCLUDED.locality)`,
-        [city.slug, city.name, city.state, city.locality ?? null, city.isPopular]
-      );
+    const existingCityCountRes = await client.query(
+      "SELECT COUNT(*)::int AS cnt FROM cities WHERE source LIKE 'LGD_%' OR source = 'CURATED_LOCALITY'"
+    );
+    const existingLgdCount = Number(existingCityCountRes.rows[0]?.cnt ?? 0);
+    if (existingLgdCount < INDIA_LOCATIONS_CATALOG.length - 10) {
+      const chunkSize = 800;
+      for (let i = 0; i < INDIA_LOCATIONS_CATALOG.length; i += chunkSize) {
+        const slice = INDIA_LOCATIONS_CATALOG.slice(i, i + chunkSize);
+        const vals: unknown[] = [];
+        const phs: string[] = [];
+        slice.forEach((c, idx) => {
+          const off = idx * 17;
+          phs.push(
+            `($${off + 1},$${off + 2},$${off + 3},$${off + 4},$${off + 5}::jsonb,$${off + 6},$${off + 7},$${off + 8},$${off + 9},$${off + 10},$${off + 11},$${off + 12},$${off + 13},$${off + 14},$${off + 15},$${off + 16},$${off + 17})`
+          );
+          vals.push(
+            c.id ?? c.slug,
+            c.slug,
+            c.name,
+            c.localName ?? null,
+            JSON.stringify(c.aliases ?? []),
+            c.countryCode ?? "IN",
+            c.state,
+            c.district ?? null,
+            c.parentSlug ?? null,
+            c.locationType ?? "TOWN",
+            c.lgdCode ?? null,
+            c.censusCode ?? null,
+            c.latitude ?? null,
+            c.longitude ?? null,
+            c.locality ?? null,
+            c.isPopular,
+            c.source ?? "LGD_2026_12_01"
+          );
+        });
+        await client.query(
+          `INSERT INTO cities (
+             id, slug, name, local_name, aliases_json, country_code, state, district,
+             parent_slug, location_type, lgd_code, census_code, latitude, longitude,
+             locality, is_popular, source
+           ) VALUES ${phs.join(",")}
+           ON CONFLICT (slug) DO UPDATE SET
+             id = COALESCE(cities.id, EXCLUDED.id),
+             local_name = COALESCE(cities.local_name, EXCLUDED.local_name),
+             aliases_json = CASE WHEN jsonb_array_length(cities.aliases_json) = 0 THEN EXCLUDED.aliases_json ELSE cities.aliases_json END,
+             district = COALESCE(cities.district, EXCLUDED.district),
+             parent_slug = COALESCE(cities.parent_slug, EXCLUDED.parent_slug),
+             location_type = COALESCE(EXCLUDED.location_type, cities.location_type),
+             lgd_code = COALESCE(cities.lgd_code, EXCLUDED.lgd_code),
+             census_code = COALESCE(cities.census_code, EXCLUDED.census_code),
+             latitude = COALESCE(cities.latitude, EXCLUDED.latitude),
+             longitude = COALESCE(cities.longitude, EXCLUDED.longitude),
+             locality = COALESCE(cities.locality, EXCLUDED.locality),
+             is_popular = EXCLUDED.is_popular OR cities.is_popular,
+             source = EXCLUDED.source`,
+          vals
+        );
+      }
     }
 
     for (const cat of DISCOVERY_CATEGORIES) {
@@ -646,7 +963,7 @@ async function runBootstrap(pool: Pool): Promise<void> {
       );
     }
 
-    if (process.env.VERCEL_ENV === "production") {
+    if (isProductionRuntime()) {
       const qaUserIds = SYNTHETIC_QA_IDENTITIES.map((user) => user.id);
       await client.query("DELETE FROM sessions WHERE user_id = ANY($1::text[])", [qaUserIds]);
       await client.query("DELETE FROM role_assignments WHERE user_id = ANY($1::text[])", [qaUserIds]);

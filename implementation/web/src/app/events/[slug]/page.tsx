@@ -2,27 +2,40 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatInr, getMinTierPrice } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { ReferralTracker } from "@/components/ReferralTracker";
 import { SaveItemButton } from "@/components/SaveItemButton";
 import { getEventDetail, listCitiesAndEvents } from "@/lib/repository";
 
 export const dynamic = "force-dynamic";
 
 export default async function EventDetailPage({
-  params
+  params,
+  searchParams
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
+  const sp = await searchParams;
   const [detail, list] = await Promise.all([getEventDetail(slug), listCitiesAndEvents()]);
   if (!detail) notFound();
 
   const { event, venue } = detail;
   const minPrice = getMinTierPrice(event.tiers);
   const topOffer = event.offers[0];
+  const passThroughParams = new URLSearchParams();
+  for (const key of ["ref", "campaignId", "placementId", "utm_source", "utm_medium", "utm_campaign"]) {
+    const val = sp?.[key];
+    if (typeof val === "string" && val.trim()) passThroughParams.set(key, val.trim());
+  }
+  const bookHref = passThroughParams.toString()
+    ? `/events/${event.slug}/book?${passThroughParams.toString()}`
+    : `/events/${event.slug}/book`;
 
   return (
     <div className="min-h-screen pb-32 lg:pb-14">
       <AppHeader cities={list.cities} selectedCity={event.citySlug} />
+      <ReferralTracker eventId={event.id} touchType="PAGE_VIEW" />
 
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-5 sm:px-6">
         {/* Hero Media Banner */}
@@ -219,7 +232,7 @@ export default async function EventDetailPage({
                   </p>
                 ) : null}
                 <Link
-                  href={`/events/${event.slug}/book`}
+                  href={bookHref}
                   className="mt-4 block w-full rounded-xl bg-[#111319] py-3.5 text-center text-sm font-bold text-white transition hover:bg-[#5b3df5]"
                 >
                   Book tickets
@@ -286,7 +299,7 @@ export default async function EventDetailPage({
             </div>
           </div>
           <Link
-            href={`/events/${event.slug}/book`}
+            href={bookHref}
             className="rounded-full bg-[#111319] px-6 py-2.5 text-sm font-bold text-white"
           >
             Book tickets

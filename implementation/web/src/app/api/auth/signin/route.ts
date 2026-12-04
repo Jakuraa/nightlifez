@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { signInUser } from "@/lib/authStore";
+import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 
 export async function POST(request: Request) {
   const ip = request.headers.get("x-forwarded-for") ?? "local";
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     res.cookies.set(SESSION_COOKIE_NAME, result.token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookie(request),
       path: "/",
       maxAge: 60 * 60 * 24 * 7
     });

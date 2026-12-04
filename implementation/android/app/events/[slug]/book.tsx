@@ -1,23 +1,25 @@
-import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   calculatePriceBreakdown,
   formatInr,
   getTierAvailability,
   NIGHTLIFEZ_TOKENS,
-  SEED_EVENTS,
-  SEED_VENUES,
-  type BookingRecord
+  type BookingRecord,
+  type PulseEvent,
+  type Venue
 } from "@nightlifez/shared";
 import { useNativeSession } from "../../../src/lib/session";
 
 export default function AndroidBookScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
-  const { client, session, recordBooking } = useNativeSession();
-  const event = SEED_EVENTS.find((e) => e.slug === slug) ?? SEED_EVENTS[0];
-  const venue = SEED_VENUES.find((v) => v.slug === event.venueSlug) ?? null;
+  const { client, configError, session, recordBooking } = useNativeSession();
+  const [event, setEvent] = useState<PulseEvent | null>(null);
+  const [venue, setVenue] = useState<Venue | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [targetQty, setTargetQty] = useState<number | null>(null);
   const [qtyGateDone, setQtyGateDone] = useState(false);
@@ -25,12 +27,38 @@ export default function AndroidBookScreen() {
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
   const [promoCode, setPromoCode] = useState<string>("");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
-  const [attendeeName, setAttendeeName] = useState(session.user?.fullName ?? "Asha Rao");
-  const [attendeeEmail, setAttendeeEmail] = useState(session.user?.email ?? "asha@nightlifez.test");
+  const [attendeeName, setAttendeeName] = useState(session.user?.fullName ?? "");
+  const [attendeeEmail, setAttendeeEmail] = useState(session.user?.email ?? "");
   const [holdStatus, setHoldStatus] = useState<string | null>(null);
+  const [holdError, setHoldError] = useState<string | null>(null);
   const [holdId, setHoldId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
   const [reservedBooking, setReservedBooking] = useState<BookingRecord | null>(null);
+
+  async function loadBookingTarget() {
+    if (!slug) return;
+    if (configError) {
+      setLoadError(configError);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await client.getEventBySlug(slug);
+      setEvent(res.event);
+      setVenue(res.venue ?? null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load event pricing and inventory");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadBookingTarget();
+  }, [slug, client, configError]);
 
   const selections = useMemo(
     () =>
@@ -40,19 +68,29 @@ export default function AndroidBookScreen() {
     [quantities]
   );
 
-  const breakdown = useMemo(
-    () =>
-      calculatePriceBreakdown({
-        tiers: event.tiers,
-        selections,
-        offers: event.offers,
-        offerCode: appliedCode
-      }),
-    [event, selections, appliedCode]
-  );
+  const breakdown = useMemo(() => {
+    if (!event) {
+      return {
+        subtotalInr: 0,
+        discountInr: 0,
+        convenienceFeeInr: 0,
+        gstInr: 0,
+        totalInr: 0,
+        totalQuantity: 0,
+        appliedOfferCode: null,
+        offerRejectionReason: null
+      };
+    }
+    return calculatePriceBreakdown({
+      tiers: event.tiers,
+      selections,
+      offers: event.offers,
+      offerCode: appliedCode
+    });
+  }, [event, selections, appliedCode]);
 
   function proceedQtyGate() {
-    if (!targetQty) return;
+    if (!targetQty || !event) return;
     setQtyGateDone(true);
     const first = event.tiers.find((t) => t.remainingQuota >= targetQty);
     if (first) {
@@ -68,7 +106,8 @@ export default function AndroidBookScreen() {
   }
 
   async function lockHold() {
-    if (selections.length === 0) return;
+    if (!event || selections.length === 0) return;
+    setHoldError(null);
     try {
       const res = await client.createHold({
         eventSlug: event.slug,
@@ -78,79 +117,65 @@ export default function AndroidBookScreen() {
       });
       setHoldId(res.hold.id);
       setHoldStatus(`10-min Hold Locked (${res.hold.id})`);
-    } catch {
-      setHoldStatus("Offline local hold active (10 min)");
+    } catch (err) {
+      setHoldId(null);
+      setHoldStatus(null);
+      setHoldError(err instanceof Error ? err.message : "Could not lock server inventory hold.");
     }
   }
 
   async function submitBooking() {
-    if (breakdown.totalQuantity === 0) return;
+    if (!event || breakdown.totalQuantity === 0) return;
+    if (configError) {
+      setBookingError(configError);
+      return;
+    }
+    if (!attendeeName.trim() || !attendeeEmail.trim()) {
+      setBookingError("Attendee name and email are required.");
+      return;
+    }
     setSubmitting(true);
+    setBookingError(null);
     try {
       const res = await client.createBooking({
         eventSlug: event.slug,
-        attendeeName: attendeeName.trim() || "NIGHTLIFEZ Guest",
-        attendeeEmail: attendeeEmail.trim() || "guest@nightlifez.test",
+        attendeeName: attendeeName.trim(),
+        attendeeEmail: attendeeEmail.trim(),
         offerCode: breakdown.appliedOfferCode,
         holdId,
         items: selections.map((s) => ({ ...s, seatLabels: selectedSeats }))
       });
       await recordBooking(res.booking);
       setReservedBooking(res.booking);
-    } catch {
-      const refCode = `NLZ-${Math.random().toString(16).slice(2, 8).toUpperCase()}`;
-      const offlineBooking: BookingRecord = {
-        id: `bkg_local_${Date.now()}`,
-        referenceCode: refCode,
-        attendeeEmail: attendeeEmail.trim() || "guest@nightlifez.test",
-        attendeeName: attendeeName.trim() || "NIGHTLIFEZ Guest",
-        eventId: event.id,
-        eventSlug: event.slug,
-        eventTitle: event.title,
-        venueName: event.venueName,
-        dateLabel: event.dateLabel,
-        offerCode: breakdown.appliedOfferCode,
-        subtotalInr: breakdown.subtotalInr,
-        discountInr: breakdown.discountInr,
-        convenienceFeeInr: breakdown.convenienceFeeInr,
-        gstInr: breakdown.gstInr,
-        totalInr: breakdown.totalInr,
-        status: "CONFIRMED_DEMO",
-        paymentMode: "DEMO_NO_CHARGE",
-        createdAt: new Date().toISOString(),
-        items: selections.map((s) => {
-          const t = event.tiers.find((x) => x.id === s.tierId)!;
-          return {
-            tierId: s.tierId,
-            tierName: t.name,
-            quantity: s.quantity,
-            unitPriceInr: t.priceInr,
-            seatLabels: selectedSeats
-          };
-        }),
-        tickets: [
-          {
-            id: `tkt_${Date.now()}`,
-            bookingId: `bkg_local_${Date.now()}`,
-            eventId: event.id,
-            tierId: selections[0].tierId,
-            tierName: event.tiers.find((x) => x.id === selections[0].tierId)?.name ?? "Pass",
-            holderName: attendeeName.trim() || "NIGHTLIFEZ Guest",
-            holderEmail: attendeeEmail.trim() || "guest@nightlifez.test",
-            ticketCode: `NLZ-TKT-${refCode.slice(-6)}`,
-            qrToken: `NLZ-OFFLINE-${refCode}`,
-            seatLabel: selectedSeats[0] ?? null,
-            status: "VALID",
-            checkedInAt: null,
-            checkedInBy: null
-          }
-        ]
-      };
-      await recordBooking(offlineBooking);
-      setReservedBooking(offlineBooking);
+    } catch (err) {
+      setBookingError(
+        err instanceof Error
+          ? err.message
+          : "Booking could not be confirmed by the server. Please check your connection and retry."
+      );
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color={NIGHTLIFEZ_TOKENS.colors.primary} />
+        <Text style={styles.summaryRow}>Loading live ticket availability...</Text>
+      </View>
+    );
+  }
+
+  if (loadError || !event) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorText}>{loadError ?? "Event unavailable."}</Text>
+        <Pressable onPress={() => void loadBookingTarget()} style={styles.confirmBtn}>
+          <Text style={styles.confirmText}>Retry</Text>
+        </Pressable>
+      </View>
+    );
   }
 
   return (
@@ -273,6 +298,7 @@ export default function AndroidBookScreen() {
           </Text>
         </Pressable>
       ) : null}
+      {holdError ? <Text style={styles.errorText}>{holdError}</Text> : null}
 
       <View style={styles.summaryCard}>
         <Text style={styles.summaryRow}>Subtotal: {formatInr(breakdown.subtotalInr)}</Text>
@@ -280,26 +306,29 @@ export default function AndroidBookScreen() {
         <Text style={styles.summaryRow}>
           Fees + GST: {formatInr(breakdown.convenienceFeeInr + breakdown.gstInr)}
         </Text>
-        <Text style={styles.totalRow}>Total Demo: {formatInr(breakdown.totalInr)}</Text>
+        <Text style={styles.totalRow}>Total: {formatInr(breakdown.totalInr)}</Text>
         <TextInput
           value={attendeeName}
           onChangeText={setAttendeeName}
-          placeholder="Attendee Name"
+          placeholder="Attendee Full Name"
           style={[styles.input, { marginTop: 8 }]}
         />
         <TextInput
           value={attendeeEmail}
           onChangeText={setAttendeeEmail}
           autoCapitalize="none"
+          keyboardType="email-address"
           placeholder="Attendee Email"
           style={[styles.input, { marginTop: 6 }]}
         />
       </View>
 
+      {bookingError ? <Text style={styles.errorText}>{bookingError}</Text> : null}
+
       {reservedBooking ? (
         <View style={styles.confirmedBox}>
           <Text style={styles.confirmed}>
-            Demo Pass Reserved: {reservedBooking.referenceCode} (No Charge)
+            Booking Recorded: {reservedBooking.referenceCode} · {reservedBooking.status}
           </Text>
           <Pressable onPress={() => router.push("/bookings")} style={styles.confirmBtn}>
             <Text style={styles.confirmText}>Open Digital Ticket Wallet</Text>
@@ -312,7 +341,7 @@ export default function AndroidBookScreen() {
           style={[styles.confirmBtn, (submitting || breakdown.totalQuantity === 0) && { opacity: 0.45 }]}
         >
           <Text style={styles.confirmText}>
-            {submitting ? "Reserving..." : "Reserve Demo Pass (No Charge)"}
+            {submitting ? "Submitting..." : "Confirm Booking"}
           </Text>
         </Pressable>
       )}
@@ -321,6 +350,8 @@ export default function AndroidBookScreen() {
 }
 
 const styles = StyleSheet.create({
+  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 },
+  errorText: { fontSize: 12, fontWeight: "700", color: "#DC2626", textAlign: "center" },
   container: { flex: 1, backgroundColor: NIGHTLIFEZ_TOKENS.colors.surfaceMuted },
   content: { padding: 16, gap: 12, paddingBottom: 36 },
   heading: { fontSize: 18, fontWeight: "800", color: NIGHTLIFEZ_TOKENS.colors.ink },
@@ -449,6 +480,7 @@ const styles = StyleSheet.create({
     backgroundColor: NIGHTLIFEZ_TOKENS.colors.primary,
     borderRadius: 12,
     paddingVertical: 14,
+    paddingHorizontal: 18,
     alignItems: "center"
   },
   confirmText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },

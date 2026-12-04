@@ -38,6 +38,10 @@ export default function RootLayout() {
             name="staff"
             options={{ headerShown: true, title: "Staff Gate Scanner" }}
           />
+          <Stack.Screen
+            name="partner"
+            options={{ headerShown: true, title: "Partner & Venue Workspace" }}
+          />
         </Stack>
       </NativeSessionProvider>
     </SafeAreaProvider>

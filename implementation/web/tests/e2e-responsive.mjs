@@ -1,5 +1,5 @@
-import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { launchPortableChromium } from "./e2e-browser.mjs";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const DEMO_PASS = process.env.NIGHTLIFEZ_SANDBOX_DEMO_PASSWORD ?? "NightlifezDemo#2026";
@@ -17,8 +17,7 @@ const VIEWPORTS = [
 ];
 
 async function run() {
-  const executablePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const browser = await launchPortableChromium();
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -59,13 +58,13 @@ async function run() {
 
     await page.goto(`${BASE_URL}/organiser`, { waitUntil: "networkidle" });
     await page.getByText(/Organiser Operations Console/i).waitFor({ timeout: 8000 });
-    await page.getByText(/Gross Demo Sales/i).waitFor({ timeout: 8000 });
+    await page.getByText(/Total Gross Ticket Sales/i).waitFor({ timeout: 8000 });
     console.log("E2E organiser console flow passed.");
 
-    // 3. Responsive viewport horizontal-overflow checks across 8 required viewports
+    // 3. Responsive viewport horizontal-overflow checks across viewports
     for (const vp of VIEWPORTS) {
       await page.setViewportSize(vp);
-      for (const route of ["/", "/events", "/trips", "/memberships", "/events/solstice-soundwave-bengaluru-2026/book", "/organiser", "/admin", "/staff"]) {
+      for (const route of ["/", "/events", "/trips", "/memberships", "/events/solstice-soundwave-bengaluru-2026/book", "/organiser", "/promoter", "/admin", "/staff"]) {
         await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded" });
         const overflow = await page.evaluate(() => {
           return document.documentElement.scrollWidth > window.innerWidth + 1;

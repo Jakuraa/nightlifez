@@ -1,10 +1,10 @@
-name: NIGHTLIFEZ Web CI
+name: NIGHTLIFEZ Web & Android CI
 
 on:
   push:
-    branches: ["feature/**"]
+    branches: ["feature/**", "feat/**"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "qa/e2e-production-readiness"]
 
 jobs:
   verify:
@@ -30,14 +30,17 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci
+      - run: npm --prefix implementation/android ci
       - run: npm run typecheck
+      - run: npm --prefix implementation/android run typecheck
       - run: npm --prefix implementation/shared test
+      - run: npm --prefix implementation/android test
       - name: Run isolated web unit tests
         env:
           DATABASE_URL: ""
           NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
         run: npm --prefix implementation/web test
-      - name: Run PostgreSQL integration tests (rate-limit, wallet-recovery & super-admin concurrency)
+      - name: Run PostgreSQL integration tests (rate-limit, wallet-recovery, organizer-os & super-admin/settlement concurrency)
         env:
           DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
           TEST_DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
@@ -47,4 +50,60 @@ jobs:
           node --experimental-strip-types --test implementation/web/tests/rate-limit-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/wallet-recovery-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/qa-production-readiness-pg.test.ts
-      - run: npm --prefix implementation/web run build
+          node --experimental-strip-types --test implementation/web/tests/organizer-os-pg.test.ts
+      - name: Build production Next.js server
+        env:
+          DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
+          NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
+          NIGHTLIFEZ_SESSION_SECRET: ci-test-session-secret-with-at-least-32-bytes
+        run: npm --prefix implementation/web run build
+      - name: Install Playwright Chromium
+        run: npx --prefix implementation/web playwright install chromium
+      - name: Run Playwright E2E suite against built Next.js server + PostgreSQL
+        env:
+          DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
+          VERCEL_ENV: preview
+          NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
+          NIGHTLIFEZ_SESSION_SECRET: ci-test-session-secret-with-at-least-32-bytes
+          E2E_BASE_URL: http://127.0.0.1:3100
+          E2E_SHOTS_DIR: /tmp/nlz-ci-shots
+          E2E_SCREENSHOT_DIR: /tmp/nlz-ci-shots
+          E2E_TRACE_DIR: /tmp/nlz-ci-traces
+        run: |
+          npm --prefix implementation/web run start -- -p 3100 -H 127.0.0.1 > /tmp/nlz-ci-next.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if ! kill -0 $SERVER_PID 2>/dev/null; then
+              cat /tmp/nlz-ci-next.log
+              exit 1
+            fi
+            if curl -sf http://127.0.0.1:3100/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          clear_rate_limits() {
+            node -e 'import("pg").then(async ({default:pg})=>{const p=new pg.Pool({connectionString:process.env.DATABASE_URL});await p.query("TRUNCATE rate_limits");await p.end();})'
+          }
+          clear_rate_limits
+          node implementation/web/tests/e2e-otp-login.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-milestone1.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-milestone2-upi.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-responsive.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-full-audit.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-organizer-os.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-location-host-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            /tmp/nlz-ci-shots
+            /tmp/nlz-ci-traces
+            /tmp/nlz-ci-next.log
+          if-no-files-found: ignore
