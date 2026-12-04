@@ -16,6 +16,26 @@ declare global {
   var __nightlifezPool: Pool | undefined;
 }
 
+function isLocalDatabaseUrl(url: string): boolean {
+  return url.includes("localhost") || url.includes("127.0.0.1");
+}
+
+/**
+ * node-postgres resolves `ssl` from the connection string's `sslmode` over an
+ * explicit `ssl` option (see pg's ConnectionParameters merge), so a URL-level
+ * sslmode and an explicit ssl object silently conflict. Stripping sslmode
+ * here makes the explicit `ssl` option below the single source of truth.
+ */
+function withoutSslModeParam(connectionString: string): string {
+  const queryIndex = connectionString.indexOf("?");
+  if (queryIndex === -1) return connectionString;
+  const base = connectionString.slice(0, queryIndex);
+  const params = new URLSearchParams(connectionString.slice(queryIndex + 1));
+  params.delete("sslmode");
+  const rest = params.toString();
+  return rest ? `${base}?${rest}` : base;
+}
+
 export function getPool(): Pool | null {
   assertDemoDatabaseIsolation();
   const url = process.env.DATABASE_URL?.trim();
@@ -30,12 +50,13 @@ export function getPool(): Pool | null {
   }
 
   if (!globalThis.__nightlifezPool) {
+    const isLocal = isLocalDatabaseUrl(url);
     globalThis.__nightlifezPool = new Pool({
-      connectionString: url,
+      connectionString: isLocal ? url : withoutSslModeParam(url),
       max: 15,
       idleTimeoutMillis: 20_000,
       connectionTimeoutMillis: 8_000,
-      ssl: url.includes("localhost") || url.includes("127.0.0.1") ? false : { rejectUnauthorized: false }
+      ssl: isLocal ? false : { rejectUnauthorized: true }
     });
   }
   return globalThis.__nightlifezPool;
