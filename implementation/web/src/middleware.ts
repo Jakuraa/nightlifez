@@ -198,9 +198,11 @@ export function middleware(request: NextRequest) {
 
   const res = NextResponse.next();
   res.headers.set("x-nlz-surface", surface);
+  if (demoEnvActive || surface === "demo" || surface === "admin" || surface === "partner") {
+    res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
   if (demoEnvActive || surface === "demo") {
     res.headers.set("x-nlz-demo-mode", "true");
-    res.headers.set("X-Robots-Tag", "noindex, nofollow");
   }
   if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin") || pathname.startsWith("/api/demo")) {
     res.headers.set("Cache-Control", "no-store");

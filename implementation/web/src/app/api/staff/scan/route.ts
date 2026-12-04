@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
-import { assertAuthorized, checkRateLimit } from "@/lib/auth";
+import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { verifyAndCheckInTicket } from "@/lib/operationsStore";
+import { recordOpsEvent } from "@/lib/opsService";
+import { checkSharedRateLimit } from "@/lib/rateLimit";
 import { getEventDetail } from "@/lib/repository";
 
 export async function POST(request: Request) {
@@ -9,7 +11,7 @@ export async function POST(request: Request) {
   if (!session.user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
-  if (!checkRateLimit(`scan:${session.user.id}`, 120, 60_000)) {
+  if (!(await checkSharedRateLimit(`scan:${session.user.id}`, 120, 60_000))) {
     return NextResponse.json({ error: "Scan rate limit exceeded." }, { status: 429 });
   }
   try {
@@ -33,6 +35,12 @@ export async function POST(request: Request) {
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Scan verification failed";
+    await recordOpsEvent({
+      category: "SCANNER_ERROR",
+      severity: "WARN",
+      message,
+      metadata: { actorUserId: session.user.id }
+    });
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     : [];
 
   return NextResponse.json(
-    { plans, myMemberships, demoMode: isDemoMode() },
+    { plans, myMemberships, demoMode: isDemoMode(), productionMode: isProductionRuntime() },
     { headers: SECURITY_HEADERS }
   );
 }
@@ -86,13 +86,15 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const membership = await submitMembershipUpiClaim(
       String(body?.referenceCode ?? ""),
-      String(body?.upiTxRef ?? "")
+      String(body?.upiTxRef ?? ""),
+      { userId: session.user.id, phone: session.user.phone }
     );
     return NextResponse.json({ membership }, { headers: SECURITY_HEADERS });
   } catch (err) {
+    const msg = err instanceof Error ? err.message : "Could not submit UPI claim";
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Could not submit UPI claim" },
-      { status: 400, headers: SECURITY_HEADERS }
+      { error: msg },
+      { status: msg.startsWith("Forbidden:") ? 403 : 400, headers: SECURITY_HEADERS }
     );
   }
 }

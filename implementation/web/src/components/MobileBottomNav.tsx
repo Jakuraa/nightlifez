@@ -12,11 +12,9 @@ const BOTTOM_TABS = [
   { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
   {
     href: "/exclusive-access",
-    label: "Access",
+    label: "Exclusive",
     match: (p: string) => p.startsWith("/exclusive-access") || p.startsWith("/memberships")
-  },
-  { href: "/bookings", label: "Tickets", match: (p: string) => p.startsWith("/bookings") },
-  { href: "/account", label: "Profile", match: (p: string) => p.startsWith("/account") }
+  }
 ] as const;
 
 export function MobileBottomNav() {
@@ -46,7 +44,7 @@ export function MobileBottomNav() {
       data-testid="mobile-bottom-nav"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e5e3f1] bg-white/95 backdrop-blur-md md:hidden nlz-safe-bottom"
     >
-      <div className="mx-auto grid max-w-lg grid-cols-6 px-1 pt-1">
+      <div className="mx-auto grid max-w-lg grid-cols-4 px-1 pt-1">
         {BOTTOM_TABS.map((tab) => {
           const active = tab.match(pathname);
           return (

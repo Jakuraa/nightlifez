@@ -12,12 +12,15 @@ import { listBookings } from "./repository.ts";
 import { isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
 function mapPaymentOrderRow(r: Record<string, unknown>): PaymentOrderRecord {
+  const rawProvider = String(r.provider || "DIRECT_UPI");
+  const provider: PaymentOrderRecord["provider"] =
+    rawProvider === "DEMO_SANDBOX" ? "DEMO_SANDBOX" : "DIRECT_UPI";
   return {
     id: String(r.id),
     bookingId: r.booking_id ? String(r.booking_id) : null,
     membershipId: r.membership_id ? String(r.membership_id) : null,
     orderRef: String(r.order_ref),
-    provider: String(r.provider) as PaymentOrderRecord["provider"],
+    provider,
     providerOrderId: r.provider_order_id ? String(r.provider_order_id) : null,
     providerPaymentId: r.provider_payment_id ? String(r.provider_payment_id) : null,
     amountInr: Number(r.amount_inr),
@@ -31,13 +34,8 @@ function mapPaymentOrderRow(r: Record<string, unknown>): PaymentOrderRecord {
   };
 }
 
-export function isRazorpayConfigured(): boolean {
-  if (isDemoMode()) return false;
-  return Boolean(process.env.RAZORPAY_KEY_ID?.trim() && process.env.RAZORPAY_KEY_SECRET?.trim());
-}
-
 export function getWebhookSecret(): string | null {
-  const secret = (process.env.RAZORPAY_WEBHOOK_SECRET || process.env.PAYMENT_WEBHOOK_SECRET || "").trim();
+  const secret = (process.env.PAYMENT_WEBHOOK_SECRET || "").trim();
   if (secret) return secret;
   if (!isProductionRuntime() && process.env.NIGHTLIFEZ_TEST_WEBHOOK_SECRET) {
     return process.env.NIGHTLIFEZ_TEST_WEBHOOK_SECRET;
@@ -56,12 +54,11 @@ export function verifyRawWebhookSignature(rawBody: string, signatureHeader: stri
 
 export interface PaymentReadinessReport {
   environment: "demo" | "production" | "preview";
-  gatewayProvider: "RAZORPAY" | "DEMO_SANDBOX" | "NONE";
-  gatewayConfigured: boolean;
-  webhookSecretConfigured: boolean;
+  paymentMethod: "DIRECT_UPI" | "DEMO_SANDBOX" | "UNAVAILABLE";
   directUpiConfigured: boolean;
   directUpiValidVpa: boolean;
-  verificationModel: "GATEWAY_VERIFIED" | "MANUAL_UTR_REVIEW" | "DEMO_SANDBOX" | "UNAVAILABLE";
+  bankReconciliationWebhookConfigured: boolean;
+  verificationModel: "BANK_WEBHOOK_RECONCILIATION" | "MANUAL_UTR_REVIEW" | "DEMO_SANDBOX" | "UNAVAILABLE";
   checkoutAvailable: boolean;
   warnings: string[];
 }
@@ -69,8 +66,7 @@ export interface PaymentReadinessReport {
 export async function getPaymentReadinessStatus(organizationId?: string): Promise<PaymentReadinessReport> {
   const demo = isDemoMode();
   const prod = isProductionRuntime();
-  const gatewayConfigured = isRazorpayConfigured();
-  const webhookSecretConfigured = Boolean(getWebhookSecret());
+  const bankReconciliationWebhookConfigured = Boolean(getWebhookSecret());
   const warnings: string[] = [];
 
   let directUpiConfigured = false;
@@ -86,47 +82,38 @@ export async function getPaymentReadinessStatus(organizationId?: string): Promis
   if (demo) {
     return {
       environment: "demo",
-      gatewayProvider: "DEMO_SANDBOX",
-      gatewayConfigured: false,
-      webhookSecretConfigured,
+      paymentMethod: "DEMO_SANDBOX",
       directUpiConfigured,
       directUpiValidVpa,
+      bankReconciliationWebhookConfigured,
       verificationModel: "DEMO_SANDBOX",
       checkoutAvailable: true,
       warnings
     };
   }
 
-  if (!gatewayConfigured) {
-    warnings.push("Online gateway (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) is not configured.");
-  }
-  if (gatewayConfigured && !webhookSecretConfigured) {
-    warnings.push("Payment webhook signing secret (RAZORPAY_WEBHOOK_SECRET / PAYMENT_WEBHOOK_SECRET) is missing.");
-  }
   if (organizationId && !directUpiConfigured) {
-    warnings.push("Organiser direct UPI collection is not enabled for this organization.");
+    warnings.push("Organiser Direct UPI collection is not enabled for this organization.");
   }
   if (directUpiConfigured && !directUpiValidVpa) {
     warnings.push("Organiser UPI VPA format failed strict validation.");
   }
 
-  const gatewayReady = gatewayConfigured && webhookSecretConfigured;
   const directUpiReady = directUpiConfigured && directUpiValidVpa;
-  const verificationModel: PaymentReadinessReport["verificationModel"] = gatewayReady
-    ? "GATEWAY_VERIFIED"
-    : directUpiReady
-      ? "MANUAL_UTR_REVIEW"
-      : "UNAVAILABLE";
+  const verificationModel: PaymentReadinessReport["verificationModel"] = !directUpiReady
+    ? "UNAVAILABLE"
+    : bankReconciliationWebhookConfigured
+      ? "BANK_WEBHOOK_RECONCILIATION"
+      : "MANUAL_UTR_REVIEW";
 
   return {
     environment: prod ? "production" : "preview",
-    gatewayProvider: gatewayReady ? "RAZORPAY" : "NONE",
-    gatewayConfigured,
-    webhookSecretConfigured,
+    paymentMethod: directUpiReady ? "DIRECT_UPI" : "UNAVAILABLE",
     directUpiConfigured,
     directUpiValidVpa,
+    bankReconciliationWebhookConfigured,
     verificationModel,
-    checkoutAvailable: gatewayReady || directUpiReady,
+    checkoutAvailable: directUpiReady,
     warnings
   };
 }
@@ -137,7 +124,7 @@ export async function createServerPaymentOrder(params: {
   organizationId: string;
   referenceCode: string;
   amountInr: number;
-  preferredProvider?: "RAZORPAY" | "DIRECT_UPI" | "DEMO_SANDBOX";
+  preferredProvider?: "DIRECT_UPI" | "DEMO_SANDBOX";
 }): Promise<PaymentOrderRecord> {
   if (params.amountInr < 0) throw new Error("Invalid negative payment amount.");
 
@@ -146,8 +133,6 @@ export async function createServerPaymentOrder(params: {
     provider = "DEMO_SANDBOX";
   } else if (provider === "DEMO_SANDBOX") {
     throw new Error("DEMO_SANDBOX payment orders are strictly forbidden outside isolated DEMO mode.");
-  } else if (provider === "RAZORPAY" && !isRazorpayConfigured()) {
-    throw new Error("Razorpay is not configured on this server.");
   }
 
   const orderId = `ord_${crypto.randomUUID().slice(0, 12)}`;
@@ -155,47 +140,14 @@ export async function createServerPaymentOrder(params: {
   const nowIso = new Date().toISOString();
   const expiresAtIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
-  let providerOrderId: string | null = null;
+  const providerOrderId: string | null =
+    provider === "DEMO_SANDBOX" ? `demo_ord_${crypto.randomBytes(6).toString("hex")}` : null;
   let upiIntentUri: string | null = null;
 
-  if (provider === "RAZORPAY") {
-    const keyId = process.env.RAZORPAY_KEY_ID!.trim();
-    const keySecret = process.env.RAZORPAY_KEY_SECRET!.trim();
-    const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
-    const res = await fetch("https://api.razorpay.com/v1/orders", {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        amount: Math.round(params.amountInr * 100),
-        currency: "INR",
-        receipt: params.referenceCode,
-        notes: {
-          bookingId: params.bookingId ?? "",
-          membershipId: params.membershipId ?? "",
-          orderRef
-        }
-      }),
-      signal: AbortSignal.timeout(10_000)
-    });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      await recordOpsEvent({
-        category: "PAYMENT_FAILURE",
-        severity: "ERROR",
-        message: `Razorpay order creation failed (${res.status})`,
-        metadata: { referenceCode: params.referenceCode, detail: txt.slice(0, 160) }
-      });
-      throw new Error(`Payment gateway order creation failed (${res.status}).`);
-    }
-    const rzp = (await res.json()) as { id: string };
-    providerOrderId = rzp.id;
-  } else if (provider === "DIRECT_UPI") {
+  if (provider === "DIRECT_UPI") {
     const upiInfo = await getPublicOrganiserPaymentInfo(params.organizationId);
     if (isProductionRuntime() && (!upiInfo.upiEnabled || !upiInfo.upiId || !upiInfo.payeeDisplayName)) {
-      throw new Error("Organiser direct UPI is not configured on this organization.");
+      throw new Error("Organiser Direct UPI is not configured on this organization.");
     }
     if (upiInfo.upiEnabled && upiInfo.upiId && upiInfo.payeeDisplayName) {
       upiIntentUri = buildUpiPaymentUri({
@@ -206,8 +158,6 @@ export async function createServerPaymentOrder(params: {
         note: `nightlifez ${params.referenceCode}`
       });
     }
-  } else {
-    providerOrderId = `demo_ord_${crypto.randomBytes(6).toString("hex")}`;
   }
 
   const record: PaymentOrderRecord = {
@@ -385,7 +335,7 @@ export async function confirmBookingFromVerifiedPayment(params: {
         `pay_${crypto.randomUUID().slice(0, 10)}`,
         params.bookingId,
         params.providerLabel,
-        isDemoMode() ? "DEMO_NO_CHARGE" : "VERIFIED_GATEWAY",
+        isDemoMode() ? "DEMO_NO_CHARGE" : "DIRECT_ORGANISER_UPI",
         Number(bRow.total_inr),
         params.providerPaymentId,
         nowIso
@@ -399,6 +349,12 @@ export async function confirmBookingFromVerifiedPayment(params: {
     }
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
+    await recordOpsEvent({
+      category: "PAYMENT_FAILURE",
+      severity: "CRITICAL",
+      message: err instanceof Error ? err.message : "Ticket issuance failed after payment verification",
+      metadata: { bookingId: params.bookingId, providerPaymentId: params.providerPaymentId }
+    });
     throw err;
   } finally {
     client.release();
@@ -470,7 +426,7 @@ export async function revokeMembershipFromRefundWebhook(membershipId: string, re
 }
 
 export async function processRawPaymentWebhook(params: {
-  provider: "RAZORPAY" | "DIRECT_UPI";
+  provider: "DIRECT_UPI";
   rawBody: string;
   signatureHeader: string | null;
   eventIdHeader?: string | null;

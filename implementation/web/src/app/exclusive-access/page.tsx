@@ -54,6 +54,7 @@ export default function ExclusiveAccessPage() {
   const [plans, setPlans] = useState<MembershipPlan[]>([]);
   const [myMemberships, setMyMemberships] = useState<MembershipRecord[]>([]);
   const [demoMode, setDemoMode] = useState(false);
+  const [productionMode, setProductionMode] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedColour, setSelectedColour] = useState<string>("all");
   const [verifiedUser, setVerifiedUser] = useState<VerifiedPhoneUser | null>(null);
@@ -67,6 +68,9 @@ export default function ExclusiveAccessPage() {
   } | null>(null);
   const [upiQrUrl, setUpiQrUrl] = useState<string | null>(null);
   const [isAndroidMobile, setIsAndroidMobile] = useState(false);
+  const [isIosMobile, setIsIosMobile] = useState(false);
+  const [upiIntentPending, setUpiIntentPending] = useState(false);
+  const [copiedField, setCopiedField] = useState<"upi" | "ref" | null>(null);
   const [upiTxRef, setUpiTxRef] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -82,6 +86,7 @@ export default function ExclusiveAccessPage() {
         setPlans(data.plans ?? []);
         setMyMemberships(data.myMemberships ?? []);
         setDemoMode(Boolean(data.demoMode));
+        setProductionMode(Boolean(data.productionMode));
       }
     } finally {
       setLoading(false);
@@ -90,7 +95,9 @@ export default function ExclusiveAccessPage() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      setIsAndroidMobile(/Android/i.test(window.navigator.userAgent || ""));
+      const ua = window.navigator.userAgent || "";
+      setIsAndroidMobile(/Android/i.test(ua));
+      setIsIosMobile(/iPhone|iPad|iPod/i.test(ua));
     }
     void loadData();
     fetch("/api/auth/me", { cache: "no-store" })
@@ -347,7 +354,7 @@ export default function ExclusiveAccessPage() {
             ) : createdOrder.upiUri ? (
               <div className="mt-4 space-y-4">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                  {!isAndroidMobile && upiQrUrl ? (
+                  {!isAndroidMobile && !isIosMobile && upiQrUrl ? (
                     <img
                       src={upiQrUrl}
                       alt="UPI Payment QR"
@@ -355,18 +362,91 @@ export default function ExclusiveAccessPage() {
                       className="h-32 w-32 rounded-xl border border-slate-200 bg-white p-2"
                     />
                   ) : null}
-                  <div className="space-y-1.5 text-xs text-slate-800">
-                    <p>
-                      <strong>Payee:</strong> {createdOrder.payeeName} (
-                      <span className="font-mono">{createdOrder.upiId}</span>)
-                    </p>
-                    <a
-                      href={createdOrder.upiUri}
-                      data-testid="exclusive-upi-intent"
-                      className="inline-block rounded-xl bg-[#5b3df5] px-4 py-2.5 text-xs font-bold text-white"
-                    >
-                      {isAndroidMobile ? "Pay via Installed UPI App" : "Open UPI Payment App"}
-                    </a>
+                  <div className="space-y-2 text-xs text-slate-800">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        <strong>Payee:</strong> {createdOrder.payeeName} (
+                        <span className="font-mono font-bold">{createdOrder.upiId}</span>)
+                      </span>
+                      {createdOrder.upiId ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(createdOrder.upiId!);
+                              setCopiedField("upi");
+                              setTimeout(() => setCopiedField(null), 2000);
+                            } catch {}
+                          }}
+                          className="rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-bold text-amber-900"
+                        >
+                          {copiedField === "upi" ? "Copied UPI ID!" : "Copy UPI ID"}
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        <strong>Reference:</strong>{" "}
+                        <span className="font-mono font-bold">{createdOrder.membership.referenceCode}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(createdOrder.membership.referenceCode);
+                            setCopiedField("ref");
+                            setTimeout(() => setCopiedField(null), 2000);
+                          } catch {}
+                        }}
+                        className="rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-bold text-amber-900"
+                      >
+                        {copiedField === "ref" ? "Copied Ref!" : "Copy Payment Reference"}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={createdOrder.upiUri}
+                        onClick={() => setUpiIntentPending(true)}
+                        data-testid="exclusive-upi-intent"
+                        className="inline-block rounded-xl bg-[#5b3df5] px-4 py-2.5 text-xs font-bold text-white"
+                      >
+                        {isAndroidMobile || isIosMobile
+                          ? upiIntentPending
+                            ? "Retry Pay with UPI"
+                            : "Pay with UPI"
+                          : "Open UPI Payment App"}
+                      </a>
+                      {isIosMobile && createdOrder.upiUri.includes("?") ? (
+                        <>
+                          <a
+                            href={`tez://upi/pay${createdOrder.upiUri.slice(createdOrder.upiUri.indexOf("?"))}`}
+                            onClick={() => setUpiIntentPending(true)}
+                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
+                          >
+                            GPay
+                          </a>
+                          <a
+                            href={`phonepe://pay${createdOrder.upiUri.slice(createdOrder.upiUri.indexOf("?"))}`}
+                            onClick={() => setUpiIntentPending(true)}
+                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
+                          >
+                            PhonePe
+                          </a>
+                          <a
+                            href={`paytmmp://pay${createdOrder.upiUri.slice(createdOrder.upiUri.indexOf("?"))}`}
+                            onClick={() => setUpiIntentPending(true)}
+                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
+                          >
+                            Paytm
+                          </a>
+                        </>
+                      ) : null}
+                    </div>
+                    {upiIntentPending ? (
+                      <p className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-[11px] font-semibold text-indigo-950">
+                        Pending verification — returning from your UPI app does not auto-activate your Exclusive Access pass. Enter your 12-digit UTR below.
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <form onSubmit={submitUpiClaim} className="flex flex-wrap gap-2">
@@ -388,7 +468,7 @@ export default function ExclusiveAccessPage() {
                   </button>
                 </form>
                 <p className="text-[11px] font-medium text-amber-900">
-                  Manual UTR verification: returning from a UPI app does not auto-activate Exclusive Access. Links unlock only after organiser review or gateway webhook verification.
+                  Direct UPI Only — Manual verification required: protected group links unlock only after the organiser verifies credit in their bank/UPI app.
                 </p>
               </div>
             ) : createdOrder.membership.status === "PENDING_PAYMENT" ? (
@@ -396,7 +476,7 @@ export default function ExclusiveAccessPage() {
                 className="mt-4 rounded-2xl border border-amber-300 bg-white p-4 text-xs text-amber-900"
                 data-testid="exclusive-payment-unavailable"
               >
-                Online payment is currently unavailable because this organiser has not configured Direct UPI or verified gateway settlement. Contact the organiser before sending funds.
+                Direct UPI checkout is currently unavailable because this organiser has not configured a verified UPI ID.
               </div>
             ) : null}
           </section>
@@ -461,7 +541,7 @@ export default function ExclusiveAccessPage() {
                     </div>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || (productionMode && !demoMode && plan.priceInr > 0 && !plan.directUpiConfigured)}
                       onClick={() => {
                         setCheckoutPlan(plan);
                         if (!verifiedUser) {
@@ -471,13 +551,15 @@ export default function ExclusiveAccessPage() {
                         void initiateCheckout(plan.id, demoMode);
                       }}
                       data-testid={`join-plan-${plan.id}`}
-                      className="mt-3 w-full rounded-xl bg-[#5b3df5] py-2.5 text-sm font-bold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
+                      className="mt-3 w-full rounded-xl bg-[#5b3df5] py-2.5 text-sm font-bold text-white transition hover:bg-[#4b2fe0] disabled:cursor-not-allowed disabled:bg-slate-300"
                     >
-                      {verifiedUser
-                        ? demoMode
-                          ? `Join in Demo (${formatInr(plan.priceInr)})`
-                          : `Get Exclusive Access (${formatInr(plan.priceInr)})`
-                        : "Verify Mobile & Join"}
+                      {productionMode && !demoMode && plan.priceInr > 0 && !plan.directUpiConfigured
+                        ? "Direct UPI Unavailable (Not Configured)"
+                        : verifiedUser
+                          ? demoMode
+                            ? `Join in Demo (${formatInr(plan.priceInr)})`
+                            : `Get Exclusive Access (${formatInr(plan.priceInr)})`
+                          : "Verify Mobile via WhatsApp OTP & Join"}
                     </button>
                     {checkoutPlan?.id === plan.id && demoMode ? (
                       <p className="mt-1.5 text-center text-[10px] font-semibold text-amber-800">

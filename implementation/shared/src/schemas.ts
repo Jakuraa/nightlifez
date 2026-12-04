@@ -63,7 +63,7 @@ export const createBookingSchema = z.object({
   utmCampaign: z.string().trim().max(80).optional().nullable(),
   visitorToken: z.string().trim().max(120).optional().nullable(),
   simulatePaymentOutcome: z.enum(["CONFIRMED", "FAILED"]).optional(),
-  paymentChannel: z.enum(["DEMO_SANDBOX", "ORGANISER_UPI", "RAZORPAY"]).optional(),
+  paymentChannel: z.enum(["DEMO_SANDBOX", "ORGANISER_UPI"]).optional(),
   items: z.array(bookingItemInputSchema).min(1).max(6),
   attendees: z.array(bookingAttendeeInputSchema).max(10).optional()
 });

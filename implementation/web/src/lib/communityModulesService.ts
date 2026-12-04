@@ -469,7 +469,8 @@ import {
   type ExclusiveAccessLinkPlatform,
   type MembershipAccessLink
 } from "@nightlifez/shared";
-import { isDemoMode } from "./runtimeEnv.ts";
+import { isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+import { recordOpsEvent } from "./opsService.ts";
 
 function mapAccessLinkRow(r: Record<string, unknown>): MembershipAccessLink {
   return {
@@ -571,22 +572,32 @@ export async function listActiveMembershipPlans(filters?: {
         if (filters?.colourTag && filters.colourTag !== "all" && (p.colourTag ?? "").toLowerCase() !== filters.colourTag.toLowerCase()) return false;
         return true;
       })
-      .map(({ privateInviteUrl: _hidden, accessLinks: _hiddenLinks, ...rest }) => ({
-        ...rest,
-        organizationName: store.organizations.find((o) => o.id === rest.organizationId)?.name
-      }));
+      .map(({ privateInviteUrl: _hidden, accessLinks: _hiddenLinks, ...rest }) => {
+        const prof = store.organiserPaymentProfiles.find((pp) => pp.organizationId === rest.organizationId);
+        return {
+          ...rest,
+          organizationName: store.organizations.find((o) => o.id === rest.organizationId)?.name,
+          directUpiConfigured: Boolean(prof?.upiEnabled && prof?.upiId && prof?.payeeDisplayName)
+        };
+      });
   }
   await ensureSchemaBootstrapped(pool);
   const res = await pool.query(
-    `SELECT mp.*, o.name AS org_name FROM membership_plans mp
+    `SELECT mp.*, o.name AS org_name,
+            COALESCE(opp.upi_enabled AND opp.upi_id IS NOT NULL AND opp.payee_display_name IS NOT NULL, FALSE) AS direct_upi_configured
+     FROM membership_plans mp
      LEFT JOIN organizations o ON o.id = mp.organization_id
+     LEFT JOIN organiser_payment_profiles opp ON opp.organization_id = mp.organization_id
      WHERE mp.is_active = TRUE AND COALESCE(mp.status, 'PUBLISHED') = 'PUBLISHED'
      ORDER BY mp.created_at DESC`
   );
   return res.rows
     .map((r) => {
       const { privateInviteUrl: _hidden, accessLinks: _hiddenLinks, ...rest } = mapPlanRow(r);
-      return rest;
+      return {
+        ...rest,
+        directUpiConfigured: Boolean(r.direct_upi_configured)
+      };
     })
     .filter((p) => {
       if (filters?.category && filters.category !== "all" && (p.category ?? "") !== filters.category) return false;
@@ -1087,6 +1098,20 @@ export async function createMembershipRequest(input: {
   }
 
   const profile = await getOrganiserPaymentProfile(plan.organizationId);
+  if (
+    isProductionRuntime() &&
+    !demoConfirm &&
+    plan.priceInr > 0 &&
+    (!profile.upiEnabled || !profile.upiId || !profile.payeeDisplayName)
+  ) {
+    await recordOpsEvent({
+      category: "PAYMENT_FAILURE",
+      severity: "WARN",
+      message: `Exclusive Access checkout blocked: organiser ${plan.organizationId} lacks configured Direct UPI`,
+      metadata: { planId: plan.id }
+    });
+    throw new Error("Organiser Direct UPI is not configured for this Exclusive Access circle yet.");
+  }
   const upiUri =
     !isDemoMode() && profile.upiEnabled && profile.upiId && profile.payeeDisplayName
       ? buildUpiPaymentUri({
@@ -1156,7 +1181,11 @@ export async function listUserMemberships(params: {
   return memRes.rows.map((r) => mapMembershipRow(r, true, linksByPlan.get(String(r.plan_id)) ?? []));
 }
 
-export async function submitMembershipUpiClaim(referenceCode: string, upiTxRef: string): Promise<MembershipRecord> {
+export async function submitMembershipUpiClaim(
+  referenceCode: string,
+  upiTxRef: string,
+  actor?: { userId?: string | null; phone?: string | null }
+): Promise<MembershipRecord> {
   const ref = upiTxRef.trim();
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(ref)) throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
   const pool = getPool();
@@ -1164,6 +1193,13 @@ export async function submitMembershipUpiClaim(referenceCode: string, upiTxRef: 
     const store = getMemoryStore();
     const m = store.memberships.find((x) => x.referenceCode === referenceCode);
     if (!m) throw new Error("Membership request not found.");
+    if (actor) {
+      const ownsByUser = Boolean(actor.userId && m.userId && m.userId === actor.userId);
+      const ownsByPhone = Boolean(actor.phone && m.memberPhone && m.memberPhone === actor.phone);
+      if (!ownsByUser && !ownsByPhone) {
+        throw new Error("Forbidden: cannot submit payment claim for another user's Exclusive Access pass.");
+      }
+    }
     const dup = store.memberships.find((x) => x.id !== m.id && x.upiTxRef?.toLowerCase() === ref.toLowerCase() && x.status !== "REJECTED");
     if (dup) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
     m.upiTxRef = ref;
@@ -1171,6 +1207,16 @@ export async function submitMembershipUpiClaim(referenceCode: string, upiTxRef: 
     return m;
   }
   await ensureSchemaBootstrapped(pool);
+  const targetRes = await pool.query("SELECT * FROM memberships WHERE reference_code = $1 LIMIT 1", [referenceCode]);
+  if (targetRes.rowCount === 0) throw new Error("Membership request not found.");
+  const target = targetRes.rows[0];
+  if (actor) {
+    const ownsByUser = Boolean(actor.userId && target.user_id && String(target.user_id) === actor.userId);
+    const ownsByPhone = Boolean(actor.phone && target.member_phone && String(target.member_phone) === actor.phone);
+    if (!ownsByUser && !ownsByPhone) {
+      throw new Error("Forbidden: cannot submit payment claim for another user's Exclusive Access pass.");
+    }
+  }
   const dupRes = await pool.query(
     `SELECT id FROM memberships WHERE reference_code <> $1 AND LOWER(upi_tx_ref) = LOWER($2) AND status <> 'REJECTED' LIMIT 1`,
     [referenceCode, ref]

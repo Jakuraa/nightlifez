@@ -43,7 +43,7 @@ async function run() {
 
     await page.getByPlaceholder("Asha Rao").fill("Playwright QA User");
     await page.getByPlaceholder("asha@example.com").fill("qa@nightlifez.test");
-    await page.getByRole("button", { name: /Verify Phone & Complete Booking|Confirm Demo Reservation/i }).click();
+    await page.getByRole("button", { name: /Verify Phone.*Book|Confirm Demo Reservation/i }).click();
     await page.getByTestId("checkout-otp-phone-input").fill("+919876500001");
     await page.getByTestId("checkout-otp-send-btn").click();
     await page.getByTestId("checkout-otp-synthetic-otp").click();

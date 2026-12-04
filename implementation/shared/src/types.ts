@@ -708,7 +708,7 @@ export interface PaymentOrderRecord {
   bookingId: string | null;
   membershipId: string | null;
   orderRef: string;
-  provider: "RAZORPAY" | "DIRECT_UPI" | "DEMO_SANDBOX";
+  provider: "DIRECT_UPI" | "DEMO_SANDBOX";
   providerOrderId: string | null;
   providerPaymentId: string | null;
   amountInr: number;
@@ -725,6 +725,7 @@ export interface MembershipPlan {
   id: string;
   organizationId: string;
   organizationName?: string;
+  directUpiConfigured?: boolean;
   slug: string;
   name: string;
   description: string;

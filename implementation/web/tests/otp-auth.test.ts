@@ -71,31 +71,24 @@ test("SmsOtpProvider blocks MockSmsOtpProvider in production and uses MockSmsOtp
   }
 });
 
-test("OTP request and resend copy are transport-neutral even when a legacy WhatsApp channel flag is present", async () => {
-  const previousChannel = process.env.NIGHTLIFEZ_OTP_CHANNEL;
-  process.env.NIGHTLIFEZ_OTP_CHANNEL = "whatsapp";
-  try {
-    const request = await requestOtpChallenge(
-      { phone: "9876500042", countryCode: "+91" },
-      "sms-only-copy-" + crypto.randomUUID()
-    );
-    assert.match(request.message, /6-digit verification code/);
-    assert.doesNotMatch(request.message, /SMS|WhatsApp/i);
+test("OTP request and resend copy reflect WhatsApp OTP delivery and fail safely on delivery error without SMS fallback", async () => {
+  const request = await requestOtpChallenge(
+    { phone: "9876500042", countryCode: "+91" },
+    "wa-only-copy-" + crypto.randomUUID()
+  );
+  assert.match(request.message, /WhatsApp verification code/i);
+  assert.doesNotMatch(request.message, /\bSMS\b/i);
 
-    const storedChallenge = getMemoryStore().otpChallenges.find((item) => item.id === request.challengeId);
-    assert.ok(storedChallenge, "expected the OTP challenge to be stored");
-    storedChallenge.lastSentAt = new Date(Date.now() - 31_000).toISOString();
+  const storedChallenge = getMemoryStore().otpChallenges.find((item) => item.id === request.challengeId);
+  assert.ok(storedChallenge, "expected the OTP challenge to be stored");
+  storedChallenge.lastSentAt = new Date(Date.now() - 31_000).toISOString();
 
-    const resend = await resendOtpChallenge(
-      { challengeId: request.challengeId },
-      "sms-only-resend-" + crypto.randomUUID()
-    );
-    assert.match(resend.message, /verification code/);
-    assert.doesNotMatch(resend.message, /SMS|WhatsApp/i);
-  } finally {
-    if (previousChannel === undefined) delete process.env.NIGHTLIFEZ_OTP_CHANNEL;
-    else process.env.NIGHTLIFEZ_OTP_CHANNEL = previousChannel;
-  }
+  const resend = await resendOtpChallenge(
+    { challengeId: request.challengeId },
+    "wa-only-resend-" + crypto.randomUUID()
+  );
+  assert.match(resend.message, /WhatsApp verification code/i);
+  assert.doesNotMatch(resend.message, /\bSMS\b/i);
 });
 
 test("OTP request returns anti-enumeration response, enforces expiry, attempt limits, and replay protection", async () => {

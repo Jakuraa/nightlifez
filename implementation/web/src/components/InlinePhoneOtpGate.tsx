@@ -22,8 +22,8 @@ interface InlinePhoneOtpGateProps {
 }
 
 export function InlinePhoneOtpGate({
-  title = "Verify your mobile number to continue",
-  subtitle = "Phone OTP is all we need for your pass and receipt — no email, name, or password required.",
+  title = "Verify your mobile number via WhatsApp OTP",
+  subtitle = "Only your verified mobile number (WhatsApp OTP) is needed — no email, name, or password required.",
   actionLabel = "Verify & Continue",
   verifiedUser,
   onVerified,
@@ -33,7 +33,6 @@ export function InlinePhoneOtpGate({
 }: InlinePhoneOtpGateProps) {
   const [phone, setPhone] = useState("+91");
   const [code, setCode] = useState("");
-  const [channel, setChannel] = useState<"SMS" | "WHATSAPP">("SMS");
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [step, setStep] = useState<"phone" | "otp">("phone");
   const [syntheticOtp, setSyntheticOtp] = useState<string | null>(null);
@@ -107,8 +106,8 @@ export function InlinePhoneOtpGate({
       setStep("otp");
       setInfo(
         otpHint
-          ? `Test/Demo OTP ready for ${data.maskedPhone ?? phone}.`
-          : `6-digit OTP sent via ${channel} to ${data.maskedPhone ?? phone}.`
+          ? `Demo/Preview WhatsApp OTP ready for ${data.maskedPhone ?? phone}.`
+          : `6-digit OTP sent via WhatsApp to ${data.maskedPhone ?? phone}.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send OTP.");
@@ -184,19 +183,13 @@ export function InlinePhoneOtpGate({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+919876543210"
-              aria-label="Mobile number for OTP"
+              aria-label="Mobile number for WhatsApp OTP"
               data-testid={`${testIdPrefix}-phone-input`}
               className="min-w-[180px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#5B3DF5]"
             />
-            <select
-              value={channel}
-              onChange={(e) => setChannel(e.target.value as "SMS" | "WHATSAPP")}
-              aria-label="OTP delivery channel"
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-800"
-            >
-              <option value="SMS">SMS OTP</option>
-              <option value="WHATSAPP">WhatsApp OTP</option>
-            </select>
+            <span className="inline-flex items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+              WhatsApp OTP
+            </span>
           </div>
           <button
             type="button"
@@ -205,7 +198,7 @@ export function InlinePhoneOtpGate({
             data-testid={`${testIdPrefix}-send-btn`}
             className="w-full rounded-xl bg-[#5B3DF5] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
           >
-            {busy ? "Sending OTP..." : "Send OTP"}
+            {busy ? "Sending WhatsApp OTP..." : "Send WhatsApp OTP"}
           </button>
           <p className="text-[11px] text-slate-500">
             By verifying your phone, you consent to receive pass and entry notifications for this action.

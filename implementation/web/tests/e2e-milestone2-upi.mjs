@@ -47,8 +47,10 @@ async function runDesktopFlow(browser) {
   await attPage.getByTestId("checkout-otp-synthetic-otp").click();
   await attPage.getByTestId("checkout-otp-verify-btn").click();
 
-  // 3. Attendee sees genuine QR + deep link, NO issued tickets yet, submits "I've Paid"
+  // 3. Attendee sees genuine QR + deep link + copy buttons, NO issued tickets yet, submits "I've Paid"
   await attPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
+  await attPage.getByTestId("copy-upi-id-btn").waitFor({ timeout: 5000 });
+  await attPage.getByTestId("copy-payment-ref-btn").waitFor({ timeout: 5000 });
   const qrImg = attPage.getByTestId("upi-qr-img");
   await qrImg.waitFor({ timeout: 5000 });
   const deepLinkHref = await attPage.getByTestId("upi-deep-link").getAttribute("href");

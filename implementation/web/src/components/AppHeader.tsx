@@ -21,9 +21,7 @@ const CONSUMER_TABS = [
     href: "/exclusive-access",
     label: "Exclusive Access",
     match: (p: string) => p.startsWith("/exclusive-access") || p.startsWith("/memberships")
-  },
-  { href: "/bookings", label: "Tickets", match: (p: string) => p.startsWith("/bookings") },
-  { href: "/account", label: "Profile", match: (p: string) => p.startsWith("/account") }
+  }
 ] as const;
 
 export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: AppHeaderProps) {
@@ -171,11 +169,11 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
           </div>
         </div>
 
-        {/* Consumer-only Category Navigation (desktop & tablet; mobile uses bottom nav + horizontal scroll) */}
+        {/* Consumer-only Category Navigation (desktop & tablet; mobile uses bottom nav without duplicating top shortcuts) */}
         <nav
           aria-label="Discovery categories"
           data-testid="consumer-primary-nav"
-          className="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-3 sm:gap-2 sm:px-6"
+          className="mx-auto hidden max-w-7xl items-center gap-1 overflow-x-auto px-3 sm:gap-2 sm:px-6 md:flex"
         >
           {CONSUMER_TABS.map((tab) => {
             const active = tab.match(pathname);

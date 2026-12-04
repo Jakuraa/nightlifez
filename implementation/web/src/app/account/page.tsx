@@ -426,12 +426,12 @@ export default function AccountPage() {
                 nightlifez Unified Login
               </span>
               <h1 className="mt-2 text-2xl font-extrabold text-[#111319]">
-                {authStep === "phone" ? "Log in or sign up" : "Verify your phone"}
+                {authStep === "phone" ? "Log in or sign up" : "Verify via WhatsApp OTP"}
               </h1>
               <p className="mt-1 text-xs text-[#5e6473]">
                 {authStep === "phone"
-                  ? "One phone-first login for attendees, organisers, venue managers, gate staff, and operations."
-                  : `Enter the 6-digit code sent to ${challenge?.maskedPhone ?? "your phone"}.`}
+                  ? "WhatsApp OTP login for attendees, organisers, venue managers, gate staff, and operations."
+                  : `Enter the 6-digit WhatsApp verification code sent to ${challenge?.maskedPhone ?? "your phone"}.`}
               </p>
 
               {authStep === "phone" ? (

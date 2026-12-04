@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { confirmBookingFromVerifiedPayment, createServerPaymentOrder } from "@/lib/paymentOrderService";
@@ -9,11 +8,8 @@ export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
   try {
     const body = (await request.json()) as {
-      action?: "CREATE_ORDER" | "VERIFY_RAZORPAY" | "SIMULATE_DEMO";
+      action?: "CREATE_ORDER" | "SIMULATE_DEMO";
       bookingId?: string;
-      razorpayOrderId?: string;
-      razorpayPaymentId?: string;
-      razorpaySignature?: string;
       simulateOutcome?: "CONFIRMED" | "FAILED";
     };
 
@@ -40,30 +36,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ order }, { status: 201 });
     }
 
-    if (body.action === "VERIFY_RAZORPAY") {
-      const secret = process.env.RAZORPAY_KEY_SECRET?.trim();
-      if (!secret || !body.razorpayOrderId || !body.razorpayPaymentId || !body.razorpaySignature) {
-        return NextResponse.json({ error: "Invalid Razorpay signature parameters." }, { status: 400 });
-      }
-      const expected = crypto
-        .createHmac("sha256", secret)
-        .update(`${body.razorpayOrderId}|${body.razorpayPaymentId}`)
-        .digest("hex");
-      const a = Buffer.from(body.razorpaySignature, "utf8");
-      const b = Buffer.from(expected, "utf8");
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-        return NextResponse.json({ error: "Invalid payment signature." }, { status: 401 });
-      }
-      await confirmBookingFromVerifiedPayment({
-        bookingId: booking.id,
-        providerPaymentId: body.razorpayPaymentId,
-        providerLabel: "RAZORPAY",
-        verifiedBy: "razorpay-signature"
-      });
-      const updated = (await listBookings({ eventId: booking.eventId })).find((b) => b.id === booking.id);
-      return NextResponse.json({ booking: updated });
-    }
-
     if (body.action === "SIMULATE_DEMO") {
       if (isProductionRuntime() || !isDemoMode()) {
         return NextResponse.json(
@@ -84,7 +56,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ booking: updated });
     }
 
-    return NextResponse.json({ error: "Unsupported payment action." }, { status: 400 });
+    return NextResponse.json({ error: "Unsupported payment action. Direct UPI verification is required." }, { status: 400 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Payment order operation failed" },

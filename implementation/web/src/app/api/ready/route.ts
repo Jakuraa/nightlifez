@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ensureSchemaBootstrapped } from "@/lib/bootstrapDb";
 import { getPool } from "@/lib/db";
 import { verifyDemoEnvironmentReadiness } from "@/lib/demoService";
+import { recordOpsEvent } from "@/lib/opsService";
 import { getPaymentReadinessStatus } from "@/lib/paymentOrderService";
 import {
   assertDemoDatabaseIsolation,
@@ -74,12 +75,19 @@ export async function GET() {
       payments
     });
   } catch (err) {
+    const message = err instanceof Error ? err.message : "Database unavailable";
+    await recordOpsEvent({
+      category: "DB_PRESSURE",
+      severity: "CRITICAL",
+      message,
+      metadata: { environment: envLabel, demoMode: demo }
+    });
     return NextResponse.json(
       {
         ready: false,
         environment: envLabel,
         demoMode: demo,
-        error: err instanceof Error ? err.message : "Database unavailable"
+        error: message
       },
       { status: 503 }
     );

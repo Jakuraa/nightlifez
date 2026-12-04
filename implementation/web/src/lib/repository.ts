@@ -1093,14 +1093,13 @@ export async function createDemoBooking(
 
   const requiresApproval = Boolean(event.approvalRequired);
   const isDirectUpi = !requiresApproval && input.paymentChannel === "ORGANISER_UPI";
-  const isRazorpay = !requiresApproval && input.paymentChannel === "RAZORPAY";
-  const deferTickets = requiresApproval || isDirectUpi || isRazorpay;
+  const deferTickets = requiresApproval || isDirectUpi;
   const orgId = event.organizationId ?? "org-nightlifez-originals";
   const bookingId = `bkg_${crypto.randomUUID().slice(0, 12)}`;
   const refCode = `NLZ-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
   const nowIso = new Date().toISOString();
   const paymentExpiresAtIso =
-    isDirectUpi || isRazorpay ? new Date(Date.now() + 30 * 60 * 1000).toISOString() : null;
+    isDirectUpi ? new Date(Date.now() + 30 * 60 * 1000).toISOString() : null;
 
   let paymentAttempt: { state: "PENDING" | "CONFIRMED" | "FAILED"; transactionRef: string | null; message: string };
   if (requiresApproval) {
@@ -1118,15 +1117,9 @@ export async function createDemoBooking(
       payeeDisplayName: upiInfo.payeeDisplayName
     });
     paymentAttempt = { state: initRes.state as "PENDING", transactionRef: initRes.transactionRef, message: initRes.message };
-  } else if (isRazorpay) {
-    paymentAttempt = {
-      state: "PENDING",
-      transactionRef: null,
-      message: "Awaiting payment gateway order verification."
-    };
   } else {
     if (isProductionRuntime()) {
-      throw new Error("Organiser Direct UPI or configured payment gateway is required in production.");
+      throw new Error("Organiser Direct UPI collection is required in production.");
     }
     const demoRes = await executeDemoPaymentAdapter({
       amountInr: breakdown.totalInr,
@@ -1263,13 +1256,13 @@ export async function createDemoBooking(
       totalInr: breakdown.totalInr,
       status: requiresApproval
         ? "PENDING_APPROVAL"
-        : isDirectUpi || isRazorpay
+        : isDirectUpi
         ? "AWAITING_PAYMENT_VERIFICATION"
         : "CONFIRMED_DEMO",
       paymentMode: "DEMO_NO_CHARGE",
       paymentStatus: deferTickets ? "PENDING" : "CONFIRMED",
       paymentRef: paymentAttempt.transactionRef,
-      paymentChannel: isDirectUpi ? "ORGANISER_UPI" : isRazorpay ? "ORGANISER_UPI" : "DEMO_SANDBOX",
+      paymentChannel: isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
       paymentExpiresAt: paymentExpiresAtIso,
       referralCode: input.referralCode?.trim().toUpperCase() || null,
       bookingSource: "ONLINE",
@@ -1517,13 +1510,13 @@ export async function createDemoBooking(
         breakdown.totalInr,
         requiresApproval
           ? "PENDING_APPROVAL"
-          : isDirectUpi || isRazorpay
+          : isDirectUpi
           ? "AWAITING_PAYMENT_VERIFICATION"
           : "CONFIRMED_DEMO",
         deferTickets ? "PENDING" : "CONFIRMED",
         paymentAttempt.transactionRef,
         requiresApproval ? "PENDING_APPROVAL" : "NOT_REQUIRED",
-        isDirectUpi || isRazorpay ? "ORGANISER_UPI" : "DEMO_SANDBOX",
+        isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
         paymentExpiresAtIso,
         input.referralCode?.trim().toUpperCase() || null
       ]
@@ -1653,13 +1646,13 @@ export async function createDemoBooking(
       totalInr: breakdown.totalInr,
       status: requiresApproval
         ? "PENDING_APPROVAL"
-        : isDirectUpi || isRazorpay
+        : isDirectUpi
         ? "AWAITING_PAYMENT_VERIFICATION"
         : "CONFIRMED_DEMO",
       paymentMode: "DEMO_NO_CHARGE",
       paymentStatus: deferTickets ? "PENDING" : "CONFIRMED",
       paymentRef: paymentAttempt.transactionRef,
-      paymentChannel: isDirectUpi ? "ORGANISER_UPI" : isRazorpay ? "ORGANISER_UPI" : "DEMO_SANDBOX",
+      paymentChannel: isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
       paymentExpiresAt: paymentExpiresAtIso,
       referralCode: input.referralCode?.trim().toUpperCase() || null,
       bookingSource: "ONLINE",

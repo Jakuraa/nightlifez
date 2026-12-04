@@ -26,8 +26,8 @@ All three production/partner/demo surfaces deploy from the **same approved relea
 2. **Vercel Domain Cleanup**:
    - Detach `nightlifez.com` and `www.nightlifez.com` from legacy `strangersmeetup` (`prj_JtY6c5SRSt1NHE5sjSZFZAYwYqaa`) so `nightlifez` (`prj_JqOYvlhXBkDVBe1S65jffTahoMyK`) holds exclusive domain ownership.
 3. **Production Payment Configuration (`nightlifez` `prj_JqOYvlhXBkDVBe1S65jffTahoMyK`)**:
-   - Ensure approved production organisers configure valid Direct UPI VPAs in Partner Payout & UPI Settings (`verificationModel: "MANUAL_UTR_REVIEW"`).
-   - To enable automated gateway card/UPI checkout & webhook fulfilment (`verificationModel: "GATEWAY_VERIFIED"`), configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` (or `PAYMENT_WEBHOOK_SECRET`).
+   - **Direct UPI Only**: Production checkout uses direct-to-organiser UPI exclusively (no payment gateway or card processor).
+   - Ensure approved production organisers configure valid Direct UPI VPAs in Partner Payout & UPI Settings (`verificationModel: "MANUAL_UTR_REVIEW"` or optional bank reconciliation webhook via `PAYMENT_WEBHOOK_SECRET`).
 4. **Demo Vercel Project Environment Variables (`district-app-research` `prj_RZceCJ5Oul0xKXXhkxw5HHht4dPR`)**:
    - `NIGHTLIFEZ_DEMO_MODE=true`
    - `DATABASE_URL=<separate persistent demo Neon connection string>`
@@ -36,7 +36,7 @@ All three production/partner/demo surfaces deploy from the **same approved relea
    - `NIGHTLIFEZ_DEMO_SESSION_SECRET=<separate >=32 char demo-only secret>`
    - `NIGHTLIFEZ_DEMO_AUTH_SECRET=<separate >=32 byte demo-only secret>`
    - `NIGHTLIFEZ_DEMO_RESET_SECRET=<separate >=32 char operator secret for full wipe>`
-   - Ensure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, SMS/WhatsApp provider tokens remain unset in Demo.
+   - Ensure WhatsApp Cloud API production credentials remain unset in Demo.
 
 ## 3. Synchronized Promotion Procedure
 

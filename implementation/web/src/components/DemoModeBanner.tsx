@@ -14,6 +14,8 @@ interface DemoPersona {
 export function DemoModeBanner({ serverDemoMode }: { serverDemoMode: boolean }) {
   const router = useRouter();
   const [demoActive, setDemoActive] = useState(serverDemoMode);
+  const [demoReady, setDemoReady] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [personas, setPersonas] = useState<DemoPersona[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,20 +23,46 @@ export function DemoModeBanner({ serverDemoMode }: { serverDemoMode: boolean }) 
 
   useEffect(() => {
     fetch("/api/demo/status", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        return { ok: r.ok, d };
+      })
+      .then(({ ok, d }) => {
         if (d?.demoMode) {
           setDemoActive(true);
+          const verified = Boolean(ok && d.ready && d.isolated && d.personasCount === 7);
+          setDemoReady(verified);
+          setDemoError(verified ? null : d?.error ?? "Isolated demo database verification is incomplete.");
           if (Array.isArray(d.personas)) {
             setPersonas(d.personas);
             if (d.personas[0]?.id) setSelectedId(d.personas[0].id);
           }
         }
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        if (serverDemoMode) {
+          setDemoReady(false);
+          setDemoError("Could not verify isolated demo environment readiness.");
+        }
+      });
+  }, [serverDemoMode]);
 
   if (!demoActive) return null;
+
+  if (!demoReady && demoError) {
+    return (
+      <div
+        data-testid="demo-environment-error"
+        className="border-b border-[#fca5a5] bg-[#fef2f2] px-3 py-2 text-xs font-bold text-[#991b1b]"
+      >
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+          <span>DEMO CONFIGURATION BLOCKED: {demoError}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!demoReady) return null;
 
   async function handleSwitchPersona(personaId: string) {
     if (!personaId || busy) return;

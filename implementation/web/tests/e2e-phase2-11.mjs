@@ -13,16 +13,19 @@ async function runPhase2to11E2E() {
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
 
     const navText = await page.locator("header").innerText();
+    const primaryNavText = await page.getByTestId("consumer-primary-nav").innerText();
     assert.equal(navText.includes("For Organisers"), false, "Consumer domain must NOT show For Organisers tab");
     assert.ok(navText.toLowerCase().includes("nightlifez"), "Brand wordmark must show lowercase nightlifez");
-    assert.ok(navText.includes("Exclusive Access"), "Nav must include Exclusive Access link");
+    assert.ok(primaryNavText.includes("Exclusive Access"), "Primary nav must include Exclusive Access link");
+    assert.equal(primaryNavText.includes("Tickets"), false, "Secondary nav must NOT duplicate Tickets tab");
+    assert.equal(primaryNavText.includes("Profile"), false, "Secondary nav must NOT duplicate Profile tab");
 
     // 2. Phone-only checkout WITHOUT Name/Email (desktop retains QR when Direct UPI or confirms sandbox)
     await page.goto(`${BASE_URL}/events/solstice-soundwave-bengaluru-2026/book`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "1", exact: true }).click();
     await page.getByRole("button", { name: "Proceed", exact: true }).click();
     // Deliberately leave Attendee Name and Attendee Email EMPTY!
-    await page.getByRole("button", { name: /Verify Phone & Complete Booking|Confirm Demo Reservation/i }).click();
+    await page.getByRole("button", { name: /Verify Phone.*Book|Confirm Demo Reservation/i }).click();
     await page.getByTestId("checkout-otp-phone-input").fill("+919876500001");
     await page.getByTestId("checkout-otp-send-btn").click();
     await page.getByTestId("checkout-otp-synthetic-otp").click();
@@ -133,6 +136,8 @@ async function runPhase2to11E2E() {
     await androidPage.getByTestId("checkout-otp-verify-btn").click();
     await androidPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
     assert.equal(await androidPage.getByTestId("upi-qr-img").count(), 0, "UPI QR image MUST be hidden on Android mobile");
+    const upiCtaText = await androidPage.getByTestId("upi-deep-link").innerText();
+    assert.ok(/Pay with UPI/i.test(upiCtaText), "Mobile primary CTA must be Pay with UPI");
     const upiHref = await androidPage.getByTestId("upi-deep-link").getAttribute("href");
     assert.ok(upiHref?.startsWith("upi://pay?"), "Android checkout must render upi://pay Intent link");
     await androidPage.getByTestId("upi-deep-link").dispatchEvent("click");

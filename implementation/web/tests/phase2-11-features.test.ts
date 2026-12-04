@@ -28,9 +28,11 @@ import {
   createMembershipRequest,
   listUserMemberships,
   manageMembershipAccessLink,
+  submitMembershipUpiClaim,
   updateMembershipByOrganiser,
   updateMembershipPlanLifecycle
 } from "../src/lib/communityModulesService.ts";
+import { checkSharedRateLimit } from "../src/lib/rateLimit.ts";
 
 test("Three-domain demo session cookie & isolation guards", () => {
   const prevDemo = process.env.NIGHTLIFEZ_DEMO_MODE;
@@ -209,7 +211,7 @@ test("Server payment order + raw-body HMAC webhook signature verification & repl
     await assert.rejects(
       () =>
         processRawPaymentWebhook({
-          provider: "RAZORPAY",
+          provider: "DIRECT_UPI",
           rawBody: payload,
           signatureHeader: "bad_signature"
         }),
@@ -222,14 +224,14 @@ test("Server payment order + raw-body HMAC webhook signature verification & repl
       .digest("hex");
 
     const first = await processRawPaymentWebhook({
-      provider: "RAZORPAY",
+      provider: "DIRECT_UPI",
       rawBody: payload,
       signatureHeader: sig
     });
     assert.equal(first.status, "PROCESSED");
 
     const replay = await processRawPaymentWebhook({
-      provider: "RAZORPAY",
+      provider: "DIRECT_UPI",
       rawBody: payload,
       signatureHeader: sig
     });
@@ -444,23 +446,20 @@ test("Demo seeding idempotency, 7 personas, and per-user practice reset isolatio
   }
 });
 
-test("Payment readiness classification, forbidden demo order outside Demo, and webhook membership fulfilment", async () => {
+test("Direct UPI readiness classification, forbidden demo order outside Demo, and webhook membership fulfilment", async () => {
   const saved = { ...process.env };
   globalThis.__nightlifezMemoryStore = undefined;
   try {
     process.env.NIGHTLIFEZ_DEMO_MODE = "false";
     process.env.NIGHTLIFEZ_ENV = "production";
     delete process.env.DATABASE_URL;
-    delete process.env.RAZORPAY_KEY_ID;
-    delete process.env.RAZORPAY_KEY_SECRET;
-    delete process.env.RAZORPAY_WEBHOOK_SECRET;
-    process.env.PAYMENT_WEBHOOK_SECRET = "whsec_membership_test_999";
+    delete process.env.PAYMENT_WEBHOOK_SECRET;
 
-    // Production without Razorpay keys reports UNAVAILABLE at server readiness level
-    const prodReadyNoGateway = await getPaymentReadinessStatus();
-    assert.equal(prodReadyNoGateway.environment, "production");
-    assert.equal(prodReadyNoGateway.verificationModel, "UNAVAILABLE");
-    assert.equal(prodReadyNoGateway.checkoutAvailable, false);
+    // Production without Direct UPI profile reports UNAVAILABLE
+    const prodReadyNoUpi = await getPaymentReadinessStatus();
+    assert.equal(prodReadyNoUpi.environment, "production");
+    assert.equal(prodReadyNoUpi.verificationModel, "UNAVAILABLE");
+    assert.equal(prodReadyNoUpi.checkoutAvailable, false);
 
     // Switch to preview/memory store to exercise organization VPA & webhook fulfilment without DB
     process.env.NIGHTLIFEZ_ENV = "preview";
@@ -495,12 +494,10 @@ test("Payment readiness classification, forbidden demo order outside Demo, and w
       /strictly forbidden outside isolated DEMO mode/i
     );
 
-    // Gateway keys + webhook secret -> GATEWAY_VERIFIED & webhook membership activation
-    process.env.RAZORPAY_KEY_ID = "rzp_test_12345";
-    process.env.RAZORPAY_KEY_SECRET = "rzp_secret_12345";
-    process.env.RAZORPAY_WEBHOOK_SECRET = "whsec_membership_test_999";
-    const gwReady = await getPaymentReadinessStatus("org-harbor-collective");
-    assert.equal(gwReady.verificationModel, "GATEWAY_VERIFIED");
+    // Supported bank reconciliation webhook configured -> BANK_WEBHOOK_RECONCILIATION
+    process.env.PAYMENT_WEBHOOK_SECRET = "whsec_membership_test_999";
+    const reconReady = await getPaymentReadinessStatus("org-harbor-collective");
+    assert.equal(reconReady.verificationModel, "BANK_WEBHOOK_RECONCILIATION");
 
     const actor = { id: "usr-organiser-admin", email: "orgadmin@nightlifez.test", role: "organiser_admin" };
     const plan = await createMembershipPlan(
@@ -547,11 +544,11 @@ test("Payment readiness classification, forbidden demo order outside Demo, and w
     });
     const badSig = crypto.createHmac("sha256", "whsec_membership_test_999").update(badAmountBody, "utf8").digest("hex");
     await assert.rejects(
-      () => processRawPaymentWebhook({ provider: "RAZORPAY", rawBody: badAmountBody, signatureHeader: badSig }),
+      () => processRawPaymentWebhook({ provider: "DIRECT_UPI", rawBody: badAmountBody, signatureHeader: badSig }),
       /Amount mismatch/i
     );
 
-    // Valid webhook activates membership and unlocks access links
+    // Valid bank reconciliation webhook activates membership and unlocks access links
     const goodBody = JSON.stringify({
       id: "evt_mem_ok_1",
       event: "payment.captured",
@@ -562,7 +559,7 @@ test("Payment readiness classification, forbidden demo order outside Demo, and w
     });
     const goodSig = crypto.createHmac("sha256", "whsec_membership_test_999").update(goodBody, "utf8").digest("hex");
     const whRes = await processRawPaymentWebhook({
-      provider: "RAZORPAY",
+      provider: "DIRECT_UPI",
       rawBody: goodBody,
       signatureHeader: goodSig
     });
@@ -578,5 +575,85 @@ test("Payment readiness classification, forbidden demo order outside Demo, and w
     }
     Object.assign(process.env, saved);
     globalThis.__nightlifezMemoryStore = undefined;
+  }
+});
+
+test("Membership UPI claim rejects IDOR attempts by another user or mismatched phone", async () => {
+  const saved = { ...process.env };
+  process.env.NIGHTLIFEZ_ENV = "preview";
+  delete process.env.DATABASE_URL;
+  globalThis.__nightlifezMemoryStore = undefined;
+  try {
+    const actor = { id: "usr-organiser-admin", email: "orgadmin@nightlifez.test", role: "organiser_admin" };
+    await upsertOrganiserPaymentProfile(
+      "org-harbor-collective",
+      {
+        upiEnabled: true,
+        upiId: "nightlifez@okaxis",
+        payeeDisplayName: "Nightlifez Events",
+        paymentInstructions: "Pay and share UTR."
+      },
+      { id: "usr-super", email: "super@nightlifez.test", role: "platform_super_admin" }
+    );
+    const plan = await createMembershipPlan(
+      {
+        organizationId: "org-harbor-collective",
+        name: "VIP Circle",
+        description: "Member exclusive circle.",
+        category: "Comedy",
+        colourTag: "#EC4899",
+        capacity: 50,
+        status: "PUBLISHED",
+        priceInr: 1499,
+        durationDays: 30,
+        perks: ["Priority entry"],
+        accessLinks: [
+          { platform: "TELEGRAM_GROUP", label: "VIP TG", inviteUrl: "https://t.me/+idor_test", isActive: true }
+        ]
+      },
+      actor
+    );
+    const req = await createMembershipRequest({
+      planId: plan.id,
+      userId: "usr-member-owner",
+      memberPhone: "+919811122233"
+    });
+    await assert.rejects(
+      () =>
+        submitMembershipUpiClaim(req.membership.referenceCode, "612345678901", {
+          userId: "usr-attacker",
+          phone: "+919899900000"
+        }),
+      /Forbidden: cannot submit payment claim/i
+    );
+  } finally {
+    for (const k of Object.keys(process.env)) {
+      if (!(k in saved)) delete process.env[k];
+    }
+    Object.assign(process.env, saved);
+    globalThis.__nightlifezMemoryStore = undefined;
+  }
+});
+
+test("Shared rate limiter fails closed on hosted deployments when DATABASE_URL is missing", async () => {
+  const saved = { ...process.env };
+  process.env.VERCEL_ENV = "preview";
+  delete process.env.NIGHTLIFEZ_DEMO_MODE;
+  delete process.env.DATABASE_URL;
+  try {
+    await assert.rejects(
+      () => checkSharedRateLimit("test:hosted-no-db", 5, 60_000),
+      /DATABASE_URL is required for shared rate limiting in deployed environments/i
+    );
+    process.env.NIGHTLIFEZ_DEMO_MODE = "true";
+    await assert.rejects(
+      () => checkSharedRateLimit("test:hosted-demo-no-db", 5, 60_000),
+      /Hosted DEMO environment prohibits memory fallback/i
+    );
+  } finally {
+    for (const k of Object.keys(process.env)) {
+      if (!(k in saved)) delete process.env[k];
+    }
+    Object.assign(process.env, saved);
   }
 });

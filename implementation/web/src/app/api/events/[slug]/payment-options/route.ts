@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getPublicOrganiserPaymentInfo } from "@/lib/organiserPaymentService";
-import { getPaymentReadinessStatus, isRazorpayConfigured } from "@/lib/paymentOrderService";
+import { getPaymentReadinessStatus } from "@/lib/paymentOrderService";
 import { getEventDetail } from "@/lib/repository";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
@@ -20,8 +20,7 @@ export async function GET(
   ]);
   return NextResponse.json({
     directUpi,
-    razorpayEnabled: isRazorpayConfigured(),
-    webhookConfigured: readiness.webhookSecretConfigured,
+    paymentMethod: readiness.paymentMethod,
     verificationModel: readiness.verificationModel,
     checkoutAvailable: readiness.checkoutAvailable,
     warnings: readiness.warnings,

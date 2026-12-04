@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { hasPermission } from "@nightlifez/shared";
 import { getSessionFromRequest } from "@/lib/authStore";
+import { recordOpsEvent } from "@/lib/opsService";
 import {
   createUpiClaimToken,
   createWalletAccessToken,
@@ -104,7 +105,13 @@ export async function POST(request: Request) {
       { status: 201, headers: SECURITY_HEADERS }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not create demo booking";
+    const message = err instanceof Error ? err.message : "Could not create booking";
+    await recordOpsEvent({
+      category: "BOOKING_FAILURE",
+      severity: "WARN",
+      message,
+      metadata: { userId: session.user?.id ?? null }
+    });
     return NextResponse.json({ error: message }, { status: 400, headers: SECURITY_HEADERS });
   }
 }
