@@ -144,7 +144,31 @@ const SANDBOX_USERS = [
 ];
 
 const schemaSql = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-const client = new pg.Client({ connectionString, ssl: { rejectUnauthorized: false } });
+
+function isLocalConnectionString(url) {
+  return url.includes("localhost") || url.includes("127.0.0.1");
+}
+
+// pg resolves `ssl` from the connection string's `sslmode` over an explicit
+// `ssl` option, so a URL-level sslmode and an explicit ssl object silently
+// conflict. Stripping sslmode makes the explicit `ssl` option below the
+// single source of truth, and avoids the "SSL modes ... treated as aliases
+// for 'verify-full'" warning from pg-connection-string.
+function withoutSslModeParam(url) {
+  const queryIndex = url.indexOf("?");
+  if (queryIndex === -1) return url;
+  const base = url.slice(0, queryIndex);
+  const params = new URLSearchParams(url.slice(queryIndex + 1));
+  params.delete("sslmode");
+  const rest = params.toString();
+  return rest ? `${base}?${rest}` : base;
+}
+
+const isLocalDb = isLocalConnectionString(connectionString);
+const client = new pg.Client({
+  connectionString: isLocalDb ? connectionString : withoutSslModeParam(connectionString),
+  ssl: isLocalDb ? false : { rejectUnauthorized: true }
+});
 
 async function main() {
   await client.connect();
