@@ -1,0 +1,287 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { LegalDocument, LEGAL_CONTACT_EMAIL, type LegalSection } from "@/components/legal/LegalDocument";
+
+const PRIVACY_EFFECTIVE_DATE = "5 December 2026";
+
+export const metadata: Metadata = {
+  title: "Privacy Policy | nightlifez",
+  description:
+    "How NIGHTLIFEZ collects, uses, shares, retains and protects personal data, and how to exercise your rights under India's Digital Personal Data Protection Act, 2023.",
+  alternates: { canonical: "https://nightlifez.com/privacy" },
+  robots: { index: true, follow: true }
+};
+
+const mail = <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>;
+
+const sections: LegalSection[] = [
+  {
+    id: "who-we-are",
+    title: "Who we are",
+    body: (
+      <>
+        <p>
+          NIGHTLIFEZ (&quot;nightlifez&quot;, &quot;we&quot;, &quot;us&quot;) operates the event discovery, RSVP, ticketing and
+          organiser platform available at nightlifez.com, partner.nightlifez.com and admin.nightlifez.com (the
+          &quot;Service&quot;). For personal data processed to run the Service, NIGHTLIFEZ is the Data Fiduciary under the
+          Digital Personal Data Protection Act, 2023 (&quot;DPDP Act&quot;).
+        </p>
+        <p>
+          Event organisers who list events on the Service decide how they run their events and receive payments
+          directly from attendees. For booking and attendee information they receive to run their events, organisers
+          are responsible for their own use of that information.
+        </p>
+        <p>Privacy and grievance contact: {mail}.</p>
+      </>
+    )
+  },
+  {
+    id: "data-we-collect",
+    title: "Personal data we collect",
+    body: (
+      <>
+        <p>
+          <strong>Attendees and all account holders.</strong> Your mobile phone number (stored in international E.164
+          format) and the time it was verified. Optionally, your name, email address, preferred city and favourite event
+          categories.
+        </p>
+        <p>
+          <strong>Bookings, RSVPs and tickets.</strong> Events you RSVP to, join a waitlist for or book; ticket tier,
+          quantity and amounts; attendee names, email addresses and phone numbers you enter for each ticket; answers to
+          any booking questions set by the organiser; ticket codes and QR tokens; check-in time and the staff account and
+          device identifier that scanned the ticket.
+        </p>
+        <p>
+          <strong>Payment references.</strong> We do not process card, net-banking or wallet payments and we do not
+          collect your UPI PIN or bank account details. When you pay an organiser by UPI, we record the amount, the UPI
+          transaction reference (UTR) you submit, and the organiser&apos;s verification or rejection of that payment.
+        </p>
+        <p>
+          <strong>Organisers, venues and staff.</strong> Organisation name and legal name, contact email, city, the
+          organiser&apos;s UPI ID and payee display name, team member roles and invitations, and records of actions taken
+          in the partner and admin consoles (audit logs).
+        </p>
+        <p>
+          <strong>Promoters and creators.</strong> Name, phone number, email address, referral code, commission
+          settings, payout amounts and payment references, and — if you apply as a creator — your display name, social
+          media profile links, follower and view counts, niche and bio.
+        </p>
+        <p>
+          <strong>Communications and support.</strong> Your messaging consent choices (channel, purpose, notice
+          version, time given and time withdrawn), WhatsApp messages queued or sent to you with their delivery status,
+          and support requests you raise.
+        </p>
+        <p>
+          <strong>Technical data.</strong> Session identifiers, the IP address associated with one-time-password (OTP)
+          requests, a one-way hash of your IP address and a random visitor token when you arrive through a promoter link,
+          UTM campaign parameters, rate-limiting counters, and standard request logs kept by our hosting provider. If you
+          choose &quot;use my location&quot;, your browser&apos;s coordinates are sent once to find the nearest city; we do not
+          store them in your profile.
+        </p>
+      </>
+    )
+  },
+  {
+    id: "otp",
+    title: "Phone verification with WhatsApp OTP",
+    body: (
+      <p>
+        We verify accounts with a six-digit one-time password delivered through the official WhatsApp Business Cloud API
+        operated by Meta. We do not send OTPs by SMS. OTPs are stored only as cryptographic hashes, expire after 5
+        minutes, allow at most 5 attempts and 3 resends, and are rate-limited per phone number and network. A signed-in
+        session lasts 7 days unless you sign out earlier.
+      </p>
+    )
+  },
+  {
+    id: "purposes",
+    title: "Why we use your data",
+    body: (
+      <ul>
+        <li>To create and secure your account and sign you in.</li>
+        <li>To process RSVPs, waitlists, bookings and tickets, and to let organisers check you in at the door.</li>
+        <li>To show organisers the UPI reference you submitted so they can verify your payment and issue your tickets.</li>
+        <li>To attribute bookings to promoter links and calculate, pay or reverse promoter commissions.</li>
+        <li>To send transactional WhatsApp messages about your account, bookings, tickets and events.</li>
+        <li>To send promotional messages only where you have given separate, specific consent.</li>
+        <li>To provide support, handle refunds and disputes, prevent fraud and abuse, and keep records required by law.</li>
+      </ul>
+    )
+  },
+  {
+    id: "legal-basis",
+    title: "Consent and legitimate uses",
+    body: (
+      <p>
+        We process personal data on the basis of your consent, given when you verify your phone number, make a booking or
+        opt in to messages, and for the legitimate uses permitted by Section 7 of the DPDP Act — for example, to complete
+        a booking you requested or to comply with a legal obligation. You may withdraw consent at any time; withdrawal
+        does not affect processing already carried out, and we may be unable to continue providing parts of the Service
+        that depend on it.
+      </p>
+    )
+  },
+  {
+    id: "whatsapp",
+    title: "WhatsApp transactional and marketing communications",
+    body: (
+      <p>
+        Transactional messages (OTPs, booking and ticket updates) are sent through Meta&apos;s WhatsApp Business Cloud API.
+        Marketing or promotional messages from NIGHTLIFEZ or from an organiser are sent only if you have given separate
+        consent for that purpose, which is recorded with the notice version and time. Consent to marketing is never a
+        condition of booking. You can withdraw marketing consent at any time by contacting {mail}.
+      </p>
+    )
+  },
+  {
+    id: "sharing",
+    title: "Who we share data with",
+    body: (
+      <>
+        <p>
+          <strong>Organisers</strong> of events you RSVP to or book receive the attendee details, booking answers, UPI
+          reference and check-in status needed to run their event and verify payment. <strong>Promoters</strong> see
+          aggregated attribution and commission data, not your contact details.
+        </p>
+        <p>We use the following service providers (Data Processors) to run the Service:</p>
+        <ul>
+          <li>Meta Platforms — WhatsApp Business Cloud API for OTPs and messages.</li>
+          <li>Vercel Inc. — application hosting and request logs (application servers in the United States).</li>
+          <li>Neon Inc. — managed PostgreSQL database hosted on Amazon Web Services in Singapore (ap-southeast-1).</li>
+          <li>Cloudflare, Inc. — domain name (DNS) services.</li>
+          <li>Resend — email delivery, used only when email-based ticket wallet recovery is enabled.</li>
+        </ul>
+        <p>
+          We do not sell personal data. We may disclose data where required by law, court order or a competent authority.
+        </p>
+      </>
+    )
+  },
+  {
+    id: "transfers",
+    title: "Processing outside India",
+    body: (
+      <p>
+        Our database is hosted in Singapore and our application servers are operated in the United States, so your
+        personal data is processed outside India. We transfer data only as permitted under Section 16 of the DPDP Act and
+        will comply with any restriction notified by the Government of India.
+      </p>
+    )
+  },
+  {
+    id: "cookies",
+    title: "Cookies and similar technologies",
+    body: (
+      <>
+        <p>We use only cookies needed to run the Service. We do not use advertising or third-party analytics cookies.</p>
+        <ul>
+          <li><code>nlz_session</code> — keeps you signed in (up to 7 days).</li>
+          <li><code>nlz_wallet</code> — lets you open your ticket wallet on this device (up to 7 days).</li>
+          <li><code>nlz_ref_visitor</code> — random visitor token for promoter-link attribution (30 days).</li>
+          <li><code>nlz_ref_code</code> — the promoter referral code you arrived with (14 days).</li>
+        </ul>
+      </>
+    )
+  },
+  {
+    id: "retention",
+    title: "How long we keep data",
+    body: (
+      <>
+        <p>
+          OTP challenges expire after 5 minutes and sessions after 7 days; expired sessions are removed. Account, booking,
+          ticket, payment-reference, commission and audit records are kept while your account is active and afterwards
+          for as long as needed to resolve disputes and refunds and to meet tax, accounting and other legal obligations.
+        </p>
+        <p>
+          When the purpose for which data was collected is no longer served and no law requires us to keep it, we erase
+          it or irreversibly anonymise it. You can ask us to erase your data at any time — see{" "}
+          <Link href="/data-deletion">Data Deletion</Link>.
+        </p>
+      </>
+    )
+  },
+  {
+    id: "security",
+    title: "Security safeguards",
+    body: (
+      <ul>
+        <li>HTTPS for all traffic; session tokens and OTPs are stored only as cryptographic hashes.</li>
+        <li>Role-based access control with organisation-level isolation, so organisers and staff only see their own events.</li>
+        <li>Rate limiting on sign-in, one-time UTR use per organisation, and signed QR tickets with duplicate check-in protection.</li>
+        <li>Audit logs of administrative and organiser actions, and signature verification on incoming webhooks.</li>
+        <li>Separate databases and credentials for production and the public demo environment.</li>
+      </ul>
+    )
+  },
+  {
+    id: "rights",
+    title: "Your rights",
+    body: (
+      <>
+        <p>Under the DPDP Act you have the right to:</p>
+        <ul>
+          <li>obtain a summary of the personal data we process about you and of whom we have shared it with (Section 11);</li>
+          <li>have inaccurate or incomplete data corrected, completed or updated, and have data erased (Section 12);</li>
+          <li>withdraw consent at any time (Section 6);</li>
+          <li>have your grievances redressed by us (Section 13); and</li>
+          <li>nominate another person to exercise your rights in the event of death or incapacity (Section 14).</li>
+        </ul>
+        <p>
+          To exercise a right, email {mail} from, or quoting, the phone number registered with your account. We will
+          verify your identity before acting and respond within the period required by applicable law. If you are not
+          satisfied with our response, you may complain to the Data Protection Board of India.
+        </p>
+      </>
+    )
+  },
+  {
+    id: "children",
+    title: "Children",
+    body: (
+      <p>
+        The Service is intended for adults aged 18 or over. We do not knowingly process personal data of children. If you
+        believe a child has created an account, contact {mail} and we will delete it.
+      </p>
+    )
+  },
+  {
+    id: "contact",
+    title: "Grievances and contact",
+    body: (
+      <p>
+        For questions, complaints or requests about your personal data, contact NIGHTLIFEZ at {mail}. Please include
+        your registered phone number and a description of your request.
+      </p>
+    )
+  },
+  {
+    id: "changes",
+    title: "Changes to this policy",
+    body: (
+      <p>
+        We will update this policy when our processing changes and show the new effective date at the top of this page.
+        Where a change materially affects how we use data you have consented to, we will notify you through the Service
+        or by WhatsApp before it takes effect.
+      </p>
+    )
+  }
+];
+
+export default function PrivacyPolicyPage() {
+  return (
+    <LegalDocument
+      testId="privacy-policy"
+      title="nightlifez Privacy Policy"
+      effectiveDate={PRIVACY_EFFECTIVE_DATE}
+      intro={
+        <p>
+          This policy explains what personal data NIGHTLIFEZ collects when you use nightlifez.com, why we use it, who we
+          share it with, how long we keep it and how you can exercise your rights under India&apos;s Digital Personal Data
+          Protection Act, 2023.
+        </p>
+      }
+      sections={sections}
+    />
+  );
+}

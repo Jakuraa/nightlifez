@@ -2,10 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { classifyHost, isTrustedMutationOrigin, targetHostForSurface } from "@/lib/hostRouting";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
+const LEGAL_PAGE_PREFIXES = ["/privacy", "/terms", "/data-deletion"];
+
 const ADMIN_ALLOWED_PREFIXES = [
   "/admin",
   "/account",
   "/policies",
+  ...LEGAL_PAGE_PREFIXES,
   "/api/admin",
   "/api/auth",
   "/api/demo/status",
@@ -23,6 +26,7 @@ const PARTNER_ALLOWED_PREFIXES = [
   "/staff",
   "/account",
   "/policies",
+  ...LEGAL_PAGE_PREFIXES,
   "/api/organiser",
   "/api/promoter",
   "/api/venue-portal",

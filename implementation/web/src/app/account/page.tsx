@@ -501,11 +501,11 @@ export default function AccountPage() {
 
                   <p className="text-center text-[11px] leading-relaxed text-[#5e6473]">
                     By continuing, you agree to nightlifez&apos;s{" "}
-                    <Link href="/policies/terms-of-service" className="font-semibold text-[#5b3df5] underline">
+                    <Link href="/terms" className="font-semibold text-[#5b3df5] underline">
                       Terms of Service
                     </Link>{" "}
                     and{" "}
-                    <Link href="/policies/privacy" className="font-semibold text-[#5b3df5] underline">
+                    <Link href="/privacy" className="font-semibold text-[#5b3df5] underline">
                       Privacy Policy
                     </Link>
                     .
@@ -897,6 +897,15 @@ export default function AccountPage() {
                     </div>
                   ))}
                 </div>
+              </section>
+
+              <section data-testid="account-legal-links" className="rounded-3xl border border-[#e4e6f0] bg-white p-5">
+                <h2 className="text-lg font-extrabold text-[#111319]">Privacy &amp; your data</h2>
+                <nav aria-label="Account legal links" className="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-[#5b3df5]">
+                  <Link href="/privacy" className="underline">Privacy Policy</Link>
+                  <Link href="/terms" className="underline">Terms of Service</Link>
+                  <Link href="/data-deletion" className="underline">Delete my data</Link>
+                </nav>
               </section>
             </div>
           </>

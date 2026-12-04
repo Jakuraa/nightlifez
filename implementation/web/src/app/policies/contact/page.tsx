@@ -10,7 +10,7 @@ export default function ContactPage() {
       <p className="text-sm text-[#555c6e]">
         For attendee ticket support, organiser onboarding, venue partnerships, or creator affiliate inquiries,
         reach out through your verified Profile support desk or contact our operations team at
-        support@nightlifez.com.
+        nightlifezofficial@gmail.com.
       </p>
     </main>
   );

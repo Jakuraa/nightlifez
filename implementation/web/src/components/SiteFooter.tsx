@@ -29,11 +29,14 @@ export function SiteFooter() {
           <Link href="/policies/contact" className="hover:text-[#111319]">
             Contact
           </Link>
-          <Link href="/policies/privacy" className="hover:text-[#111319]">
+          <Link href="/privacy" className="hover:text-[#111319]">
             Privacy Policy
           </Link>
-          <Link href="/policies/terms-of-service" className="hover:text-[#111319]">
+          <Link href="/terms" className="hover:text-[#111319]">
             Terms
+          </Link>
+          <Link href="/data-deletion" className="hover:text-[#111319]">
+            Data Deletion
           </Link>
           <Link href="/policies/refunds" className="hover:text-[#111319]">
             Refund and Cancellation Policy
