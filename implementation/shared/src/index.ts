@@ -9,4 +9,5 @@ export * from "./qa-directory.ts";
 export * from "./api-client.ts";
 export * from "./questions.ts";
 export * from "./upi.ts";
+export * from "./upiDiagnostics.ts";
 export * from "./locations.ts";

@@ -2,6 +2,8 @@
 
 **Status: OPEN.** The fix is in draft PR #9 and has not been verified with a real payment.
 
+> **Update (2026-12-05):** PR #9 is merged. A manual UPI payment to the beneficiary succeeds while generated requests still fail. The investigation continues in [UPI_INTENT_VS_MANUAL_DIAGNOSTICS.md](UPI_INTENT_VS_MANUAL_DIAGNOSTICS.md). The leading hypothesis there is NPCI's P2P-intent prohibition (OC-76 addendum), not the payload.
+
 The incident closes only when both of these happen:
 1. A real payment is credited to the organiser's bank account.
 2. The organiser verifies the matching booking in NIGHTLIFEZ, and its passes are issued.
