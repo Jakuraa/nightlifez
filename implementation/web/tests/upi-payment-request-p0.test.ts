@@ -2,6 +2,10 @@
  * P0 regression suite: real UPI payments declined with
  * "You exceeded the bank limit for this payment" (no debit).
  *
+ * NIGHTLIFEZ emits a static P2P request (pa, pn, am, cu, tn). Dynamic-merchant
+ * fields such as `tr`/`mc` are excluded by design. Whether their removal resolves
+ * the production declines is a hypothesis pending real-device verification.
+ *
  * Exercises the server checkout paths end-to-end against the in-memory store with
  * realistic UPI payloads. No real financial transaction is ever initiated.
  */
@@ -30,6 +34,12 @@ import {
 import { getOrganiserPaymentAdapter } from "../src/lib/paymentAdapter.ts";
 import { createServerPaymentOrder } from "../src/lib/paymentOrderService.ts";
 import { createDemoBooking, listCitiesAndEvents } from "../src/lib/repository.ts";
+import {
+  createMembershipPlan,
+  createMembershipRequest,
+  createTripBookingRequest,
+  createTripListing
+} from "../src/lib/communityModulesService.ts";
 
 const OWNER = { id: "usr_p0_owner", email: "owner.p0@nightlifez.test", role: "organiser_owner" };
 const MERCHANT_VPA = "nightlifez.events@okicici";
@@ -82,7 +92,7 @@ function ticketCount(bookingId: string): number {
   return getMemoryStore().tickets.filter((t) => t.bookingId === bookingId).length;
 }
 
-test("Direct UPI adapter emits the canonical P2P request with no merchant `tr` and the exact amount", async () => {
+test("Direct UPI adapter emits the canonical static P2P request (no dynamic-merchant fields) with the exact amount", async () => {
   const adapter = getOrganiserPaymentAdapter("ORGANISER_UPI");
   const res = await adapter.initiatePayment({
     amountInr: 1499,
@@ -284,5 +294,114 @@ test("failed (rejected) and abandoned (expired) payment attempts never issue tic
     );
     await assert.rejects(() => verifyOrganiserUpiPayment(abandoned.id, { decision: "APPROVE" }, OWNER), /cannot be verified/);
     assert.equal(ticketCount(abandoned.id), 0);
+  });
+});
+
+test("all checkout surfaces (event, payment order, trip, membership) emit the canonical request for their exact amount", async () => {
+  const orgId = "org-nightlifez-originals";
+  const [event] = await pickEvents(1);
+  const store = getMemoryStore();
+
+  await withDirectUpi(orgId, async () => {
+    const expectFor = (amountInr: number, referenceCode: string) =>
+      buildUpiPaymentRequest({ upiId: MERCHANT_VPA, payeeName: PAYEE, amountInr, referenceCode }).uri;
+
+    // 1. Event booking (server payload used by the checkout page).
+    const booking = await book(event, "SurfaceEvent", "usr_p0_surface_evt");
+    const eventPayload = await buildBookingUpiPayload(booking);
+    assert.equal(eventPayload?.upiUri, expectFor(booking.totalInr, booking.referenceCode));
+
+    // 2. Server payment order for the same booking (amount from the booking, not the client).
+    const order = await createServerPaymentOrder({
+      bookingId: booking.id,
+      organizationId: orgId,
+      referenceCode: booking.referenceCode,
+      amountInr: booking.totalInr
+    });
+    assert.equal(order.upiIntentUri, eventPayload?.upiUri);
+
+    // 3. Trip: advance x seats.
+    const trip = await createTripListing(
+      {
+        organizationId: orgId,
+        title: `P0 UPI Trip ${Date.now()}`,
+        destination: "Coorg",
+        citySlug: "bengaluru",
+        departureLabel: "Fri, 18 Dec · 9:00 PM",
+        returnLabel: "Sun, 20 Dec · 8:00 PM",
+        priceInr: 5000,
+        advanceInr: 1499.5,
+        totalSeats: 10,
+        pickupPoints: [{ id: "pk_p0", label: "Indiranagar Metro", timeLabel: "9:00 PM", address: "Indiranagar" }],
+        summary: "P0 surface test."
+      },
+      OWNER
+    );
+    const tripReq = await createTripBookingRequest({
+      tripSlug: trip.slug,
+      travellerName: "P0 Traveller",
+      travellerEmail: "p0.trip@nightlifez.test",
+      travellerPhone: "+919800113301",
+      pickupPointId: "pk_p0",
+      seats: 2
+    });
+    assert.equal(tripReq.booking.advanceInr, 2999);
+    assert.equal(tripReq.upiUri, expectFor(2999, tripReq.booking.referenceCode));
+    assert.equal(parseUpiPaymentUri(tripReq.upiUri!).am, "2999.00");
+
+    // 4. Exclusive Access membership: plan price.
+    const plan = await createMembershipPlan(
+      {
+        organizationId: orgId,
+        name: `P0 Circle ${Date.now()}`,
+        description: "P0 surface test plan",
+        priceInr: 1999,
+        durationDays: 30,
+        perks: ["Priority entry"],
+        privateInviteUrl: "https://chat.whatsapp.com/p0-surface-test"
+      },
+      OWNER
+    );
+    const memReq = await createMembershipRequest({
+      planId: plan.id,
+      memberName: "P0 Member",
+      memberEmail: "p0.member@nightlifez.test",
+      memberPhone: "+919800113302"
+    });
+    assert.equal(memReq.upiUri, expectFor(1999, memReq.membership.referenceCode));
+
+    // Every surface: static P2P shape, scannable QR identical to the deep link,
+    // and app links carrying the identical query.
+    for (const uri of [eventPayload!.upiUri, order.upiIntentUri!, tripReq.upiUri!, memReq.upiUri!]) {
+      assert.deepEqual(Object.keys(parseUpiPaymentUri(uri)), [...UPI_ALLOWED_PARAMS]);
+      assert.equal(await decodeQr(uri), uri);
+      for (const app of ["GOOGLE_PAY", "PHONEPE", "PAYTM"] as const) {
+        const link = buildUpiAppDeepLink(uri, app);
+        assert.equal(link.slice(link.indexOf("?")), uri.slice(uri.indexOf("?")));
+      }
+    }
+
+    // Invalid organiser beneficiary: trip and membership checkouts refuse BEFORE persisting.
+    store.organiserPaymentProfiles.find((p) => p.organizationId === orgId)!.payeeDisplayName = "##";
+    const tripCountBefore = store.tripBookings.length;
+    const memCountBefore = store.memberships.length;
+    await assert.rejects(
+      () =>
+        createTripBookingRequest({
+          tripSlug: trip.slug,
+          travellerName: "P0 Orphan",
+          travellerEmail: "p0.orphan@nightlifez.test",
+          travellerPhone: "+919800113303",
+          pickupPointId: "pk_p0",
+          seats: 1
+        }),
+      /payee/i
+    );
+    await assert.rejects(
+      () => createMembershipRequest({ planId: plan.id, memberName: "P0 Orphan", memberPhone: "+919800113304" }),
+      /payee/i
+    );
+    assert.equal(store.tripBookings.length, tripCountBefore, "no orphaned pending trip booking");
+    assert.equal(store.memberships.length, memCountBefore, "no orphaned pending membership");
   });
 });

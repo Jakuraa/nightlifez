@@ -6,19 +6,38 @@
  * app-specific links) MUST derive its payload from `buildUpiPaymentRequest`, so
  * the QR and the deep link always carry byte-identical, validated parameters.
  *
- * Payload shape: a plain person-to-person (P2P) "pay" request, per the NPCI UPI
- * deep-linking specification:
+ * Payload shape: a STATIC person-to-person (P2P) "pay" request with a fixed amount:
  *
  *   upi://pay?pa=<vpa>&pn=<payee>&am=<amount>&cu=INR&tn=NIGHTLIFEZ%20<REF>
  *
- * Merchant-only parameters (`tr`, `tid`, `mc`, `mode`, `orgid`, `sign`, `url`,
- * `mam`) are deliberately NOT emitted. `tr` marks a request as a merchant (P2M)
- * collection. When the payee VPA is not a bank-onboarded merchant VPA, payer
- * apps (Google Pay, PhonePe, Paytm…) and issuing banks decline the payment
- * before any debit, typically with a misleading message such as "You exceeded
- * the bank limit for this payment". The booking reference travels in `tn`
- * instead, and payment is verified by the organiser against the UTR, which never
- * depended on `tr`.
+ * Two request types are distinguished here:
+ *
+ *  - Static P2P request (what NIGHTLIFEZ emits): payee VPA, name, amount, currency
+ *    and a free-text note. No transaction reference. The payer's UPI app generates
+ *    its own transaction reference, as it does for a static QR. The booking
+ *    reference travels in `tn`, and the organiser verifies the credit against the
+ *    UTR, which never depended on `tr`.
+ *
+ *  - Dynamic merchant (P2M) collection request: a bank-onboarded merchant VPA,
+ *    `mc` (merchant category code), a unique `tr` per request, and, depending on
+ *    the PSP, `url`, `mode`, `orgid` and `sign`. Google Pay's business-integration
+ *    documentation lists `tr` and `mc` as mandatory for that flow. `tr` is a
+ *    legitimate, required field THERE. It is not prohibited in general, and nothing
+ *    here claims that a request carrying `tr` is always declined for a personal VPA.
+ *
+ * Earlier NIGHTLIFEZ versions sent a hybrid: a dynamic-merchant `tr` without `mc`
+ * or a signature, to an organiser VPA whose account type is not known to the
+ * application. The leading hypothesis for the P0 "You exceeded the bank limit"
+ * declines (no debit, every app, every amount) is that payer apps or PSPs reject
+ * that hybrid shape for the configured VPA. That is NOT proven: it must be
+ * confirmed by a real-device payment (see docs/UPI_P0_BANK_LIMIT_INCIDENT.md).
+ * If the organiser's VPA turns out to be a verified merchant VPA and the static
+ * request is also declined, the correct next step is a full dynamic merchant
+ * request (`mc` + unique `tr`, PSP-signed where required), not a smaller amount.
+ *
+ * Parameters not emitted: `tr`, `tid`, `mc`, `mode`, `orgid`, `sign`, `url`, `mam`.
+ * Each of them belongs to the merchant/dynamic flow above. `tid` is also
+ * documented as deprecated by Google Pay.
  *
  * The amount is never altered: it is validated and formatted, or the request is
  * refused.
@@ -207,12 +226,30 @@ export function parseUpiPaymentUri(uri: string): Record<string, string> {
 
 export type UpiAppTarget = "GENERIC" | "GOOGLE_PAY" | "PHONEPE" | "PAYTM";
 
-const UPI_APP_SCHEME_PREFIX: Record<UpiAppTarget, string> = {
+/**
+ * URL prefix per UPI app. Provenance (verified 2026-12-05):
+ *
+ *  - GENERIC `upi://pay`: the NPCI UPI deep-link scheme. Google's official Google
+ *    Pay India docs document it as an Android ACTION_VIEW intent (optionally pinned
+ *    to package `com.google.android.apps.nbu.paisa.user`). On Android the system
+ *    chooser offers every installed UPI app.
+ *  - GOOGLE_PAY `tez://upi/pay`: Google publishes NO iOS URL scheme for Google
+ *    Pay India. Its developer pages document only the Android intent and the web
+ *    Payment Request method `https://tez.google.com/pay`. `tez://upi/pay` is the
+ *    prefix in Cashfree's UPI-intent payload documentation. Juspay's iOS SDK maps
+ *    scheme `tez` to Google Pay, and Cashfree/NTT also list `gpay` as a registered
+ *    scheme, but with no documented path. Treat this as PSP-documented and
+ *    unofficial; it must be confirmed on a real iPhone.
+ *  - PHONEPE `phonepe://pay` and PAYTM `paytmmp://pay`: the prefixes in Cashfree's
+ *    UPI-intent payload documentation (also unofficial with respect to the app
+ *    vendors).
+ */
+export const UPI_APP_SCHEME_PREFIX: Readonly<Record<UpiAppTarget, string>> = Object.freeze({
   GENERIC: "upi://pay",
   GOOGLE_PAY: "tez://upi/pay",
   PHONEPE: "phonepe://pay",
   PAYTM: "paytmmp://pay"
-};
+});
 
 /**
  * App-specific deep link (used on iOS, where there is no system UPI chooser).

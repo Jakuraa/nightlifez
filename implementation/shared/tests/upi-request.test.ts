@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   UPI_ALLOWED_PARAMS,
+  UPI_APP_SCHEME_PREFIX,
   UPI_P2P_MAX_AMOUNT_INR,
   UpiPaymentRequestError,
   buildUpiAppDeepLink,
@@ -21,7 +22,11 @@ const VALID = {
   referenceCode: "NLZ-7F3A9C"
 };
 
-/** Merchant / gateway parameters that must never appear in a NIGHTLIFEZ request. */
+/**
+ * Dynamic-merchant / gateway parameters NIGHTLIFEZ's static P2P request does not use.
+ * (They are valid in a merchant flow; they are excluded here by design, not because
+ * the UPI spec forbids them.)
+ */
 const FORBIDDEN_PARAMS = ["tr", "tid", "mc", "mode", "orgid", "sign", "url", "mam", "purpose", "gstBrkUp", "qrMedium"];
 
 function assertUpiError(fn: () => unknown, code: UpiPaymentRequestErrorCode) {
@@ -32,7 +37,7 @@ function assertUpiError(fn: () => unknown, code: UpiPaymentRequestErrorCode) {
   });
 }
 
-test("valid merchant-beneficiary request produces the exact canonical P2P payload", () => {
+test("valid beneficiary request produces the exact canonical static P2P payload", () => {
   const req = buildUpiPaymentRequest(VALID);
   assert.equal(
     req.uri,
@@ -160,6 +165,43 @@ test("Android intent and iOS app links carry byte-identical parameters to the QR
   // String form (server-provided URI) gives the same result.
   assert.equal(buildUpiAppDeepLink(req.uri, "PHONEPE"), ios.PHONEPE);
   assert.throws(() => buildUpiAppDeepLink("tez://upi/pay?pa=x@ybl", "PHONEPE"), UpiPaymentRequestError);
+});
+
+test("exact app URL schemes: Google Pay, PhonePe, Paytm and generic UPI", () => {
+  // Pinned prefixes: changing any of these must be a deliberate, reviewed change.
+  assert.deepEqual(
+    { ...UPI_APP_SCHEME_PREFIX },
+    {
+      GENERIC: "upi://pay",
+      GOOGLE_PAY: "tez://upi/pay",
+      PHONEPE: "phonepe://pay",
+      PAYTM: "paytmmp://pay"
+    }
+  );
+  assert.ok(Object.isFrozen(UPI_APP_SCHEME_PREFIX));
+
+  const req = buildUpiPaymentRequest(VALID);
+  const q = "?pa=nightlifez.events@okicici&pn=NIGHTLIFEZ%20Events&am=1499.00&cu=INR&tn=NIGHTLIFEZ%20NLZ-7F3A9C";
+  assert.equal(buildUpiAppDeepLink(req, "GENERIC"), `upi://pay${q}`);
+  assert.equal(buildUpiAppDeepLink(req, "GOOGLE_PAY"), `tez://upi/pay${q}`);
+  assert.equal(buildUpiAppDeepLink(req, "PHONEPE"), `phonepe://pay${q}`);
+  assert.equal(buildUpiAppDeepLink(req, "PAYTM"), `paytmmp://pay${q}`);
+
+  // Guard against known-wrong variants.
+  for (const app of ["GOOGLE_PAY", "PHONEPE", "PAYTM"] as const) {
+    const link = buildUpiAppDeepLink(req, app);
+    assert.doesNotMatch(link, /^upi:\/\//, `${app} must use its own scheme`);
+    assert.doesNotMatch(link, /\/\/upi:\/\//, "never nest upi:// inside an app scheme");
+    assert.equal((link.match(/\?/g) ?? []).length, 1, "exactly one query separator");
+  }
+  assert.doesNotMatch(buildUpiAppDeepLink(req, "PAYTM"), /^paytmmp:\/\/upi\/pay/);
+  assert.doesNotMatch(buildUpiAppDeepLink(req, "PHONEPE"), /^phonepe:\/\/upi\/pay/);
+
+  // Every app link decodes to exactly the canonical parameters.
+  for (const app of ["GOOGLE_PAY", "PHONEPE", "PAYTM"] as const) {
+    const link = buildUpiAppDeepLink(req, app);
+    assert.deepEqual(parseUpiPaymentUri(`upi://pay${link.slice(link.indexOf("?"))}`), { ...req.params });
+  }
 });
 
 test("tampered amount: the request reflects exactly the payable amount passed in", () => {
