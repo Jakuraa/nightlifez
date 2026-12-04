@@ -381,6 +381,7 @@ test(
           attendeePhone: "+919822211102",
           items: [{ tierId: generalTier.id, quantity: 1 }],
           paymentChannel: "ORGANISER_UPI",
+          referralCode: promoCode,
           idempotencyKey: `pg-utr-2-${codeSuffix}`
         },
         { userId: "usr-pg-upi-2" }
@@ -419,7 +420,10 @@ test(
       );
 
       // Refund rejection preserves CONFIRMED status
-      const pgRef = await createRefundRequest({ bookingId: claimedBooking.id, reason: "PG refund rejection test" }, "usr-pg-upi-1");
+      const pgRef = await createRefundRequest(
+        { bookingId: claimedBooking.id, reason: "PG refund rejection test" },
+        claimedBooking.userId ?? "usr-pg-upi-1"
+      );
       await decideRefundRequest(pgRef.id, { status: "REJECTED", resolutionNote: "Denied in PG test" }, OWNER);
       const afterPgRefReject = await pool.query("SELECT status FROM bookings WHERE id = $1", [claimedBooking.id]);
       assert.equal(String(afterPgRefReject.rows[0]?.status), "CONFIRMED");
