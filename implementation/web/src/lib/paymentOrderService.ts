@@ -81,9 +81,8 @@ export async function getPaymentReadinessStatus(organizationId?: string): Promis
   if (organizationId) {
     const info = await getPublicOrganiserPaymentInfo(organizationId);
     directUpiConfigured = Boolean(info.upiEnabled && info.upiId && info.payeeDisplayName);
-    directUpiValidVpa = Boolean(
-      info.upiEnabled && info.upiId && /^[a-z0-9.\-_]{2,256}@[a-z]{2,64}$/i.test(info.upiId.trim())
-    );
+    // Same validator as the canonical UPI request builder (no divergent regex).
+    directUpiValidVpa = Boolean(info.upiEnabled && isValidUpiVpa(info.upiId));
   }
 
   if (demo) {
@@ -156,13 +155,12 @@ export async function createServerPaymentOrder(params: {
     if (isProductionRuntime() && (!upiInfo.upiEnabled || !upiInfo.upiId || !upiInfo.payeeDisplayName)) {
       throw new Error("Organiser Direct UPI is not configured on this organization.");
     }
-    if (upiInfo.upiEnabled && upiInfo.upiId && upiInfo.payeeDisplayName) {
+    if (upiInfo.upiEnabled && upiInfo.upiId && upiInfo.payeeDisplayName && params.amountInr > 0) {
       upiIntentUri = buildUpiPaymentUri({
         upiId: upiInfo.upiId,
         payeeName: upiInfo.payeeDisplayName,
         amountInr: params.amountInr,
-        referenceCode: params.referenceCode,
-        note: `nightlifez ${params.referenceCode}`
+        referenceCode: params.referenceCode
       });
     }
   }

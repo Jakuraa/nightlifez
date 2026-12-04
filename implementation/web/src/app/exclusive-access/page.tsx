@@ -3,6 +3,7 @@
 import QRCode from "qrcode";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  buildUpiAppDeepLink,
   formatInr,
   SEED_CITIES,
   type MembershipPlan,
@@ -416,24 +417,24 @@ export default function ExclusiveAccessPage() {
                             : "Pay with UPI"
                           : "Open UPI Payment App"}
                       </a>
-                      {isIosMobile && createdOrder.upiUri.includes("?") ? (
+                      {isIosMobile ? (
                         <>
                           <a
-                            href={`tez://upi/pay${createdOrder.upiUri.slice(createdOrder.upiUri.indexOf("?"))}`}
+                            href={buildUpiAppDeepLink(createdOrder.upiUri, "GOOGLE_PAY")}
                             onClick={() => setUpiIntentPending(true)}
                             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
                           >
                             GPay
                           </a>
                           <a
-                            href={`phonepe://pay${createdOrder.upiUri.slice(createdOrder.upiUri.indexOf("?"))}`}
+                            href={buildUpiAppDeepLink(createdOrder.upiUri, "PHONEPE")}
                             onClick={() => setUpiIntentPending(true)}
                             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
                           >
                             PhonePe
                           </a>
                           <a
-                            href={`paytmmp://pay${createdOrder.upiUri.slice(createdOrder.upiUri.indexOf("?"))}`}
+                            href={buildUpiAppDeepLink(createdOrder.upiUri, "PAYTM")}
                             onClick={() => setUpiIntentPending(true)}
                             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
                           >

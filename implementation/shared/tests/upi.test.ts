@@ -26,7 +26,7 @@ test("UPI VPA validation accepts valid VPAs and rejects invalid ones", () => {
   assert.equal(isValidUpiVpa("user@bank.com"), false);
 });
 
-test("buildUpiPaymentUri encodes payee, amount, currency INR, and reference", () => {
+test("buildUpiPaymentUri encodes payee, amount, currency INR, and reference (in tn, never as merchant tr)", () => {
   const uri = buildUpiPaymentUri({
     upiId: "club@okicici",
     payeeName: "Club Pulse",
@@ -39,7 +39,10 @@ test("buildUpiPaymentUri encodes payee, amount, currency INR, and reference", ()
   assert.equal(parsed.searchParams.get("pn"), "Club Pulse");
   assert.equal(parsed.searchParams.get("am"), "1499.00");
   assert.equal(parsed.searchParams.get("cu"), "INR");
-  assert.equal(parsed.searchParams.get("tr"), "NLZ-TEST123");
+  assert.equal(parsed.searchParams.get("tn"), "NIGHTLIFEZ NLZ-TEST123");
+  // Static P2P request: the payer app generates its own transaction reference.
+  // `tr` belongs to the dynamic merchant flow (with `mc`), which NIGHTLIFEZ does not use.
+  assert.equal(parsed.searchParams.has("tr"), false);
 });
 
 test("upsertOrganiserPaymentProfileSchema enforces VPA and payeeDisplayName when upiEnabled=true", () => {

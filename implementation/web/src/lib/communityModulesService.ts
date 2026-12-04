@@ -243,6 +243,19 @@ export async function createTripBookingRequest(input: {
   const advanceInr = trip.advanceInr * input.seats;
   const ref = makeRef("TRP");
 
+  // Build (and validate) the UPI request before persisting, so an invalid organiser
+  // UPI configuration never leaves an orphaned pending trip booking behind.
+  const profile = await getOrganiserPaymentProfile(trip.organizationId);
+  const upiUri =
+    profile.upiEnabled && profile.upiId && profile.payeeDisplayName && advanceInr > 0
+      ? buildUpiPaymentUri({
+          upiId: profile.upiId,
+          payeeName: profile.payeeDisplayName,
+          amountInr: advanceInr,
+          referenceCode: ref
+        })
+      : null;
+
   const booking: TripBookingRecord = {
     id: `trpb_${crypto.randomUUID().slice(0, 10)}`,
     tripId: trip.id,
@@ -308,17 +321,6 @@ export async function createTripBookingRequest(input: {
       client.release();
     }
   }
-
-  const profile = await getOrganiserPaymentProfile(trip.organizationId);
-  const upiUri =
-    profile.upiEnabled && profile.upiId && profile.payeeDisplayName
-      ? buildUpiPaymentUri({
-          upiId: profile.upiId,
-          payeeName: profile.payeeDisplayName,
-          amountInr: advanceInr,
-          referenceCode: ref
-        })
-      : null;
 
   return {
     booking,
@@ -1070,6 +1072,32 @@ export async function createMembershipRequest(input: {
     createdAt: nowIso
   };
 
+  const profile = await getOrganiserPaymentProfile(plan.organizationId);
+  if (
+    isProductionRuntime() &&
+    !demoConfirm &&
+    plan.priceInr > 0 &&
+    (!profile.upiEnabled || !profile.upiId || !profile.payeeDisplayName)
+  ) {
+    await recordOpsEvent({
+      category: "PAYMENT_FAILURE",
+      severity: "WARN",
+      message: `Exclusive Access checkout blocked: organiser ${plan.organizationId} lacks configured Direct UPI`,
+      metadata: { planId: plan.id }
+    });
+    throw new Error("Organiser Direct UPI is not configured for this Exclusive Access circle yet.");
+  }
+  // Build (and validate) the UPI request before persisting the membership.
+  const upiUri =
+    !isDemoMode() && profile.upiEnabled && profile.upiId && profile.payeeDisplayName && plan.priceInr > 0
+      ? buildUpiPaymentUri({
+          upiId: profile.upiId,
+          payeeName: profile.payeeDisplayName,
+          amountInr: plan.priceInr,
+          referenceCode: ref
+        })
+      : null;
+
   if (!pool) {
     getMemoryStore().memberships.unshift(membership);
   } else {
@@ -1096,31 +1124,6 @@ export async function createMembershipRequest(input: {
       ]
     );
   }
-
-  const profile = await getOrganiserPaymentProfile(plan.organizationId);
-  if (
-    isProductionRuntime() &&
-    !demoConfirm &&
-    plan.priceInr > 0 &&
-    (!profile.upiEnabled || !profile.upiId || !profile.payeeDisplayName)
-  ) {
-    await recordOpsEvent({
-      category: "PAYMENT_FAILURE",
-      severity: "WARN",
-      message: `Exclusive Access checkout blocked: organiser ${plan.organizationId} lacks configured Direct UPI`,
-      metadata: { planId: plan.id }
-    });
-    throw new Error("Organiser Direct UPI is not configured for this Exclusive Access circle yet.");
-  }
-  const upiUri =
-    !isDemoMode() && profile.upiEnabled && profile.upiId && profile.payeeDisplayName
-      ? buildUpiPaymentUri({
-          upiId: profile.upiId,
-          payeeName: profile.payeeDisplayName,
-          amountInr: plan.priceInr,
-          referenceCode: ref
-        })
-      : null;
 
   return {
     membership,

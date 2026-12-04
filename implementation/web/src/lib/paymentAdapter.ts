@@ -65,12 +65,18 @@ export const DirectOrganiserUpiAdapter: OrganiserPaymentAdapter = {
     if (!req.upiId || !req.payeeDisplayName) {
       throw new Error("Organiser Direct UPI is not configured.");
     }
-    const upiUri = buildUpiPaymentUri({
-      upiId: req.upiId,
-      payeeName: req.payeeDisplayName,
-      amountInr: req.amountInr,
-      referenceCode: req.referenceCode
-    });
+    // Nothing to collect over UPI for a ₹0 total; never emit an `am=0.00` request.
+    // Any other invalid input (VPA, beneficiary, amount, reference) throws before the
+    // booking is persisted.
+    const upiUri =
+      req.amountInr === 0
+        ? null
+        : buildUpiPaymentUri({
+            upiId: req.upiId,
+            payeeName: req.payeeDisplayName,
+            amountInr: req.amountInr,
+            referenceCode: req.referenceCode
+          });
     return {
       providerId: "DIRECT_UPI",
       state: "PENDING",

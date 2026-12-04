@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ALL_ROLES } from "./roles.ts";
+import { UPI_VPA_REGEX, sanitizeUpiPayeeName } from "./upi.ts";
 
 export const eventQuerySchema = z.object({
   city: z.string().trim().min(1).max(120).optional(),
@@ -558,7 +559,7 @@ export const csvImportGuestsSchema = z.object({
 export const upiVpaSchema = z
   .string()
   .trim()
-  .regex(/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$/, "Enter a valid UPI ID (e.g. name@bank).");
+  .regex(UPI_VPA_REGEX, "Enter a valid UPI ID (e.g. name@bank).");
 
 export const upsertOrganiserPaymentProfileSchema = z
   .object({
@@ -576,7 +577,12 @@ export const upsertOrganiserPaymentProfileSchema = z
           message: "Valid UPI ID (VPA) is required when Direct UPI is enabled."
         });
       }
-      if (!val.payeeDisplayName || val.payeeDisplayName.trim().length < 2) {
+      // Must survive UPI payee-name sanitisation (letters, digits, space, dot, hyphen)
+      // with at least 2 letters/digits, or every UPI request for this organiser fails.
+      if (
+        !val.payeeDisplayName ||
+        sanitizeUpiPayeeName(val.payeeDisplayName).replace(/[^A-Za-z0-9]/g, "").length < 2
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["payeeDisplayName"],
