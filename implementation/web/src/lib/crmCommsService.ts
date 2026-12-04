@@ -551,7 +551,7 @@ export async function getOrganizerCrmProfiles(params: {
           paymentStatus: b.paymentStatus as never,
           paymentChannel: b.paymentChannel as never
         }) ||
-        (!isProductionRuntime() && b.status === "CONFIRMED_DEMO" && b.paymentStatus === "CONFIRMED")
+        (!isProductionRuntime() && (b.status === "CONFIRMED" || b.status === "CONFIRMED_DEMO") && b.paymentStatus === "CONFIRMED")
     );
     const lifetimeSpendInr = paidList.reduce((s, b) => s + Math.max(0, b.subtotalInr - b.discountInr), 0);
     const paidBookings = paidList.length;

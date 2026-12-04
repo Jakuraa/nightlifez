@@ -182,15 +182,38 @@ export function formatInr(amount: number): string {
 
 export const BOOKING_TRANSITIONS: Record<BookingStatus, readonly BookingStatus[]> = {
   PENDING_APPROVAL: ["APPROVED_AWAITING_PAYMENT", "REJECTED", "CANCELLED", "EXPIRED"],
-  APPROVED_AWAITING_PAYMENT: ["AWAITING_PAYMENT_VERIFICATION", "CONFIRMED_DEMO", "CANCELLED", "EXPIRED"],
-  AWAITING_PAYMENT_VERIFICATION: ["CONFIRMED_DEMO", "REJECTED", "CANCELLED", "EXPIRED"],
+  APPROVED_AWAITING_PAYMENT: ["AWAITING_PAYMENT_VERIFICATION", "CONFIRMED", "CONFIRMED_DEMO", "CANCELLED", "EXPIRED"],
+  AWAITING_PAYMENT_VERIFICATION: ["CONFIRMED", "CONFIRMED_DEMO", "REJECTED", "CANCELLED", "EXPIRED"],
   REJECTED: [],
   EXPIRED: [],
+  CONFIRMED: ["CANCELLED", "REFUND_PENDING"],
   CONFIRMED_DEMO: ["CANCELLED", "REFUND_PENDING"],
-  REFUND_PENDING: ["REFUNDED", "CONFIRMED_DEMO", "CANCELLED"],
+  REFUND_PENDING: ["REFUNDED", "CONFIRMED", "CONFIRMED_DEMO", "CANCELLED"],
   CANCELLED: ["REFUND_PENDING", "REFUNDED"],
   REFUNDED: []
 };
+
+export function isBookingConfirmedStatus(status: BookingStatus | string): boolean {
+  return status === "CONFIRMED" || status === "CONFIRMED_DEMO";
+}
+
+export function isRealPaidBooking(booking: {
+  status: BookingStatus | string;
+  paymentStatus?: string | null;
+  paymentChannel?: string | null;
+  paymentMode?: string | null;
+}): boolean {
+  if (!isBookingConfirmedStatus(booking.status)) return false;
+  if (booking.paymentStatus !== "CONFIRMED") return false;
+  if (
+    booking.paymentChannel === "ORGANISER_UPI" ||
+    booking.paymentChannel === "ORGANISER_CASH" ||
+    booking.paymentMode === "DIRECT_ORGANISER_UPI"
+  ) {
+    return true;
+  }
+  return booking.status === "CONFIRMED" && booking.paymentChannel !== "DEMO_SANDBOX";
+}
 
 export const REFUND_TRANSITIONS: Record<RefundStatus, readonly RefundStatus[]> = {
   REQUESTED: ["UNDER_REVIEW", "APPROVED", "REJECTED"],

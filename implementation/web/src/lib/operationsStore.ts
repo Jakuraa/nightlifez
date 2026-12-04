@@ -1957,7 +1957,7 @@ export async function getPlatformKpis() {
     listVenues(),
     listSupportCases()
   ]);
-  const confirmedBookings = bookings.filter((b) => b.status === "CONFIRMED_DEMO");
+  const confirmedBookings = bookings.filter((b) => b.status === "CONFIRMED" || b.status === "CONFIRMED_DEMO");
   const grossDemoVolumeInr = confirmedBookings.reduce((s, b) => s + b.totalInr, 0);
   const ticketsIssued = bookings.reduce((s, b) => s + (b.tickets?.length ?? b.items.reduce((a, i) => a + i.quantity, 0)), 0);
   const ticketsCheckedIn = bookings.reduce(

@@ -43,6 +43,7 @@ export type BookingStatus =
   | "AWAITING_PAYMENT_VERIFICATION"
   | "REJECTED"
   | "EXPIRED"
+  | "CONFIRMED"
   | "CONFIRMED_DEMO"
   | "CANCELLED"
   | "REFUND_PENDING"
@@ -975,7 +976,7 @@ export interface BookingRecord {
   gstInr: number;
   totalInr: number;
   status: BookingStatus;
-  paymentMode: "DEMO_NO_CHARGE";
+  paymentMode: "DEMO_NO_CHARGE" | "DIRECT_ORGANISER_UPI" | "ORGANISER_CASH";
   paymentStatus?: PaymentState;
   paymentRef?: string | null;
   paymentChannel?: PaymentChannel;
@@ -1129,7 +1130,7 @@ export interface LedgerEntry {
     | "PROMOTER_REVERSAL";
   amountInr: number;
   currency: "INR";
-  mode: "DEMO_LEDGER";
+  mode: "DEMO_LEDGER" | "DIRECT_ORGANISER_UPI";
   note: string;
   createdAt: string;
 }

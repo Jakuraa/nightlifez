@@ -158,7 +158,7 @@ export interface OrganizerCommandCenterReport {
 
 function isPaidForReporting(b: BookingRecord): boolean {
   if (isEligibleRealPaidBooking(b)) return true;
-  if (!isProductionRuntime() && b.status === "CONFIRMED_DEMO" && b.paymentStatus === "CONFIRMED") return true;
+  if (!isProductionRuntime() && (b.status === "CONFIRMED" || b.status === "CONFIRMED_DEMO") && b.paymentStatus === "CONFIRMED") return true;
   return false;
 }
 

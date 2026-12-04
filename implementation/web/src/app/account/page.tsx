@@ -229,7 +229,7 @@ export default function AccountPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fullName: fullName.trim(),
+        ...(fullName.trim() ? { fullName: fullName.trim() } : {}),
         email: email.trim() ? email.trim() : null,
         preferredCitySlug: citySlug
       })
@@ -244,6 +244,15 @@ export default function AccountPage() {
     setAuthStep("phone");
     await refreshAccount();
     setNotice("Profile completed! Your nightlifez account is ready.");
+  }
+
+  async function handleSkipOnboarding() {
+    setAuthError(null);
+    setChallenge(null);
+    setOtpCode("");
+    setAuthStep("phone");
+    await refreshAccount();
+    setNotice("Signed in with your verified phone number.");
   }
 
   async function handleSignOut(allSessions = false) {
@@ -268,7 +277,7 @@ export default function AccountPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fullName: fullName.trim(),
+        ...(fullName.trim() ? { fullName: fullName.trim() } : {}),
         email: email.trim() ? email.trim() : null,
         preferredCitySlug: citySlug,
         favoriteCategories
@@ -365,17 +374,16 @@ export default function AccountPage() {
             <span className="inline-block rounded-full bg-[#dcfce7] px-3 py-1 text-[11px] font-bold text-[#16a34a]">
               Phone Verified · {session.user.phone}
             </span>
-            <h1 className="mt-3 text-2xl font-extrabold text-[#111319]">Complete your profile</h1>
+            <h1 className="mt-3 text-2xl font-extrabold text-[#111319]">Complete your profile (Optional)</h1>
             <p className="mt-1 text-xs text-[#5e6473]">
-              Add your name so organisers and venues can issue your passes. Email is optional.
+              Name and email are optional — you can skip for now and continue with only your verified phone number.
             </p>
             <form onSubmit={handleCompleteOnboarding} className="mt-5 space-y-4">
               <label className="block text-xs font-bold text-[#5e6473]">
-                Full Name
+                Full Name (Optional)
                 <input
                   type="text"
-                  required
-                  minLength={2}
+                  maxLength={80}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Asha Rao"
@@ -411,12 +419,22 @@ export default function AccountPage() {
                   {authError}
                 </p>
               ) : null}
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-[#5b3df5] px-6 py-3 text-sm font-bold text-white hover:bg-[#4328d6]"
-              >
-                Finish &amp; Continue
-              </button>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-[#5b3df5] px-6 py-3 text-sm font-bold text-white hover:bg-[#4328d6]"
+                >
+                  Finish &amp; Continue
+                </button>
+                <button
+                  type="button"
+                  data-testid="skip-onboarding-btn"
+                  onClick={() => void handleSkipOnboarding()}
+                  className="w-full rounded-xl border border-[#e4e6f0] bg-[#f8f9fc] px-6 py-2.5 text-xs font-bold text-[#111319] hover:border-[#111319]"
+                >
+                  Skip for now
+                </button>
+              </div>
             </form>
           </section>
         ) : !session.user ? (

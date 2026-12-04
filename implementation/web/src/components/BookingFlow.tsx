@@ -493,6 +493,8 @@ export function BookingFlow({
             ? "REQUEST SUBMITTED · AWAITING ORGANISER APPROVAL (₹0 CHARGED)"
             : isAwaitingUpi
             ? upiVerificationStepLabel
+            : confirmedBooking.status === "CONFIRMED"
+            ? "PAID / PAYMENT VERIFIED"
             : "DEMO RESERVATION CONFIRMED · NO CHARGE"}
         </span>
         <h2 className="mt-3 text-2xl font-extrabold text-[#111319]">
@@ -523,7 +525,7 @@ export function BookingFlow({
             <span>{formatInr(confirmedBooking.convenienceFeeInr + confirmedBooking.gstInr)}</span>
           </div>
           <div className="flex justify-between border-t border-[#e4e6f0] pt-2 text-base font-extrabold">
-            <span>Total {isAwaitingUpi ? "Payable via UPI" : "Demo Value"}</span>
+            <span>Total {isAwaitingUpi ? "Payable via UPI" : confirmedBooking.status === "CONFIRMED" ? "Paid" : "Demo Value"}</span>
             <span>{formatInr(confirmedBooking.totalInr)}</span>
           </div>
         </div>

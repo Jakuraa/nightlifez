@@ -946,7 +946,13 @@ export async function listBookings(filters?: {
     gstInr: Number(r.gst_inr),
     totalInr: Number(r.total_inr),
     status: r.status as BookingRecord["status"],
-    paymentMode: "DEMO_NO_CHARGE",
+    paymentMode:
+      (r.payment_mode as BookingRecord["paymentMode"]) ??
+      (r.payment_channel === "ORGANISER_UPI"
+        ? "DIRECT_ORGANISER_UPI"
+        : r.payment_channel === "ORGANISER_CASH"
+        ? "ORGANISER_CASH"
+        : "DEMO_NO_CHARGE"),
     paymentStatus: (r.payment_status as BookingRecord["paymentStatus"]) ?? "CONFIRMED",
     paymentRef: r.payment_ref ? String(r.payment_ref) : null,
     paymentChannel: (r.payment_channel as BookingRecord["paymentChannel"]) ?? "DEMO_SANDBOX",
@@ -1259,7 +1265,7 @@ export async function createDemoBooking(
         : isDirectUpi
         ? "AWAITING_PAYMENT_VERIFICATION"
         : "CONFIRMED_DEMO",
-      paymentMode: "DEMO_NO_CHARGE",
+      paymentMode: isDirectUpi ? "DIRECT_ORGANISER_UPI" : "DEMO_NO_CHARGE",
       paymentStatus: deferTickets ? "PENDING" : "CONFIRMED",
       paymentRef: paymentAttempt.transactionRef,
       paymentChannel: isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
@@ -1485,7 +1491,7 @@ export async function createDemoBooking(
          event_title, venue_name, date_label, offer_code, subtotal_inr, discount_inr,
          convenience_fee_inr, gst_inr, total_inr, status, payment_mode, payment_status, payment_ref,
          approval_status, booking_source, payment_channel, payment_expires_at, referral_code
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'DEMO_NO_CHARGE',$22,$23,$24,'ONLINE',$25,$26,$27)
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,'ONLINE',$26,$27,$28)
        RETURNING created_at`,
       [
         bookingId,
@@ -1513,6 +1519,7 @@ export async function createDemoBooking(
           : isDirectUpi
           ? "AWAITING_PAYMENT_VERIFICATION"
           : "CONFIRMED_DEMO",
+        isDirectUpi ? "DIRECT_ORGANISER_UPI" : "DEMO_NO_CHARGE",
         deferTickets ? "PENDING" : "CONFIRMED",
         paymentAttempt.transactionRef,
         requiresApproval ? "PENDING_APPROVAL" : "NOT_REQUIRED",
@@ -1649,7 +1656,7 @@ export async function createDemoBooking(
         : isDirectUpi
         ? "AWAITING_PAYMENT_VERIFICATION"
         : "CONFIRMED_DEMO",
-      paymentMode: "DEMO_NO_CHARGE",
+      paymentMode: isDirectUpi ? "DIRECT_ORGANISER_UPI" : "DEMO_NO_CHARGE",
       paymentStatus: deferTickets ? "PENDING" : "CONFIRMED",
       paymentRef: paymentAttempt.transactionRef,
       paymentChannel: isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
@@ -1714,7 +1721,7 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
     existing.status = "CANCELLED";
     existing.cancellationReason = reason ?? "Cancelled by attendee";
     existing.cancelledAt = nowIso;
-    if (prevStatus === "CONFIRMED_DEMO" || prevStatus === "AWAITING_PAYMENT_VERIFICATION") {
+    if (prevStatus === "CONFIRMED" || prevStatus === "CONFIRMED_DEMO" || prevStatus === "AWAITING_PAYMENT_VERIFICATION") {
       const evt = store.events.find((e) => e.id === existing.eventId);
       if (evt) {
         for (const item of existing.items) {
@@ -1753,7 +1760,7 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
         "UPDATE tickets SET status = 'CANCELLED' WHERE booking_id = $1 AND status = 'VALID'",
         [id]
       );
-      if (currentStatus === "CONFIRMED_DEMO" || currentStatus === "AWAITING_PAYMENT_VERIFICATION") {
+      if (currentStatus === "CONFIRMED" || currentStatus === "CONFIRMED_DEMO" || currentStatus === "AWAITING_PAYMENT_VERIFICATION") {
         for (const item of itemRes.rows) {
           await client.query(
             "UPDATE ticket_tiers SET remaining_quota = remaining_quota + $1 WHERE id = $2",
@@ -1785,7 +1792,7 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
       gstInr: Number(row.gst_inr),
       totalInr: Number(row.total_inr),
       status: "CANCELLED",
-      paymentMode: "DEMO_NO_CHARGE",
+      paymentMode: (row.payment_mode as BookingRecord["paymentMode"]) ?? "DEMO_NO_CHARGE",
       paymentStatus: (row.payment_status as BookingRecord["paymentStatus"]) ?? "CANCELLED",
       cancellationReason: reason ?? "Cancelled by attendee",
       cancelledAt: nowIso,
@@ -1959,7 +1966,11 @@ export async function decideRefundRequest(
         });
         await reverseCommissionForBookingTx(booking.id, `Refund processed (${refund.id})`);
       } else if (input.status === "REJECTED") {
-        booking.status = "CONFIRMED_DEMO";
+        const isPaid =
+          booking.paymentChannel === "ORGANISER_UPI" ||
+          booking.paymentChannel === "ORGANISER_CASH" ||
+          booking.paymentMode === "DIRECT_ORGANISER_UPI";
+        booking.status = isPaid ? "CONFIRMED" : "CONFIRMED_DEMO";
       }
     }
     await recordAuditLog({
@@ -2021,7 +2032,16 @@ export async function decideRefundRequest(
       );
       await reverseCommissionForBookingTx(bookingId, `Refund processed (${refundId})`, client);
     } else if (input.status === "REJECTED") {
-      await client.query("UPDATE bookings SET status = 'CONFIRMED_DEMO' WHERE id = $1", [bookingId]);
+      await client.query(
+        `UPDATE bookings
+         SET status = CASE
+           WHEN payment_channel IN ('ORGANISER_UPI', 'ORGANISER_CASH') OR payment_mode = 'DIRECT_ORGANISER_UPI'
+             THEN 'CONFIRMED'
+           ELSE 'CONFIRMED_DEMO'
+         END
+         WHERE id = $1`,
+        [bookingId]
+      );
     }
     await client.query("COMMIT");
 

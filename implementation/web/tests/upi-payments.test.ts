@@ -145,11 +145,24 @@ test("organiser UPI payment flow: zero tickets before approval, claim never auto
       { decision: "APPROVE", expectedAmountInr: booking.totalInr },
       orgOwnerActor
     );
-    assert.equal(approved.status, "CONFIRMED_DEMO");
+    assert.equal(approved.status, "CONFIRMED");
+    assert.equal(approved.paymentChannel, "ORGANISER_UPI");
+    assert.equal(approved.paymentMode, "DIRECT_ORGANISER_UPI");
     assert.equal(approved.paymentStatus, "CONFIRMED");
     assert.equal(approved.paymentVerifiedBy, orgOwnerActor.id);
+    assert.ok(approved.paymentVerifiedAt);
+    assert.equal(approved.paymentRef, "UTR412900001122");
     assert.equal(approved.tickets?.length, 2);
     assert.ok(approved.tickets?.every((t) => t.qrToken.startsWith("NLZ1.")));
+
+    assert.ok(
+      store.ledger.some((l) => l.bookingId === booking.id && l.entryType === "TICKET_SALE"),
+      "Expected TICKET_SALE ledger entry on verified Direct UPI booking"
+    );
+    assert.ok(
+      store.auditLogs.some((a) => a.action === "PAYMENT_CLAIM_SUBMITTED" && a.targetId === booking.id),
+      "Expected PAYMENT_CLAIM_SUBMITTED audit log"
+    );
 
     // Audit log recorded for approval
     assert.ok(
@@ -461,5 +474,137 @@ test("shared rate limiter enforces concurrent limits, window expiry, and ignores
     else process.env.VERCEL_ENV = prevVercelEnv;
     if (prevDb === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = prevDb;
+  }
+});
+
+test("UTR claim normalizes reference, blocks same-org duplicates concurrently, allows cross-org same ref, and enforces verify permissions", async () => {
+  const { cancelDemoBooking, createRefundRequest, decideRefundRequest } = await import("../src/lib/repository.ts");
+  const { isRealPaidBooking } = await import("@nightlifez/shared");
+  const { upsertOrganiserEvent } = await import("../src/lib/operationsStore.ts");
+  const store = getMemoryStore();
+  const { events } = await listCitiesAndEvents({}, { includeNonPublished: true });
+  const org1Event = events.find((e) => e.organizationId === "org-nightlifez-originals" && e.tiers.some((t) => t.remainingQuota >= 6))!;
+  const org1 = org1Event.organizationId!;
+  const org2 = "org-harbor-collective";
+  const adminActor = { id: "usr-organiser-admin", email: "orgadmin@nightlifez.test", role: "organiser_admin" as const };
+  const ownerOrg2 = { id: "usr_org2_owner", email: "org2@nightlifez.test", role: "organiser_owner" as const };
+  const org2Event =
+    events.find((e) => e.organizationId === org2 && e.tiers.some((t) => t.remainingQuota >= 3)) ??
+    (await upsertOrganiserEvent(
+      {
+        organizationId: org2,
+        venueSlug: org1Event.venueSlug,
+        title: `Harbor Direct UPI Test ${Date.now()}`,
+        category: "music",
+        citySlug: org1Event.citySlug,
+        dateLabel: org1Event.dateLabel,
+        startsAt: org1Event.startsAt,
+        endsAt: org1Event.endsAt,
+        lifecycleStatus: "PUBLISHED",
+        summary: "Cross-org Direct UPI uniqueness test event.",
+        tiers: [
+          {
+            sectionId: org1Event.tiers[0]!.sectionId,
+            name: "Harbor GA",
+            description: "GA",
+            priceInr: 799,
+            totalQuota: 20,
+            maxPerOrder: 4
+          }
+        ]
+      },
+      ownerOrg2
+    ));
+  assert.ok(org1Event && org2Event);
+
+  const tier1 = org1Event.tiers.find((t) => t.remainingQuota >= 6)!;
+  const tier2 = org2Event.tiers.find((t) => t.remainingQuota >= 3)!;
+
+  try {
+    await upsertOrganiserPaymentProfile(org1, { upiEnabled: true, upiId: "org1@okicici", payeeDisplayName: "Org One" }, adminActor);
+    await upsertOrganiserPaymentProfile(org2, { upiEnabled: true, upiId: "org2@okaxis", payeeDisplayName: "Org Two" }, ownerOrg2);
+
+    const b1 = await createDemoBooking(
+      { eventSlug: org1Event.slug, attendeeName: "Phone User", attendeeEmail: "", attendeePhone: "+919800112201", items: [{ tierId: tier1.id, quantity: 1 }], paymentChannel: "ORGANISER_UPI", idempotencyKey: `utr-c1-${Date.now()}` },
+      { userId: "usr_utr_1" }
+    );
+    const b2 = await createDemoBooking(
+      { eventSlug: org1Event.slug, attendeeName: "Phone User 2", attendeeEmail: "", attendeePhone: "+919800112202", items: [{ tierId: tier1.id, quantity: 1 }], paymentChannel: "ORGANISER_UPI", idempotencyKey: `utr-c2-${Date.now()}` },
+      { userId: "usr_utr_2" }
+    );
+    const bOtherOrg = await createDemoBooking(
+      { eventSlug: org2Event.slug, attendeeName: "Other Org User", attendeeEmail: "", attendeePhone: "+919800112203", items: [{ tierId: tier2.id, quantity: 1 }], paymentChannel: "ORGANISER_UPI", idempotencyKey: `utr-c3-${Date.now()}` },
+      { userId: "usr_utr_3" }
+    );
+
+    const utrSuffix = String(Date.now()).slice(-8);
+    const expectedUtr = `UTRCON${utrSuffix}`;
+
+    // Concurrent claims with whitespace/casing variations in same org -> 1 normalized pass, 1 Duplicate UTR rejection
+    const claimResults = await Promise.allSettled([
+      submitAttendeeUpiClaim(b1.id, { claimedPaid: true, transactionRef: `  utr con ${utrSuffix} ` }, "usr_utr_1"),
+      submitAttendeeUpiClaim(b2.id, { claimedPaid: true, transactionRef: expectedUtr }, "usr_utr_2")
+    ]);
+    assert.equal(
+      claimResults.filter((r) => r.status === "fulfilled").length,
+      1,
+      `Expected 1 fulfilled claim, got results: ${JSON.stringify(claimResults.map((r) => (r.status === "rejected" ? String(r.reason) : "ok")))}`
+    );
+    assert.equal(claimResults.filter((r) => r.status === "rejected").length, 1);
+    const succeededBooking = (claimResults.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<Awaited<ReturnType<typeof submitAttendeeUpiClaim>>>).value;
+    assert.equal(succeededBooking.paymentSubmittedRef, expectedUtr);
+
+    // Different organisation may accept its own claim reference even if same string
+    const otherClaim = await submitAttendeeUpiClaim(bOtherOrg.id, { claimedPaid: true, transactionRef: `utrcon${utrSuffix}` }, "usr_utr_3");
+    assert.equal(otherClaim.paymentSubmittedRef, expectedUtr);
+
+    // Unauthorized roles / wrong-org owner cannot approve payment
+    await assert.rejects(
+      () => verifyOrganiserUpiPayment(succeededBooking.id, { decision: "APPROVE" }, { id: "usr_att", email: null, role: "attendee" }),
+      /Forbidden/i
+    );
+    await assert.rejects(
+      () => verifyOrganiserUpiPayment(succeededBooking.id, { decision: "APPROVE" }, { id: "usr_staff", email: null, role: "checkin_staff" }),
+      /Forbidden/i
+    );
+    await assert.rejects(
+      () =>
+        verifyOrganiserUpiPayment(succeededBooking.id, { decision: "APPROVE" }, {
+          id: "usr_wrong_org",
+          email: "other@nightlifez.test",
+          role: "organiser_owner",
+          roleAssignments: [{ role: "organiser_owner", organizationId: org2, venueSlug: null, eventId: null }]
+        }),
+      /Forbidden/i
+    );
+
+    // Authorized organiser_admin approves -> CONFIRMED (real paid), NOT CONFIRMED_DEMO
+    const verified = await verifyOrganiserUpiPayment(
+      succeededBooking.id,
+      { decision: "APPROVE" },
+      {
+        ...adminActor,
+        roleAssignments: [{ role: "organiser_admin", organizationId: org1, venueSlug: null, eventId: null }]
+      }
+    );
+    assert.equal(verified.status, "CONFIRMED");
+    assert.equal(isRealPaidBooking(verified), true);
+    assert.equal(verified.tickets?.length, 1);
+
+    // Refund rejected on real paid booking restores CONFIRMED (never CONFIRMED_DEMO)
+    const refReq = await createRefundRequest({ bookingId: verified.id, reason: "Accidental tap" }, "usr_utr_1");
+    await decideRefundRequest(refReq.id, { status: "REJECTED", resolutionNote: "Denied" }, adminActor);
+    const afterReject = store.bookings.find((x) => x.id === verified.id)!;
+    assert.equal(afterReject.status, "CONFIRMED");
+
+    // Cancelling CONFIRMED booking restores quota and marks tickets CANCELLED
+    const quotaBeforeCancel = tier1.remainingQuota;
+    const cancelled = await cancelDemoBooking(verified.id, "Plan changed");
+    assert.equal(cancelled.status, "CANCELLED");
+    assert.equal(cancelled.tickets?.every((t) => t.status === "CANCELLED"), true);
+    assert.equal(tier1.remainingQuota, quotaBeforeCancel + 1);
+  } finally {
+    await upsertOrganiserPaymentProfile(org1, { upiEnabled: false, upiId: null, payeeDisplayName: null }, adminActor);
+    await upsertOrganiserPaymentProfile(org2, { upiEnabled: false, upiId: null, payeeDisplayName: null }, ownerOrg2);
   }
 });

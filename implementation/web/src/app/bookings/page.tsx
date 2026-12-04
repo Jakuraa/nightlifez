@@ -3,7 +3,15 @@
 import Link from "next/link";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-import { formatInr, SEED_CITIES, type BookingRecord, type EventRsvpRecord, type RefundRequest } from "@nightlifez/shared";
+import {
+  formatInr,
+  isBookingConfirmedStatus,
+  isRealPaidBooking,
+  SEED_CITIES,
+  type BookingRecord,
+  type EventRsvpRecord,
+  type RefundRequest
+} from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 
 function TicketQrGraphic({ code, token, eventTitle }: { code: string; token?: string; eventTitle?: string }) {
@@ -57,14 +65,21 @@ function TicketQrGraphic({ code, token, eventTitle }: { code: string; token?: st
 }
 
 function downloadBookingReceipt(b: BookingRecord) {
+  const realPaid = isRealPaidBooking(b);
+  const statusDisplay = realPaid
+    ? "PAID / PAYMENT VERIFIED"
+    : b.status === "CONFIRMED_DEMO"
+    ? "DEMO / NO CHARGE"
+    : b.status;
   const lines = [
     `nightlifez · Digital Ticket & Receipt`,
     `Reference: ${b.referenceCode}`,
     `Event: ${b.eventTitle}`,
     `Date: ${b.dateLabel}`,
     `Venue: ${b.venueName}`,
-    `Status: ${b.status}`,
-    `Total: ${formatInr(b.totalInr)} (Fees/GST: ${formatInr(b.convenienceFeeInr + b.gstInr)})`,
+    `Status: ${statusDisplay}`,
+    `Amount ${realPaid ? "Paid" : "Value"}: ${formatInr(b.totalInr)} (Fees/GST: ${formatInr(b.convenienceFeeInr + b.gstInr)})`,
+    ...(b.paymentRef ? [`Payment Ref: ${b.paymentRef}`] : []),
     `Items:`,
     ...b.items.map((it) => `  - ${it.quantity} x ${it.tierName} (${formatInr(it.unitPriceInr)})`),
     ...(b.tickets ?? []).map((t) => `Pass: ${t.ticketCode} [${t.status}]`)
@@ -199,8 +214,12 @@ export default function BookingsPage() {
 
   const visibleBookings = bookings.filter((b) =>
     tab === "upcoming"
-      ? b.status === "CONFIRMED_DEMO" || b.status === "REFUND_PENDING"
-      : b.status === "CANCELLED" || b.status === "REFUNDED"
+      ? isBookingConfirmedStatus(b.status) ||
+        b.status === "REFUND_PENDING" ||
+        b.status === "AWAITING_PAYMENT_VERIFICATION" ||
+        b.status === "PENDING_APPROVAL" ||
+        b.status === "APPROVED_AWAITING_PAYMENT"
+      : b.status === "CANCELLED" || b.status === "REFUNDED" || b.status === "REJECTED" || b.status === "EXPIRED"
   );
 
   return (
@@ -223,7 +242,7 @@ export default function BookingsPage() {
                 tab === "upcoming" ? "bg-[#5b3df5] text-white" : "text-[#5e6473]"
               }`}
             >
-              Tickets ({bookings.filter((b) => b.status === "CONFIRMED_DEMO" || b.status === "REFUND_PENDING" || b.status === "PENDING_APPROVAL" || b.status === "AWAITING_PAYMENT_VERIFICATION").length})
+              Tickets ({bookings.filter((b) => isBookingConfirmedStatus(b.status) || b.status === "REFUND_PENDING" || b.status === "PENDING_APPROVAL" || b.status === "APPROVED_AWAITING_PAYMENT" || b.status === "AWAITING_PAYMENT_VERIFICATION").length})
             </button>
             <button
               type="button"
@@ -376,7 +395,7 @@ export default function BookingsPage() {
         ) : visibleBookings.length === 0 ? (
           <div className="rounded-3xl border border-[#e4e6f0] bg-white p-8 text-center">
             <p className="text-sm text-[#5e6473]">
-              No {tab === "upcoming" ? "active" : "cancelled or refunded"} demo bookings found.
+              No {tab === "upcoming" ? "active" : "cancelled or refunded"} bookings found.
             </p>
             <Link
               href="/events"
@@ -389,31 +408,51 @@ export default function BookingsPage() {
           <div className="space-y-4">
             {visibleBookings.map((b) => {
               const linkedRefund = refunds.find((r) => r.bookingId === b.id);
+              const realPaid = isRealPaidBooking(b);
+              const isConfirmed = isBookingConfirmedStatus(b.status);
+              const badgeLabel = realPaid
+                ? "PAID / PAYMENT VERIFIED"
+                : b.status === "CONFIRMED_DEMO"
+                ? "DEMO / NO CHARGE"
+                : b.status === "AWAITING_PAYMENT_VERIFICATION"
+                ? b.paymentSubmittedAt
+                  ? "PAYMENT CLAIMED · AWAITING VERIFICATION"
+                  : "PENDING DIRECT UPI PAYMENT"
+                : b.status;
               return (
                 <div
                   key={b.id}
+                  data-testid={`booking-card-${b.referenceCode}`}
                   className="rounded-3xl border border-[#e4e6f0] bg-white p-5 shadow-sm"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 flex-1">
                       <span
+                        data-testid={`booking-status-badge-${b.referenceCode}`}
                         className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          b.status === "CONFIRMED_DEMO"
+                          isConfirmed
                             ? "bg-[#dcfce7] text-[#16a34a]"
-                            : b.status === "REFUND_PENDING"
+                            : b.status === "REFUND_PENDING" || b.status === "AWAITING_PAYMENT_VERIFICATION" || b.status === "PENDING_APPROVAL"
                             ? "bg-[#fef3c7] text-[#d97706]"
                             : "bg-[#fee2e2] text-[#dc2626]"
                         }`}
                       >
-                        {b.status}
+                        {badgeLabel}
                       </span>
                       <h2 className="mt-2 text-lg font-extrabold text-[#111319]">{b.eventTitle}</h2>
                       <p className="text-xs text-[#5e6473]">
                         {b.dateLabel} · {b.venueName}
                       </p>
                       <p className="mt-1 text-xs font-bold text-[#111319]">
-                        {b.attendeeName} ({b.attendeeEmail}) · Ref {b.referenceCode}
+                        {b.attendeeName}
+                        {b.attendeeEmail ? ` (${b.attendeeEmail})` : b.attendeePhone ? ` (${b.attendeePhone})` : ""} · Ref {b.referenceCode}
                       </p>
+                      {realPaid && b.paymentRef ? (
+                        <p className="mt-1 font-mono text-[11px] text-[#16a34a]">
+                          Verified Ref: {b.paymentRef}
+                          {b.paymentVerifiedAt ? ` · ${new Date(b.paymentVerifiedAt).toLocaleString()}` : ""}
+                        </p>
+                      ) : null}
                       <div className="mt-3 space-y-1 text-xs text-[#5e6473]">
                         {b.items.map((item) => (
                           <div key={item.tierId}>
@@ -428,7 +467,7 @@ export default function BookingsPage() {
                       ) : null}
                     </div>
 
-                    {b.status === "CONFIRMED_DEMO" ? (
+                    {isConfirmed ? (
                       <TicketQrGraphic
                         code={b.tickets?.[0]?.ticketCode ?? b.referenceCode}
                         token={b.tickets?.[0]?.qrToken}
@@ -469,10 +508,24 @@ export default function BookingsPage() {
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e6f0] pt-3">
                     <div>
-                      <span className="text-base font-extrabold text-[#111319]">
+                      <span
+                        data-testid={`booking-amount-${b.referenceCode}`}
+                        className="text-base font-extrabold text-[#111319]"
+                      >
                         {formatInr(b.totalInr)}
                       </span>
-                      <span className="ml-2 text-[11px] text-[#5e6473]">Sandbox total (no charge)</span>
+                      <span
+                        data-testid={`booking-payment-label-${b.referenceCode}`}
+                        className={`ml-2 text-[11px] font-semibold ${realPaid ? "text-[#16a34a]" : "text-[#5e6473]"}`}
+                      >
+                        {realPaid
+                          ? b.paymentChannel === "ORGANISER_CASH"
+                            ? "Paid · Box Office Cash"
+                            : "Paid via Direct UPI"
+                          : b.status === "AWAITING_PAYMENT_VERIFICATION"
+                          ? "Awaiting Direct UPI verification"
+                          : "DEMO / NO CHARGE (Simulated booking)"}
+                      </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
@@ -488,7 +541,7 @@ export default function BookingsPage() {
                       >
                         Event Details
                       </Link>
-                      {b.status === "CONFIRMED_DEMO" ? (
+                      {isConfirmed ? (
                         <>
                           <input
                             type="text"

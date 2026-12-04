@@ -164,7 +164,7 @@ export default function AndroidAccountScreen() {
     setSubmitting(true);
     try {
       await updateProfile({
-        fullName: fullName.trim(),
+        ...(fullName.trim() ? { fullName: fullName.trim() } : {}),
         email: email.trim() ? email.trim() : null,
         preferredCitySlug: citySlug
       });
@@ -179,6 +179,14 @@ export default function AndroidAccountScreen() {
     }
   }
 
+  function handleSkipOnboarding() {
+    setErrorMsg(null);
+    setChallenge(null);
+    setOtpCode("");
+    setAuthStep("phone");
+    setStatusMsg("Signed in with verified phone number.");
+  }
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {configError ? (
@@ -189,10 +197,10 @@ export default function AndroidAccountScreen() {
       {authStep === "onboarding" && session.user ? (
         <View style={styles.card}>
           <Text style={styles.badge}>PHONE VERIFIED · {session.user.phone}</Text>
-          <Text style={styles.title}>Complete your profile</Text>
-          <Text style={styles.meta}>Add your name for passes and check-in. Email is optional.</Text>
+          <Text style={styles.title}>Complete your profile (Optional)</Text>
+          <Text style={styles.meta}>Name and email are optional — you can skip for now and continue with your verified phone.</Text>
 
-          <Text style={styles.label}>Full Name</Text>
+          <Text style={styles.label}>Full Name (Optional)</Text>
           <TextInput
             value={fullName}
             onChangeText={setFullName}
@@ -216,11 +224,19 @@ export default function AndroidAccountScreen() {
           {statusMsg ? <Text style={styles.savedNote}>{statusMsg}</Text> : null}
 
           <Pressable
-            disabled={submitting || fullName.trim().length < 2}
+            disabled={submitting}
             onPress={() => void handleCompleteOnboarding()}
             style={styles.saveBtn}
           >
             <Text style={styles.saveBtnText}>Finish &amp; Continue</Text>
+          </Pressable>
+
+          <Pressable
+            disabled={submitting}
+            onPress={handleSkipOnboarding}
+            style={[styles.secondaryBtn, { marginTop: 8 }]}
+          >
+            <Text style={styles.secondaryBtnText}>Skip for now</Text>
           </Pressable>
         </View>
       ) : !session.user ? (

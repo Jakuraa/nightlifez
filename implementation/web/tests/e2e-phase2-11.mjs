@@ -140,10 +140,14 @@ async function runPhase2to11E2E() {
     assert.ok(/Pay with UPI/i.test(upiCtaText), "Mobile primary CTA must be Pay with UPI");
     const upiHref = await androidPage.getByTestId("upi-deep-link").getAttribute("href");
     assert.ok(upiHref?.startsWith("upi://pay?"), "Android checkout must render upi://pay Intent link");
+    await androidPage.getByTestId("copy-upi-id-btn").waitFor({ timeout: 3000 });
     await androidPage.getByTestId("upi-deep-link").dispatchEvent("click");
+    await androidPage.evaluate(() => window.dispatchEvent(new Event("focus")));
     await androidPage.getByTestId("upi-intent-pending").waitFor({ timeout: 3000 });
     const pendingText = await androidPage.getByTestId("upi-intent-pending").innerText();
-    assert.ok(/does not auto-confirm/i.test(pendingText), "Returning from UPI app must stay pending verification");
+    assert.ok(/PENDING Verification|does not auto-confirm/i.test(pendingText), "Returning from UPI app must stay pending verification");
+    const badgeStatus = await androidPage.getByTestId("upi-verification-status").innerText();
+    assert.ok(/PENDING_PAYMENT/i.test(badgeStatus), "Status badge must remain PENDING_PAYMENT on app return");
     await androidPage.getByTestId("upi-fallback-toggle").click();
     await androidPage.getByTestId("upi-fallback-panel").waitFor({ timeout: 3000 });
     await androidCtx.close();

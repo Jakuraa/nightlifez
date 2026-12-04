@@ -60,6 +60,16 @@ async function run() {
     await page.waitForURL("**/admin");
     await page.getByText(/Governance, Moderation, Finance & Audit Console/i).waitFor({ timeout: 8000 });
 
+    // 5. New non-QA phone request never exposes synthetic preview OTP in UI
+    await page.goto(`${BASE_URL}/account`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Sign Out", exact: true }).click();
+    await page.locator("#nlz-phone-input").waitFor({ timeout: 8000 });
+    const freshPhone = `98${Math.floor(10000000 + Math.random() * 89999999)}`;
+    await page.locator("#nlz-phone-input").fill(freshPhone);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByText(/Verify via WhatsApp OTP/i).waitFor({ timeout: 8000 });
+    assert.equal(await page.getByTestId("preview-synthetic-otp").count(), 0);
+
     console.log("Playwright OTP login journeys passed.");
   } finally {
     await browser.close();

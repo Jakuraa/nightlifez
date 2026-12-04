@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
-import { buildUpiPaymentUri, type PaymentOrderRecord, type TicketPass } from "@nightlifez/shared";
+import {
+  buildUpiPaymentUri,
+  canTransitionBookingStatus,
+  isBookingConfirmedStatus,
+  isValidUpiVpa,
+  type PaymentOrderRecord,
+  type TicketPass
+} from "@nightlifez/shared";
 import { signQrPayload } from "./auth.ts";
 import { recordAuditLog } from "./authStore.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
@@ -219,10 +226,10 @@ export async function confirmBookingFromVerifiedPayment(params: {
     const store = getMemoryStore();
     const booking = store.bookings.find((b) => b.id === params.bookingId);
     if (!booking) throw new Error("Booking not found.");
-    if (booking.status === "CONFIRMED_DEMO" && booking.paymentStatus === "CONFIRMED") {
+    if (isBookingConfirmedStatus(booking.status) && booking.paymentStatus === "CONFIRMED") {
       return; // Idempotent already confirmed
     }
-    if (booking.status === "CANCELLED" || booking.status === "REFUNDED" || booking.status === "EXPIRED") {
+    if (!canTransitionBookingStatus(booking.status, "CONFIRMED") && booking.status !== "AWAITING_PAYMENT_VERIFICATION") {
       throw new Error(`Cannot confirm booking in ${booking.status} state.`);
     }
     const existingTickets = store.tickets.filter((t) => t.bookingId === booking.id);
@@ -257,11 +264,59 @@ export async function confirmBookingFromVerifiedPayment(params: {
       }
       store.tickets.push(...tickets);
     }
-    booking.status = "CONFIRMED_DEMO";
+    const isSimulatedSandbox = booking.paymentChannel === "DEMO_SANDBOX" && isDemoMode();
+    booking.status = isSimulatedSandbox ? "CONFIRMED_DEMO" : "CONFIRMED";
     booking.paymentStatus = "CONFIRMED";
+    booking.paymentMode = isSimulatedSandbox ? "DEMO_NO_CHARGE" : "DIRECT_ORGANISER_UPI";
+    booking.paymentChannel = booking.paymentChannel ?? "ORGANISER_UPI";
     booking.paymentRef = params.providerPaymentId;
     booking.paymentVerifiedAt = nowIso;
     booking.paymentVerifiedBy = params.verifiedBy;
+    const netSale = Math.max(0, booking.subtotalInr - booking.discountInr);
+    if (!store.ledger.some((l) => l.bookingId === booking.id && l.entryType === "TICKET_SALE")) {
+      const ledgerMode = isDemoMode() ? "DEMO_LEDGER" : "DIRECT_ORGANISER_UPI";
+      store.ledger.unshift(
+        {
+          id: `led_${crypto.randomUUID().slice(0, 10)}`,
+          organizationId: booking.organizationId ?? null,
+          bookingId: booking.id,
+          refundId: null,
+          settlementId: null,
+          entryType: "TICKET_SALE",
+          amountInr: netSale,
+          currency: "INR",
+          mode: ledgerMode,
+          note: `Direct UPI verified sale ${booking.referenceCode}`,
+          createdAt: nowIso
+        },
+        {
+          id: `led_${crypto.randomUUID().slice(0, 10)}`,
+          organizationId: booking.organizationId ?? null,
+          bookingId: booking.id,
+          refundId: null,
+          settlementId: null,
+          entryType: "PLATFORM_FEE",
+          amountInr: booking.convenienceFeeInr,
+          currency: "INR",
+          mode: ledgerMode,
+          note: `Platform convenience fee ${booking.referenceCode}`,
+          createdAt: nowIso
+        },
+        {
+          id: `led_${crypto.randomUUID().slice(0, 10)}`,
+          organizationId: booking.organizationId ?? null,
+          bookingId: booking.id,
+          refundId: null,
+          settlementId: null,
+          entryType: "GST",
+          amountInr: booking.gstInr,
+          currency: "INR",
+          mode: ledgerMode,
+          note: `GST on platform fee ${booking.referenceCode}`,
+          createdAt: nowIso
+        }
+      );
+    }
     await evaluateCommissionForBookingTx(booking);
     return;
   }
@@ -274,11 +329,11 @@ export async function confirmBookingFromVerifiedPayment(params: {
     if (bRes.rowCount === 0) throw new Error("Booking not found.");
     const bRow = bRes.rows[0];
     const currentStatus = String(bRow.status);
-    if (currentStatus === "CONFIRMED_DEMO" && String(bRow.payment_status) === "CONFIRMED") {
+    if (isBookingConfirmedStatus(currentStatus) && String(bRow.payment_status) === "CONFIRMED") {
       await client.query("COMMIT");
       return; // Idempotent
     }
-    if (currentStatus === "CANCELLED" || currentStatus === "REFUNDED" || currentStatus === "EXPIRED") {
+    if (currentStatus === "CANCELLED" || currentStatus === "REFUNDED" || currentStatus === "EXPIRED" || currentStatus === "REJECTED") {
       throw new Error(`Cannot confirm booking in ${currentStatus} state.`);
     }
 
@@ -321,12 +376,16 @@ export async function confirmBookingFromVerifiedPayment(params: {
       }
     }
 
+    const isSimulatedSandbox = String(bRow.payment_channel ?? "") === "DEMO_SANDBOX" && isDemoMode();
+    const targetStatus = isSimulatedSandbox ? "CONFIRMED_DEMO" : "CONFIRMED";
+    const targetMode = isSimulatedSandbox ? "DEMO_NO_CHARGE" : "DIRECT_ORGANISER_UPI";
     await client.query(
       `UPDATE bookings
-       SET status = 'CONFIRMED_DEMO', payment_status = 'CONFIRMED',
+       SET status = $5, payment_status = 'CONFIRMED',
+           payment_mode = $6, payment_channel = COALESCE(payment_channel, 'ORGANISER_UPI'),
            payment_ref = $2, payment_verified_at = $3, payment_verified_by = $4
        WHERE id = $1`,
-      [params.bookingId, params.providerPaymentId, nowIso, params.verifiedBy]
+      [params.bookingId, params.providerPaymentId, nowIso, params.verifiedBy, targetStatus, targetMode]
     );
     await client.query(
       `INSERT INTO payment_records (id, booking_id, provider, mode, amount_inr, state, transaction_ref, created_at)
@@ -335,12 +394,38 @@ export async function confirmBookingFromVerifiedPayment(params: {
         `pay_${crypto.randomUUID().slice(0, 10)}`,
         params.bookingId,
         params.providerLabel,
-        isDemoMode() ? "DEMO_NO_CHARGE" : "DIRECT_ORGANISER_UPI",
+        targetMode,
         Number(bRow.total_inr),
         params.providerPaymentId,
         nowIso
       ]
     );
+    const existingLedger = await client.query(
+      "SELECT id FROM ledger_entries WHERE booking_id = $1 AND entry_type = 'TICKET_SALE' LIMIT 1",
+      [params.bookingId]
+    );
+    if ((existingLedger.rowCount ?? 0) === 0) {
+      const netSale = Math.max(0, Number(bRow.subtotal_inr ?? bRow.total_inr) - Number(bRow.discount_inr ?? 0));
+      const pgLedgerMode = isDemoMode() ? "DEMO_LEDGER" : "DIRECT_ORGANISER_UPI";
+      await client.query(
+        `INSERT INTO ledger_entries (id, organization_id, booking_id, entry_type, amount_inr, mode, note)
+         VALUES ($1,$2,$3,'TICKET_SALE',$4,$5,$6), ($7,$2,$3,'PLATFORM_FEE',$8,$5,$9), ($10,$2,$3,'GST',$11,$5,$12)`,
+        [
+          `led_${crypto.randomUUID().slice(0, 10)}`,
+          bRow.organization_id ? String(bRow.organization_id) : null,
+          params.bookingId,
+          netSale,
+          pgLedgerMode,
+          `Direct UPI verified sale ${String(bRow.reference_code)}`,
+          `led_${crypto.randomUUID().slice(0, 10)}`,
+          Number(bRow.convenience_fee_inr ?? 0),
+          `Platform convenience fee ${String(bRow.reference_code)}`,
+          `led_${crypto.randomUUID().slice(0, 10)}`,
+          Number(bRow.gst_inr ?? 0),
+          `GST on platform fee ${String(bRow.reference_code)}`
+        ]
+      );
+    }
     await client.query("COMMIT");
 
     const refreshed = (await listBookings({ eventId: String(bRow.event_id) })).find((b) => b.id === params.bookingId);

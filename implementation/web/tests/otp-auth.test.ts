@@ -261,4 +261,32 @@ test("new phone-first onboarding creates attendee account and prevents duplicate
     () => updateUserProfile(verified.user!.id, { phone: "+919876500001" }),
     /already linked/i
   );
+
+  // Skip profile completion: brand-new phone-only user can immediately authenticate session & book without name/email
+  const ip2 = `10.5.0.${Math.floor(Math.random() * 200) + 1}`;
+  const skipPhone = `98444${Math.floor(10000 + Math.random() * 89999)}`;
+  const req2 = await requestOtpChallenge({ phone: skipPhone, countryCode: "+91" }, ip2);
+  const sent2 = getMockSmsLog().find((m) => m.requestId === req2.challengeId);
+  assert.ok(sent2);
+  const verifiedSkip = await verifyOtpChallenge({ challengeId: req2.challengeId, code: sent2.code });
+  assert.equal(verifiedSkip.isNewUser, true);
+  assert.equal(verifiedSkip.needsOnboarding, true);
+  assert.ok(verifiedSkip.user?.id && verifiedSkip.user?.phoneVerifiedAt, "Phone-only signup must immediately authenticate verified phone user");
+
+  const { createDemoBooking } = await import("../src/lib/repository.ts");
+  const phoneOnlyBooking = await createDemoBooking(
+    {
+      eventSlug: "solstice-soundwave-bengaluru-2026",
+      attendeeName: "",
+      attendeeEmail: "",
+      attendeePhone: `+91${skipPhone}`,
+      simulatePaymentOutcome: "CONFIRMED",
+      paymentChannel: "DEMO_SANDBOX",
+      items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
+    },
+    { userId: verifiedSkip.user!.id }
+  );
+  assert.equal(phoneOnlyBooking.attendeeName, "Verified Guest");
+  assert.equal(phoneOnlyBooking.attendeePhone, `+91${skipPhone}`);
+  assert.equal(phoneOnlyBooking.status, "CONFIRMED_DEMO");
 });

@@ -83,7 +83,7 @@ async function runDesktopFlow(browser) {
   const card = page.locator("div.rounded-xl.bg-\\[\\#f6f7fb\\]", { hasText: referenceCode }).first();
   await card.getByRole("button", { name: /Verify & Approve/i }).click();
   await page.getByText(new RegExp(`Payment verified for ${referenceCode}`, "i")).waitFor({ timeout: 10000 });
-  await card.getByText("CONFIRMED_DEMO").waitFor({ timeout: 10000 });
+  await card.getByText("CONFIRMED", { exact: true }).waitFor({ timeout: 10000 });
 
   // 5. Unauthenticated ?email=, ?walletToken=, and x-wallet-token header must be rejected (401)
   const unauthRes = await fetch(
@@ -111,7 +111,9 @@ async function runDesktopFlow(browser) {
   assert.ok(walletHref?.startsWith("/bookings#walletToken="), "Expected fragment #walletToken= link for guest booking");
   await attPage.goto(`${BASE_URL}${walletHref}`, { waitUntil: "domcontentloaded" });
   await attPage.getByText(referenceCode).waitFor({ timeout: 10000 });
-  await attPage.getByText(/CONFIRMED/i).first().waitFor({ timeout: 5000 });
+  await attPage.getByTestId(`booking-status-badge-${referenceCode}`).getByText("PAID / PAYMENT VERIFIED").waitFor({ timeout: 5000 });
+  await attPage.getByTestId(`booking-payment-label-${referenceCode}`).getByText("Paid via Direct UPI").waitFor({ timeout: 5000 });
+  assert.equal(await attPage.getByTestId(`booking-card-${referenceCode}`).getByText(/Sandbox total/i).count(), 0);
 
   // Verify walletToken was exchanged for HttpOnly cookie and stripped from browser URL
   assert.equal(attPage.url().includes("walletToken="), false, "walletToken must be removed from browser URL");

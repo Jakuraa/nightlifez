@@ -343,6 +343,11 @@ ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_expires_at TIMESTAMPTZ;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_idempotency ON bookings (idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_approval_token ON bookings (approval_token) WHERE approval_token IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_bookings_org_payment_status ON bookings (organization_id, payment_status, status);
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_bookings_org_submitted_utr
+  ON bookings (COALESCE(organization_id, ''), LOWER(BTRIM(payment_submitted_ref)))
+  WHERE payment_submitted_ref IS NOT NULL
+    AND BTRIM(payment_submitted_ref) <> ''
+    AND status NOT IN ('REJECTED', 'EXPIRED', 'CANCELLED');
 
 CREATE TABLE IF NOT EXISTS organiser_payment_profiles (
   organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
@@ -907,6 +912,11 @@ ALTER TABLE memberships ADD COLUMN IF NOT EXISTS pass_code TEXT;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS revoked_reason TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_memberships_pass_code ON memberships (pass_code) WHERE pass_code IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_memberships_org_upi_tx_ref
+  ON memberships (organization_id, LOWER(BTRIM(upi_tx_ref)))
+  WHERE upi_tx_ref IS NOT NULL
+    AND BTRIM(upi_tx_ref) <> ''
+    AND status NOT IN ('REJECTED', 'REVOKED', 'EXPIRED');
 
 CREATE TABLE IF NOT EXISTS membership_access_links (
   id TEXT PRIMARY KEY,
@@ -1040,7 +1050,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-03-p0-v2";
+export const SCHEMA_VERSION = "nlz-2026-12-04-p0-v3";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
