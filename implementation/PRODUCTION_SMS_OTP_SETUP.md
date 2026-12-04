@@ -6,11 +6,9 @@ NIGHTLIFEZ generates each six-digit code and verifies it locally. The existing H
 
 For the existing Meta WhatsApp Cloud API template, follow [`specs/production-whatsapp-otp.md`](../specs/production-whatsapp-otp.md). Configure `NIGHTLIFEZ_SMS_PROVIDER=whatsapp` and the required `WHATSAPP_*` values as Sensitive variables where appropriate. The screenshot's template is `nightlifez_auth_otp`, English (US), with a Copy code button.
 
-## SMS alternatives
+## OTP delivery policy (WhatsApp Cloud API only)
 
-- Fast2SMS Smart OTP: [`specs/production-sms-fast2sms.md`](../specs/production-sms-fast2sms.md)
-- Twilio SMS: `NIGHTLIFEZ_SMS_PROVIDER=twilio` plus `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and a sender number or messaging service SID.
-- Existing SMS webhook: `NIGHTLIFEZ_SMS_PROVIDER=webhook` plus `SMS_WEBHOOK_URL` and optional `SMS_WEBHOOK_TOKEN`. The URL must be an authenticated HTTPS endpoint that sends SMS only.
+NIGHTLIFEZ uses official Meta WhatsApp Cloud API delivery exclusively for OTP authentication. SMS providers (`twilio`, `fast2sms`, `webhook`, `sms`) are permanently disabled in runtime resolution and are never used as active or fallback transports. Configure `WHATSAPP_ENABLED=true` along with the required `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_OTP_TEMPLATE_NAME=nightlifez_auth_otp`, `WHATSAPP_OTP_TEMPLATE_LANGUAGE=en_US`, and `WHATSAPP_OTP_BUTTON_TYPE=copy_code`. Remove legacy `NIGHTLIFEZ_SMS_PROVIDER` and `SMS_WEBHOOK_TOKEN` environment variables from Vercel.
 
 ## Safe enablement checks
 

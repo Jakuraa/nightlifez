@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { hasPermission } from "@nightlifez/shared";
 import { getSessionFromRequest } from "@/lib/authStore";
+import { recordOpsEvent } from "@/lib/opsService";
 import {
   createUpiClaimToken,
   createWalletAccessToken,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/organiserPaymentService";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
 import { createDemoBooking, listBookings } from "@/lib/repository";
+import { isProductionRuntime } from "@/lib/runtimeEnv";
 
 const WALLET_COOKIE_NAME = "nlz_wallet";
 
@@ -73,10 +75,22 @@ export async function POST(request: Request) {
     );
   }
   const session = await getSessionFromRequest(request);
+  if (isProductionRuntime() && (!session.user || !session.user.phone || !session.user.phoneVerifiedAt)) {
+    return NextResponse.json(
+      { error: "Verify your mobile number via OTP to complete booking.", code: "PHONE_VERIFICATION_REQUIRED" },
+      { status: 401, headers: SECURITY_HEADERS }
+    );
+  }
   try {
     const body = await request.json();
     const visitorCookie = readCookieValue(request, "nlz_ref_visitor");
-    const booking = await createDemoBooking(body, {
+    const enrichedBody = {
+      ...body,
+      attendeePhone: body?.attendeePhone || session.user?.phone || null,
+      attendeeName: body?.attendeeName || (session.user?.fullName && session.user.fullName !== "NIGHTLIFEZ Member" ? session.user.fullName : "Verified Guest"),
+      attendeeEmail: body?.attendeeEmail ?? session.user?.email ?? ""
+    };
+    const booking = await createDemoBooking(enrichedBody, {
       userId: session.user?.id ?? null,
       visitorToken: visitorCookie ?? null,
       clientIp: ip
@@ -91,7 +105,13 @@ export async function POST(request: Request) {
       { status: 201, headers: SECURITY_HEADERS }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not create demo booking";
+    const message = err instanceof Error ? err.message : "Could not create booking";
+    await recordOpsEvent({
+      category: "BOOKING_FAILURE",
+      severity: "WARN",
+      message,
+      metadata: { userId: session.user?.id ?? null }
+    });
     return NextResponse.json({ error: message }, { status: 400, headers: SECURITY_HEADERS });
   }
 }

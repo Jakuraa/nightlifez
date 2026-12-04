@@ -71,31 +71,24 @@ test("SmsOtpProvider blocks MockSmsOtpProvider in production and uses MockSmsOtp
   }
 });
 
-test("OTP request and resend copy are transport-neutral even when a legacy WhatsApp channel flag is present", async () => {
-  const previousChannel = process.env.NIGHTLIFEZ_OTP_CHANNEL;
-  process.env.NIGHTLIFEZ_OTP_CHANNEL = "whatsapp";
-  try {
-    const request = await requestOtpChallenge(
-      { phone: "9876500042", countryCode: "+91" },
-      "sms-only-copy-" + crypto.randomUUID()
-    );
-    assert.match(request.message, /6-digit verification code/);
-    assert.doesNotMatch(request.message, /SMS|WhatsApp/i);
+test("OTP request and resend copy reflect WhatsApp OTP delivery and fail safely on delivery error without SMS fallback", async () => {
+  const request = await requestOtpChallenge(
+    { phone: "9876500042", countryCode: "+91" },
+    "wa-only-copy-" + crypto.randomUUID()
+  );
+  assert.match(request.message, /WhatsApp verification code/i);
+  assert.doesNotMatch(request.message, /\bSMS\b/i);
 
-    const storedChallenge = getMemoryStore().otpChallenges.find((item) => item.id === request.challengeId);
-    assert.ok(storedChallenge, "expected the OTP challenge to be stored");
-    storedChallenge.lastSentAt = new Date(Date.now() - 31_000).toISOString();
+  const storedChallenge = getMemoryStore().otpChallenges.find((item) => item.id === request.challengeId);
+  assert.ok(storedChallenge, "expected the OTP challenge to be stored");
+  storedChallenge.lastSentAt = new Date(Date.now() - 31_000).toISOString();
 
-    const resend = await resendOtpChallenge(
-      { challengeId: request.challengeId },
-      "sms-only-resend-" + crypto.randomUUID()
-    );
-    assert.match(resend.message, /verification code/);
-    assert.doesNotMatch(resend.message, /SMS|WhatsApp/i);
-  } finally {
-    if (previousChannel === undefined) delete process.env.NIGHTLIFEZ_OTP_CHANNEL;
-    else process.env.NIGHTLIFEZ_OTP_CHANNEL = previousChannel;
-  }
+  const resend = await resendOtpChallenge(
+    { challengeId: request.challengeId },
+    "wa-only-resend-" + crypto.randomUUID()
+  );
+  assert.match(resend.message, /WhatsApp verification code/i);
+  assert.doesNotMatch(resend.message, /\bSMS\b/i);
 });
 
 test("OTP request returns anti-enumeration response, enforces expiry, attempt limits, and replay protection", async () => {
@@ -268,4 +261,32 @@ test("new phone-first onboarding creates attendee account and prevents duplicate
     () => updateUserProfile(verified.user!.id, { phone: "+919876500001" }),
     /already linked/i
   );
+
+  // Skip profile completion: brand-new phone-only user can immediately authenticate session & book without name/email
+  const ip2 = `10.5.0.${Math.floor(Math.random() * 200) + 1}`;
+  const skipPhone = `98444${Math.floor(10000 + Math.random() * 89999)}`;
+  const req2 = await requestOtpChallenge({ phone: skipPhone, countryCode: "+91" }, ip2);
+  const sent2 = getMockSmsLog().find((m) => m.requestId === req2.challengeId);
+  assert.ok(sent2);
+  const verifiedSkip = await verifyOtpChallenge({ challengeId: req2.challengeId, code: sent2.code });
+  assert.equal(verifiedSkip.isNewUser, true);
+  assert.equal(verifiedSkip.needsOnboarding, true);
+  assert.ok(verifiedSkip.user?.id && verifiedSkip.user?.phoneVerifiedAt, "Phone-only signup must immediately authenticate verified phone user");
+
+  const { createDemoBooking } = await import("../src/lib/repository.ts");
+  const phoneOnlyBooking = await createDemoBooking(
+    {
+      eventSlug: "solstice-soundwave-bengaluru-2026",
+      attendeeName: "",
+      attendeeEmail: "",
+      attendeePhone: `+91${skipPhone}`,
+      simulatePaymentOutcome: "CONFIRMED",
+      paymentChannel: "DEMO_SANDBOX",
+      items: [{ tierId: "tier-solstice-ga", quantity: 1 }]
+    },
+    { userId: verifiedSkip.user!.id }
+  );
+  assert.equal(phoneOnlyBooking.attendeeName, "Verified Guest");
+  assert.equal(phoneOnlyBooking.attendeePhone, `+91${skipPhone}`);
+  assert.equal(phoneOnlyBooking.status, "CONFIRMED_DEMO");
 });

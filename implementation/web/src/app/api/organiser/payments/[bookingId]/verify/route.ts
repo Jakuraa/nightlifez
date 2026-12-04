@@ -26,7 +26,9 @@ export async function POST(
     const booking = await verifyOrganiserUpiPayment(bookingId, body, {
       id: session.user!.id,
       email: session.user!.email,
-      role: session.roles[0] ?? "organiser_owner"
+      role: session.roles[0] ?? "attendee",
+      roles: session.roles,
+      roleAssignments: session.assignments
     });
     return NextResponse.json({ booking });
   } catch (err) {

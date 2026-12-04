@@ -1,16 +1,23 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { classifyHost, isTrustedMutationOrigin, targetHostForSurface } from "@/lib/hostRouting";
+import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
+
+const LEGAL_PAGE_PREFIXES = ["/privacy", "/terms", "/data-deletion"];
 
 const ADMIN_ALLOWED_PREFIXES = [
   "/admin",
   "/account",
+  "/policies",
+  ...LEGAL_PAGE_PREFIXES,
   "/api/admin",
   "/api/auth",
+  "/api/demo/status",
   "/api/locations",
   "/api/notifications",
   "/api/refunds",
   "/api/support",
-  "/api/health"
+  "/api/health",
+  "/api/ready"
 ];
 const PARTNER_ALLOWED_PREFIXES = [
   "/organiser",
@@ -18,19 +25,38 @@ const PARTNER_ALLOWED_PREFIXES = [
   "/venue-portal",
   "/staff",
   "/account",
+  "/policies",
+  ...LEGAL_PAGE_PREFIXES,
   "/api/organiser",
   "/api/promoter",
   "/api/venue-portal",
   "/api/staff",
   "/api/auth",
+  "/api/demo/status",
   "/api/locations",
   "/api/notifications",
   "/api/refunds",
   "/api/events",
   "/api/venues",
-  "/api/health"
+  "/api/health",
+  "/api/ready"
 ];
-const PUBLIC_ONLY_PREFIXES = ["/events", "/trips", "/memberships", "/dining", "/movies", "/play", "/bookings", "/search", "/venues", "/artists", "/o"];
+const PUBLIC_ONLY_PREFIXES = [
+  "/events",
+  "/trips",
+  "/exclusive-access",
+  "/memberships",
+  "/dining",
+  "/movies",
+  "/play",
+  "/bookings",
+  "/search",
+  "/venues",
+  "/artists",
+  "/o"
+];
+
+const PARTNER_ONLY_PREFIXES = ["/organiser", "/promoter", "/venue-portal", "/staff"];
 
 function startsWithAny(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -43,16 +69,39 @@ export function middleware(request: NextRequest) {
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/art") ||
+    pathname.startsWith("/brand") ||
+    pathname.startsWith("/icons") ||
     pathname.startsWith("/.well-known") ||
-    pathname === "/favicon.ico"
+    pathname === "/favicon.ico" ||
+    pathname === "/apple-touch-icon.png" ||
+    pathname === "/og-nightlifez.png" ||
+    pathname === "/manifest.webmanifest" ||
+    pathname === "/sw.js" ||
+    pathname === "/offline"
   ) {
     return NextResponse.next();
   }
 
   const hostHeader = request.headers.get("x-forwarded-host") || request.headers.get("host");
   const surface = classifyHost(hostHeader);
+  const demoEnvActive = isDemoMode();
+  const prodRuntime = isProductionRuntime();
 
-  // Protect state-changing API mutations against untrusted cross-origin CORS/CSRF (Meta webhook uses HMAC sig)
+  // Fail closed against cross-environment host/database mismatch
+  if (surface === "demo" && prodRuntime) {
+    return NextResponse.json(
+      { error: "Forbidden: demo host cannot serve production runtime." },
+      { status: 403 }
+    );
+  }
+  if (demoEnvActive && (surface === "public" || surface === "partner" || surface === "admin")) {
+    return NextResponse.json(
+      { error: "Forbidden: production/partner host cannot run in DEMO mode." },
+      { status: 403 }
+    );
+  }
+
+  // Protect state-changing API mutations against untrusted cross-origin CORS/CSRF (webhooks use HMAC sig)
   if (
     pathname.startsWith("/api/") &&
     !pathname.startsWith("/api/webhooks/") &&
@@ -63,6 +112,27 @@ export function middleware(request: NextRequest) {
         { error: "Forbidden: cross-origin state modification rejected by origin policy." },
         { status: 403 }
       );
+    }
+  }
+
+  // Canonicalize legacy /memberships path to /exclusive-access
+  if (pathname === "/memberships") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/exclusive-access";
+    return NextResponse.redirect(url, { status: 308 });
+  }
+
+  // Public consumer domain (nightlifez.com): strictly consumer experience
+  if (surface === "public") {
+    if (startsWithAny(pathname, PARTNER_ONLY_PREFIXES)) {
+      const targetProto = request.nextUrl.protocol || "https:";
+      const partnerHost = targetHostForSurface("partner", hostHeader);
+      return NextResponse.redirect(`${targetProto}//${partnerHost}${pathname}${search}`, { status: 307 });
+    }
+    if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+      const targetProto = request.nextUrl.protocol || "https:";
+      const adminHost = targetHostForSurface("admin", hostHeader);
+      return NextResponse.redirect(`${targetProto}//${adminHost}${pathname}${search}`, { status: 307 });
     }
   }
 
@@ -86,10 +156,7 @@ export function middleware(request: NextRequest) {
     }
     if (!startsWithAny(pathname, ADMIN_ALLOWED_PREFIXES)) {
       const targetProto = request.nextUrl.protocol || "https:";
-      const destSurface =
-        pathname.startsWith("/organiser") || pathname.startsWith("/promoter") || pathname.startsWith("/venue-portal") || pathname.startsWith("/staff")
-          ? "partner"
-          : "public";
+      const destSurface = startsWithAny(pathname, PARTNER_ONLY_PREFIXES) ? "partner" : "public";
       const targetHost = targetHostForSurface(destSurface, hostHeader);
       return NextResponse.redirect(`${targetProto}//${targetHost}${pathname}${search}`, { status: 307 });
     }
@@ -135,7 +202,13 @@ export function middleware(request: NextRequest) {
 
   const res = NextResponse.next();
   res.headers.set("x-nlz-surface", surface);
-  if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) {
+  if (demoEnvActive || surface === "demo" || surface === "admin" || surface === "partner") {
+    res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
+  if (demoEnvActive || surface === "demo") {
+    res.headers.set("x-nlz-demo-mode", "true");
+  }
+  if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin") || pathname.startsWith("/api/demo")) {
     res.headers.set("Cache-Control", "no-store");
   }
   return res;

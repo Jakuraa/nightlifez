@@ -82,13 +82,9 @@ export const DirectOrganiserUpiAdapter: OrganiserPaymentAdapter = {
   }
 };
 
-export function getOrganiserPaymentAdapter(channel: "DEMO_SANDBOX" | "ORGANISER_UPI" | "LIVE_GATEWAY"): OrganiserPaymentAdapter {
+export function getOrganiserPaymentAdapter(channel: "DEMO_SANDBOX" | "ORGANISER_UPI"): OrganiserPaymentAdapter {
   if (channel === "DEMO_SANDBOX") return DemoSandboxPaymentAdapter;
-  if (channel === "ORGANISER_UPI") return DirectOrganiserUpiAdapter;
-  if (!LIVE_GATEWAY_ENABLED) {
-    throw new Error("Live gateway integrations are disabled until separately approved.");
-  }
-  throw new Error("No live gateway provider configured.");
+  return DirectOrganiserUpiAdapter;
 }
 
 /**

@@ -58,7 +58,7 @@ export default function PrintableGuestListPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e6f0] pb-4 print:border-black">
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wide text-[#5e6473]">
-              NIGHTLIFEZ · A4 Door Guest List
+              nightlifez · A4 Door Guest List
             </div>
             <h1 className="text-xl font-extrabold">{event?.title ?? "Loading..."}</h1>
             <p className="text-xs text-[#5e6473]">

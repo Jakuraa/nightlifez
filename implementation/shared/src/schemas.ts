@@ -40,16 +40,17 @@ export const attendeeAnswerValueSchema = z.union([
 
 export const bookingAttendeeInputSchema = z.object({
   tierId: z.string().trim().min(1),
-  fullName: z.string().trim().min(2).max(80),
-  email: z.string().trim().email().max(120),
+  fullName: z.string().trim().max(80).optional().default("Guest"),
+  email: z.union([z.string().trim().email().max(120), z.literal("")]).optional().default(""),
   phone: z.string().trim().max(24).optional().nullable(),
   answers: z.record(z.string(), attendeeAnswerValueSchema).default({})
 });
 
 export const createBookingSchema = z.object({
   eventSlug: z.string().trim().min(1),
-  attendeeName: z.string().trim().min(2).max(80),
-  attendeeEmail: z.string().trim().email().max(120),
+  attendeeName: z.string().trim().max(80).optional().default("Verified Guest"),
+  attendeeEmail: z.union([z.string().trim().email().max(120), z.literal("")]).optional().default(""),
+  attendeePhone: z.string().trim().max(24).optional().nullable(),
   offerCode: z.string().trim().max(40).optional().nullable(),
   sessionId: z.string().trim().max(60).optional().nullable(),
   holdId: z.string().trim().max(60).optional().nullable(),
@@ -168,6 +169,9 @@ export const upsertEventSchema = z.object({
   goalTickets: z.number().int().min(1).max(500000).optional().nullable(),
   goalRevenueInr: z.number().int().min(0).max(500000000).optional().nullable(),
   maxCapacity: z.number().int().min(1).max(500000).optional().nullable(),
+  rsvpEnabled: z.boolean().optional(),
+  rsvpCapacity: z.number().int().min(1).max(500000).optional().nullable(),
+  rsvpMaxGuests: z.number().int().min(1).max(10).optional(),
   tiers: z
     .array(
       z.object({
@@ -599,4 +603,63 @@ export const verifyOrganiserPaymentSchema = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   reason: z.string().trim().max(400).optional(),
   expectedAmountInr: z.number().int().nonnegative().optional()
+});
+
+export const createRsvpSchema = z.object({
+  eventSlug: z.string().trim().min(1),
+  guestCount: z.number().int().min(1).max(10).default(1),
+  guestName: z.string().trim().max(80).optional().nullable(),
+  guestEmail: z.union([z.string().trim().email().max(120), z.literal("")]).optional().nullable()
+});
+
+export const creatorApplicationSchema = z.object({
+  organizationId: z.string().trim().optional().nullable(),
+  displayName: z.string().trim().min(2).max(100),
+  email: z.union([z.string().trim().email().max(120), z.literal("")]).optional().nullable(),
+  primaryPlatform: z.enum(["INSTAGRAM", "YOUTUBE", "OTHER"]),
+  instagramUrl: z.string().trim().max(300).optional().nullable(),
+  youtubeUrl: z.string().trim().max(300).optional().nullable(),
+  otherUrls: z.array(z.string().trim().max(300)).max(5).optional().default([]),
+  followerCount: z.number().int().min(0).max(500000000).default(0),
+  avgViews: z.number().int().min(0).max(500000000).default(0),
+  niche: z.string().trim().max(100).optional().nullable(),
+  bio: z.string().trim().max(800).optional().nullable(),
+  termsAccepted: z.literal(true, {
+    message: "You must accept affiliate terms and disclosure conditions."
+  })
+});
+
+export const reviewCreatorApplicationSchema = z.object({
+  applicationId: z.string().trim().min(1),
+  organizationId: z.string().trim().min(1),
+  decision: z.enum(["UNDER_REVIEW", "APPROVED", "REJECTED", "SUSPENDED"]),
+  reviewNotes: z.string().trim().max(500).optional().nullable(),
+  referralCode: z.string().trim().min(3).max(32).optional(),
+  commissionPercent: z.number().int().min(0).max(100).optional().default(10),
+  commissionFlatInr: z.number().int().min(0).max(100000).optional().default(0),
+  eventIds: z.array(z.string().trim().min(1)).optional().default([])
+});
+
+export const membershipAccessLinkInputSchema = z.object({
+  id: z.string().trim().optional(),
+  platform: z.enum(["WHATSAPP_GROUP", "TELEGRAM_CHANNEL", "TELEGRAM_GROUP", "DISCORD_SERVER", "CUSTOM"]),
+  label: z.string().trim().min(2).max(80),
+  inviteUrl: z.string().trim().url().max(400),
+  isActive: z.boolean().optional().default(true)
+});
+
+export const membershipPlanInputSchema = z.object({
+  id: z.string().trim().optional(),
+  organizationId: z.string().trim().min(1),
+  name: z.string().trim().min(2).max(100),
+  description: z.string().trim().min(4).max(600),
+  category: z.string().trim().min(2).max(60).default("Nightlife & Social"),
+  colourTag: z.string().trim().regex(/^#[0-9A-Fa-f]{6}$/).default("#5B3DF5"),
+  capacity: z.number().int().min(1).max(100000).optional().nullable(),
+  status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]).default("PUBLISHED"),
+  priceInr: z.number().int().min(0).max(500000),
+  durationDays: z.number().int().min(1).max(1095).default(30),
+  perks: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
+  privateInviteUrl: z.string().trim().url().max(400).optional().default("https://chat.whatsapp.com/nightlifez-exclusive"),
+  accessLinks: z.array(membershipAccessLinkInputSchema).max(12).optional().default([])
 });

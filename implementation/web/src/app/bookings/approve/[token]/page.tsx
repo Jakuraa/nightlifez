@@ -110,7 +110,7 @@ export default function ApprovedBookingPaymentPage() {
                   {paying ? "Confirming Demo Payment..." : `Complete Demo Payment (${formatInr(booking.totalInr)}) & Get Passes`}
                 </button>
               </div>
-            ) : booking.status === "CONFIRMED_DEMO" ? (
+            ) : booking.status === "CONFIRMED" || booking.status === "CONFIRMED_DEMO" ? (
               <div className="space-y-3">
                 <div className="rounded-xl bg-[#dcfce7] p-3 text-xs font-bold text-[#16a34a]">
                   Confirmed! Your QR passes are ready below.

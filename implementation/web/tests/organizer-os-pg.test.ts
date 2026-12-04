@@ -353,6 +353,80 @@ test(
         createdAt: new Date().toISOString()
       });
       assert.equal(portalEmpty.promoters.length, 0);
+
+      // 8. PostgreSQL Direct UPI integrity: scoped unique index, concurrent duplicate UTR lock, CONFIRMED fulfillment, refund/cancel quota recovery
+      const idxRes = await pool.query(
+        "SELECT indexname FROM pg_indexes WHERE tablename = 'bookings' AND indexname = 'uniq_bookings_org_submitted_utr'"
+      );
+      assert.equal(idxRes.rowCount, 1, "Expected scoped unique UTR index uniq_bookings_org_submitted_utr in Postgres");
+
+      const upiB1 = await createDemoBooking(
+        {
+          eventSlug: testEvt.slug,
+          attendeeName: "",
+          attendeeEmail: "",
+          attendeePhone: "+919822211101",
+          items: [{ tierId: generalTier.id, quantity: 1 }],
+          paymentChannel: "ORGANISER_UPI",
+          referralCode: promoCode,
+          idempotencyKey: `pg-utr-1-${codeSuffix}`
+        },
+        { userId: "usr-pg-upi-1" }
+      );
+      const upiB2 = await createDemoBooking(
+        {
+          eventSlug: testEvt.slug,
+          attendeeName: "",
+          attendeeEmail: "",
+          attendeePhone: "+919822211102",
+          items: [{ tierId: generalTier.id, quantity: 1 }],
+          paymentChannel: "ORGANISER_UPI",
+          referralCode: promoCode,
+          idempotencyKey: `pg-utr-2-${codeSuffix}`
+        },
+        { userId: "usr-pg-upi-2" }
+      );
+      assert.equal(upiB1.status, "AWAITING_PAYMENT_VERIFICATION");
+
+      const pgClaims = await Promise.allSettled([
+        submitAttendeeUpiClaim(upiB1.id, { claimedPaid: true, transactionRef: ` utr pg ${codeSuffix} ` }, "usr-pg-upi-1"),
+        submitAttendeeUpiClaim(upiB2.id, { claimedPaid: true, transactionRef: `UTRPG${codeSuffix}` }, "usr-pg-upi-2")
+      ]);
+      assert.equal(pgClaims.filter((r) => r.status === "fulfilled").length, 1, "Concurrent duplicate UTR claims in Postgres must allow only 1");
+      assert.equal(pgClaims.filter((r) => r.status === "rejected").length, 1);
+
+      const claimedBooking = (pgClaims.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<Awaited<ReturnType<typeof submitAttendeeUpiClaim>>>).value;
+      assert.equal(claimedBooking.paymentSubmittedRef, `UTRPG${codeSuffix}`);
+
+      const auditClaimRes = await pool.query(
+        "SELECT action FROM audit_logs WHERE target_id = $1 AND action = 'PAYMENT_CLAIM_SUBMITTED'",
+        [claimedBooking.id]
+      );
+      assert.equal(auditClaimRes.rowCount, 1);
+
+      const approvedUpi = await verifyOrganiserUpiPayment(claimedBooking.id, { decision: "APPROVE" }, OWNER);
+      assert.equal(approvedUpi.status, "CONFIRMED");
+      assert.equal(approvedUpi.paymentStatus, "CONFIRMED");
+      assert.equal(approvedUpi.paymentChannel, "ORGANISER_UPI");
+      assert.equal(approvedUpi.paymentMode, "DIRECT_ORGANISER_UPI");
+      assert.equal(approvedUpi.tickets?.length, 1);
+
+      const tktCountRes = await pool.query("SELECT COUNT(*)::int AS cnt FROM tickets WHERE booking_id = $1", [claimedBooking.id]);
+      assert.equal(Number(tktCountRes.rows[0]?.cnt ?? 0), 1);
+
+      await assert.rejects(
+        () => verifyOrganiserUpiPayment(claimedBooking.id, { decision: "APPROVE" }, OWNER),
+        /cannot be verified/i
+      );
+
+      // Refund rejection preserves CONFIRMED status
+      const pgRef = await createRefundRequest(
+        { bookingId: claimedBooking.id, reason: "PG refund rejection test" },
+        claimedBooking.userId ?? "usr-pg-upi-1"
+      );
+      await decideRefundRequest(pgRef.id, { status: "REJECTED", resolutionNote: "Denied in PG test" }, OWNER);
+      const afterPgRefReject = await pool.query("SELECT status FROM bookings WHERE id = $1", [claimedBooking.id]);
+      assert.equal(String(afterPgRefReject.rows[0]?.status), "CONFIRMED");
     } finally {
       await upsertOrganiserPaymentProfile(
         ORG_ID,

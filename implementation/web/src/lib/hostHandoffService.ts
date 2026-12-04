@@ -7,6 +7,7 @@ import { getPool } from "./db.ts";
 import { classifyHost, sanitizeRelativePath, targetHostForSurface } from "./hostRouting.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { getClaimTokenSecret } from "./organiserPaymentService.ts";
+import { isDemoMode } from "./runtimeEnv.ts";
 
 const usedHandoffJtis = new Set<string>();
 
@@ -45,6 +46,9 @@ export function createHostHandoffRedirect(params: {
   requestHostHeader: string | null;
   protocol: string;
 }): { redirectUrl: string; targetHost: string; expiresInSeconds: number } {
+  if (isDemoMode()) {
+    throw new HostHandoffError("Demo sessions are strictly isolated from production/partner hosts.", 403);
+  }
   const { session, targetSurface, targetPath, requestHostHeader, protocol } = params;
   if (!session.user) {
     throw new HostHandoffError("Authentication required.", 401);

@@ -7,11 +7,19 @@ import {
   type RoleAssignmentRecord,
   type RoleScope
 } from "@nightlifez/shared";
-import { isProductionRuntime } from "./runtimeEnv.ts";
+import { getDemoSessionSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
 export const SESSION_COOKIE_NAME = "nlz_session";
+export const DEMO_SESSION_COOKIE_NAME = "nlz_demo_session";
+
+export function getSessionCookieName(): string {
+  return isDemoMode() ? DEMO_SESSION_COOKIE_NAME : SESSION_COOKIE_NAME;
+}
 
 function getSigningSecret(): string {
+  if (isDemoMode()) {
+    return getDemoSessionSecret();
+  }
   const secret = process.env.NIGHTLIFEZ_SESSION_SECRET;
   if (isProductionRuntime() && !secret) {
     throw new Error("NIGHTLIFEZ_SESSION_SECRET is required in Production.");
@@ -93,12 +101,13 @@ export function extractSessionTokenFromRequest(request: Request): string | null 
   }
   const cookieHeader = request.headers.get("cookie");
   if (!cookieHeader) return null;
+  const expectedCookieName = getSessionCookieName();
   for (const part of cookieHeader.split(";")) {
     const idx = part.indexOf("=");
     if (idx === -1) continue;
     const name = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (name === SESSION_COOKIE_NAME && val) {
+    if (name === expectedCookieName && val) {
       return decodeURIComponent(val);
     }
   }

@@ -4,6 +4,8 @@ import {
   buildUpiPaymentUri,
   canTransitionBookingStatus,
   hasPermission,
+  isBookingConfirmedStatus,
+  isRealPaidBooking,
   isValidUpiVpa,
   submitUpiPaymentClaimSchema,
   upsertOrganiserPaymentProfileSchema,
@@ -102,14 +104,35 @@ test("submitUpiPaymentClaimSchema and verifyOrganiserPaymentSchema validate inpu
   );
 });
 
-test("booking state machine transitions for AWAITING_PAYMENT_VERIFICATION", () => {
+test("booking state machine transitions for AWAITING_PAYMENT_VERIFICATION and CONFIRMED paid state", () => {
+  assert.equal(canTransitionBookingStatus("AWAITING_PAYMENT_VERIFICATION", "CONFIRMED"), true);
   assert.equal(canTransitionBookingStatus("AWAITING_PAYMENT_VERIFICATION", "CONFIRMED_DEMO"), true);
   assert.equal(canTransitionBookingStatus("AWAITING_PAYMENT_VERIFICATION", "CANCELLED"), true);
   assert.equal(canTransitionBookingStatus("AWAITING_PAYMENT_VERIFICATION", "EXPIRED"), true);
   assert.equal(canTransitionBookingStatus("AWAITING_PAYMENT_VERIFICATION", "PENDING_APPROVAL"), false);
+  assert.equal(canTransitionBookingStatus("CONFIRMED", "AWAITING_PAYMENT_VERIFICATION"), false);
+  assert.equal(canTransitionBookingStatus("CONFIRMED", "REFUND_PENDING"), true);
   assert.equal(canTransitionBookingStatus("CONFIRMED_DEMO", "AWAITING_PAYMENT_VERIFICATION"), false);
-  assert.equal(canTransitionBookingStatus("EXPIRED", "CONFIRMED_DEMO"), false);
-  assert.equal(canTransitionBookingStatus("CANCELLED", "CONFIRMED_DEMO"), false);
+  assert.equal(canTransitionBookingStatus("EXPIRED", "CONFIRMED"), false);
+  assert.equal(canTransitionBookingStatus("CANCELLED", "CONFIRMED"), false);
+
+  assert.equal(isBookingConfirmedStatus("CONFIRMED"), true);
+  assert.equal(isBookingConfirmedStatus("CONFIRMED_DEMO"), true);
+  assert.equal(isBookingConfirmedStatus("AWAITING_PAYMENT_VERIFICATION"), false);
+
+  assert.equal(
+    isRealPaidBooking({ status: "CONFIRMED", paymentStatus: "CONFIRMED", paymentChannel: "ORGANISER_UPI", paymentMode: "DIRECT_ORGANISER_UPI" }),
+    true
+  );
+  assert.equal(
+    isRealPaidBooking({ status: "CONFIRMED_DEMO", paymentStatus: "CONFIRMED", paymentChannel: "DEMO_SANDBOX", paymentMode: "DEMO_NO_CHARGE" }),
+    false
+  );
+  // Historical paid UPI bookings saved with CONFIRMED_DEMO before status split are preserved safely
+  assert.equal(
+    isRealPaidBooking({ status: "CONFIRMED_DEMO", paymentStatus: "CONFIRMED", paymentChannel: "ORGANISER_UPI", paymentMode: "DIRECT_ORGANISER_UPI" }),
+    true
+  );
 });
 
 test("org:payments:manage RBAC is restricted to org owner/admin and super admin for their org", () => {

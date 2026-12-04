@@ -193,6 +193,9 @@ export async function upsertOrganiserEvent(
       if (input.goalTickets !== undefined) existing.goalTickets = input.goalTickets;
       if (input.goalRevenueInr !== undefined) existing.goalRevenueInr = input.goalRevenueInr;
       if (input.maxCapacity !== undefined) existing.maxCapacity = input.maxCapacity;
+      if (input.rsvpEnabled !== undefined) existing.rsvpEnabled = input.rsvpEnabled;
+      if (input.rsvpCapacity !== undefined) existing.rsvpCapacity = input.rsvpCapacity;
+      if (input.rsvpMaxGuests !== undefined) existing.rsvpMaxGuests = input.rsvpMaxGuests;
       existing.tiers = tiers.map((nt) => {
         const old = existing.tiers.find((ot) => ot.id === nt.id);
         return old ? { ...nt, remainingQuota: Math.min(nt.totalQuota, old.remainingQuota) } : nt;
@@ -227,6 +230,9 @@ export async function upsertOrganiserEvent(
       goalTickets: input.goalTickets ?? null,
       goalRevenueInr: input.goalRevenueInr ?? null,
       maxCapacity: input.maxCapacity ?? null,
+      rsvpEnabled: input.rsvpEnabled ?? false,
+      rsvpCapacity: input.rsvpCapacity ?? null,
+      rsvpMaxGuests: input.rsvpMaxGuests ?? 2,
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       dateLabel: input.dateLabel,
@@ -295,6 +301,9 @@ export async function upsertOrganiserEvent(
            goal_tickets = COALESCE($18, goal_tickets), goal_revenue_inr = COALESCE($19, goal_revenue_inr),
            max_capacity = COALESCE($20, max_capacity),
            publish_at = COALESCE($21, publish_at),
+           rsvp_enabled = COALESCE($22, rsvp_enabled),
+           rsvp_capacity = COALESCE($23, rsvp_capacity),
+           rsvp_max_guests = COALESCE($24, rsvp_max_guests),
            updated_at = NOW()
          WHERE id = $1`,
         [
@@ -318,7 +327,10 @@ export async function upsertOrganiserEvent(
           input.goalTickets ?? null,
           input.goalRevenueInr ?? null,
           input.maxCapacity ?? null,
-          input.publishAt ?? null
+          input.publishAt ?? null,
+          input.rsvpEnabled ?? null,
+          input.rsvpCapacity ?? null,
+          input.rsvpMaxGuests ?? null
         ]
       );
     } else {
@@ -328,13 +340,14 @@ export async function upsertOrganiserEvent(
            starts_at, ends_at, date_label, artwork_url, age_limit, language,
            duration_label, distance_km, organization_id, lifecycle_status,
            visibility, approval_required, publish_at,
+           rsvp_enabled, rsvp_capacity, rsvp_max_guests,
            organizer_name, organizer_rating, organizer_tenure, summary,
            highlights_json, facilities_json, policies_json, lineup_json,
            sales_timeline_json, active_phase, partial_reserve_percent,
            is_featured, accent_color, created_by
          ) VALUES (
            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'/art/evt-solstice.svg',$11,$12,$13,$14,$15,$16,
-           $17,$18,$19,$20,$21,$22,$23,$24::jsonb,$25::jsonb,$26::jsonb,'[]'::jsonb,$27::jsonb,$28,NULL,FALSE,'#5B3DF5',$29
+           $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27::jsonb,$28::jsonb,$29::jsonb,'[]'::jsonb,$30::jsonb,$31,NULL,FALSE,'#5B3DF5',$32
          )`,
         [
           eventId,
@@ -356,11 +369,14 @@ export async function upsertOrganiserEvent(
           input.visibility ?? "PUBLIC",
           input.approvalRequired ?? false,
           input.publishAt ?? null,
+          input.rsvpEnabled ?? false,
+          input.rsvpCapacity ?? null,
+          input.rsvpMaxGuests ?? 2,
           org.name,
           org.rating,
           org.tenureLabel,
           input.summary,
-          JSON.stringify([{ title: "Organiser Showcase", body: "Verified NIGHTLIFEZ organiser listing." }]),
+          JSON.stringify([{ title: "Organiser Showcase", body: "Verified nightlifez organiser listing." }]),
           JSON.stringify(venue.facilities),
           JSON.stringify(["Valid ID required at entry"]),
           JSON.stringify([{ phase: input.activePhase ?? "GENERAL_SALE", label: "Sale Live", startsAt: new Date().toISOString(), state: "active" }]),
@@ -721,30 +737,87 @@ export async function verifyAndCheckInTicket(
       return { valid: dupLog.result === "VALID", result: dupLog.result, message: dupLog.message, ticket: t, scanLog: dupLog };
     }
 
-    const ticket =
+    let ticket =
       store.tickets.find(
         (t) => t.ticketCode.toLowerCase() === codeLookup.toLowerCase() || t.qrToken === input.ticketCodeOrToken.trim()
       ) ?? null;
 
-    const evalRes = evaluateTicketScanEligibility({
-      ticket,
-      expectedEventId: input.eventId,
-      eventEndsAt,
-      now: scanRefTime
-    });
+    // Fallback: check Free RSVP passes if not a paid ticket
+    const rsvp = !ticket
+      ? store.eventRsvps.find(
+          (r) => r.passCode.toLowerCase() === codeLookup.toLowerCase() || r.qrToken === input.ticketCodeOrToken.trim()
+        ) ?? null
+      : null;
 
-    let resultCode: ScanResultCode = evalRes.result;
-    let message = evalRes.message;
-    let valid = evalRes.valid;
+    let resultCode: ScanResultCode;
+    let message: string;
+    let valid: boolean;
 
-    if (valid && ticket) {
-      ticket.status = "USED";
-      ticket.checkedInAt = scannedAt;
-      ticket.checkedInBy = checkedInByLabel;
-    } else if (resultCode === "ALREADY_USED" && input.scanMode === "OFFLINE_SYNC") {
-      resultCode = "CONFLICT";
-      message = `Offline duplicate conflict: ${message}`;
-      valid = false;
+    if (rsvp) {
+      if (rsvp.eventId !== input.eventId) {
+        valid = false;
+        resultCode = "WRONG_EVENT";
+        message = "RSVP pass belongs to a different event.";
+      } else if (rsvp.status === "CANCELLED") {
+        valid = false;
+        resultCode = "CANCELLED";
+        message = "This RSVP was cancelled.";
+      } else if (rsvp.status === "EXPIRED" || (eventEndsAt && new Date(eventEndsAt).getTime() < scanRefTime.getTime())) {
+        valid = false;
+        resultCode = "EXPIRED";
+        message = "This RSVP pass has expired.";
+      } else if (rsvp.status === "WAITLISTED") {
+        valid = false;
+        resultCode = "INVALID";
+        message = "RSVP is currently waitlisted and not confirmed for entry.";
+      } else if (rsvp.status === "CHECKED_IN") {
+        valid = false;
+        resultCode = input.scanMode === "OFFLINE_SYNC" ? "CONFLICT" : "ALREADY_USED";
+        message = `RSVP pass already checked in at ${rsvp.checkedInAt ?? "earlier"}.`;
+      } else {
+        rsvp.status = "CHECKED_IN";
+        rsvp.checkedInAt = scannedAt;
+        rsvp.checkedInBy = checkedInByLabel;
+        valid = true;
+        resultCode = "VALID";
+        message = `RSVP confirmed (${rsvp.guestCount} guest${rsvp.guestCount > 1 ? "s" : ""}) — checked in.`;
+        ticket = {
+          id: rsvp.id,
+          bookingId: rsvp.referenceCode,
+          eventId: rsvp.eventId,
+          tierId: "rsvp",
+          tierName: `Free RSVP (${rsvp.guestCount} guest${rsvp.guestCount > 1 ? "s" : ""})`,
+          holderName: rsvp.guestName || rsvp.phone,
+          holderEmail: rsvp.guestEmail || "",
+          ticketCode: rsvp.passCode,
+          qrToken: rsvp.qrToken,
+          seatLabel: null,
+          status: "USED",
+          checkedInAt: rsvp.checkedInAt,
+          checkedInBy: rsvp.checkedInBy
+        };
+      }
+    } else {
+      const evalRes = evaluateTicketScanEligibility({
+        ticket,
+        expectedEventId: input.eventId,
+        eventEndsAt,
+        now: scanRefTime
+      });
+
+      resultCode = evalRes.result;
+      message = evalRes.message;
+      valid = evalRes.valid;
+
+      if (valid && ticket) {
+        ticket.status = "USED";
+        ticket.checkedInAt = scannedAt;
+        ticket.checkedInBy = checkedInByLabel;
+      } else if (resultCode === "ALREADY_USED" && input.scanMode === "OFFLINE_SYNC") {
+        resultCode = "CONFLICT";
+        message = `Offline duplicate conflict: ${message}`;
+        valid = false;
+      }
     }
 
     const scanLog: TicketScanLog = {
@@ -840,7 +913,7 @@ export async function verifyAndCheckInTicket(
       [codeLookup, input.ticketCodeOrToken.trim()]
     );
     const ticketRow = tRes.rows[0] ?? null;
-    const ticket: TicketPass | null = ticketRow
+    let ticket: TicketPass | null = ticketRow
       ? {
           id: String(ticketRow.id),
           bookingId: String(ticketRow.booking_id),
@@ -858,40 +931,121 @@ export async function verifyAndCheckInTicket(
         }
       : null;
 
-    const evalRes = evaluateTicketScanEligibility({
-      ticket,
-      expectedEventId: input.eventId,
-      eventEndsAt,
-      now: scanRefTime
-    });
-    let resultCode: ScanResultCode = evalRes.result;
-    let message = evalRes.message;
-    let valid = evalRes.valid;
+    let resultCode: ScanResultCode;
+    let message: string;
+    let valid: boolean;
+    let resolvedCode = ticket?.ticketCode ?? codeLookup;
 
-    if (valid && ticket) {
-      const upd = await client.query(
-        "UPDATE tickets SET status = 'USED', checked_in_at = $2, checked_in_by = $3 WHERE id = $1 AND status = 'VALID' RETURNING *",
-        [ticket.id, scannedAt, checkedInByLabel]
+    if (!ticket) {
+      // Check Free RSVP pass atomically
+      const rsvpRes = await client.query(
+        "SELECT * FROM event_rsvps WHERE LOWER(pass_code) = LOWER($1) OR qr_token = $2 FOR UPDATE",
+        [codeLookup, input.ticketCodeOrToken.trim()]
       );
-      if ((upd.rowCount ?? 0) === 0) {
-        valid = false;
-        resultCode = input.scanMode === "OFFLINE_SYNC" ? "CONFLICT" : "ALREADY_USED";
-        message = "Ticket was checked in concurrently by another scanner.";
+      const rsvpRow = rsvpRes.rows[0] ?? null;
+      if (rsvpRow) {
+        resolvedCode = String(rsvpRow.pass_code);
+        const rsvpStatus = String(rsvpRow.status);
+        const rsvpEventId = String(rsvpRow.event_id);
+        const gCount = Number(rsvpRow.guest_count ?? 1);
+        if (rsvpEventId !== input.eventId) {
+          valid = false;
+          resultCode = "WRONG_EVENT";
+          message = "RSVP pass belongs to a different event.";
+        } else if (rsvpStatus === "CANCELLED") {
+          valid = false;
+          resultCode = "CANCELLED";
+          message = "This RSVP was cancelled.";
+        } else if (rsvpStatus === "EXPIRED" || (eventEndsAt && new Date(eventEndsAt).getTime() < scanRefTime.getTime())) {
+          valid = false;
+          resultCode = "EXPIRED";
+          message = "This RSVP pass has expired.";
+        } else if (rsvpStatus === "WAITLISTED") {
+          valid = false;
+          resultCode = "INVALID";
+          message = "RSVP is currently waitlisted and not confirmed for entry.";
+        } else if (rsvpStatus === "CHECKED_IN") {
+          valid = false;
+          resultCode = input.scanMode === "OFFLINE_SYNC" ? "CONFLICT" : "ALREADY_USED";
+          message = `RSVP pass already checked in at ${rsvpRow.checked_in_at ? new Date(String(rsvpRow.checked_in_at)).toISOString() : "earlier"}.`;
+        } else {
+          const upd = await client.query(
+            `UPDATE event_rsvps SET status = 'CHECKED_IN', checked_in_at = $2, checked_in_by = $3
+             WHERE id = $1 AND status = 'CONFIRMED' RETURNING *`,
+            [String(rsvpRow.id), scannedAt, checkedInByLabel]
+          );
+          if ((upd.rowCount ?? 0) === 0) {
+            valid = false;
+            resultCode = input.scanMode === "OFFLINE_SYNC" ? "CONFLICT" : "ALREADY_USED";
+            message = "RSVP was checked in concurrently by another scanner.";
+          } else {
+            valid = true;
+            resultCode = "VALID";
+            message = `RSVP confirmed (${gCount} guest${gCount > 1 ? "s" : ""}) — checked in.`;
+            ticket = {
+              id: String(rsvpRow.id),
+              bookingId: String(rsvpRow.reference_code),
+              eventId: rsvpEventId,
+              tierId: "rsvp",
+              tierName: `Free RSVP (${gCount} guest${gCount > 1 ? "s" : ""})`,
+              holderName: String(rsvpRow.guest_name || rsvpRow.phone),
+              holderEmail: String(rsvpRow.guest_email || ""),
+              ticketCode: String(rsvpRow.pass_code),
+              qrToken: String(rsvpRow.qr_token),
+              seatLabel: null,
+              status: "USED",
+              checkedInAt: scannedAt,
+              checkedInBy: checkedInByLabel
+            };
+          }
+        }
       } else {
-        ticket.status = "USED";
-        ticket.checkedInAt = scannedAt;
-        ticket.checkedInBy = checkedInByLabel;
+        const evalRes = evaluateTicketScanEligibility({
+          ticket: null,
+          expectedEventId: input.eventId,
+          eventEndsAt,
+          now: scanRefTime
+        });
+        resultCode = evalRes.result;
+        message = evalRes.message;
+        valid = evalRes.valid;
       }
-    } else if (resultCode === "ALREADY_USED" && input.scanMode === "OFFLINE_SYNC") {
-      resultCode = "CONFLICT";
-      message = `Offline duplicate conflict: ${message}`;
-      valid = false;
+    } else {
+      const evalRes = evaluateTicketScanEligibility({
+        ticket,
+        expectedEventId: input.eventId,
+        eventEndsAt,
+        now: scanRefTime
+      });
+      resultCode = evalRes.result;
+      message = evalRes.message;
+      valid = evalRes.valid;
+
+      if (valid) {
+        const upd = await client.query(
+          "UPDATE tickets SET status = 'USED', checked_in_at = $2, checked_in_by = $3 WHERE id = $1 AND status = 'VALID' RETURNING *",
+          [ticket.id, scannedAt, checkedInByLabel]
+        );
+        if ((upd.rowCount ?? 0) === 0) {
+          valid = false;
+          resultCode = input.scanMode === "OFFLINE_SYNC" ? "CONFLICT" : "ALREADY_USED";
+          message = "Ticket was checked in concurrently by another scanner.";
+        } else {
+          ticket.status = "USED";
+          ticket.checkedInAt = scannedAt;
+          ticket.checkedInBy = checkedInByLabel;
+        }
+      } else if (resultCode === "ALREADY_USED" && input.scanMode === "OFFLINE_SYNC") {
+        resultCode = "CONFLICT";
+        message = `Offline duplicate conflict: ${message}`;
+        valid = false;
+      }
     }
 
     const scanLog: TicketScanLog = {
       id: `scn_${crypto.randomUUID().slice(0, 12)}`,
-      ticketId: ticket?.id ?? null,
-      ticketCode: ticket?.ticketCode ?? codeLookup,
+      ticketId: ticket?.id && !ticket.id.startsWith("rsv_") ? ticket.id : null,
+      ticketCode: resolvedCode,
       eventId: input.eventId,
       scannedBy: actor.id,
       deviceId: input.deviceId,
@@ -1803,7 +1957,7 @@ export async function getPlatformKpis() {
     listVenues(),
     listSupportCases()
   ]);
-  const confirmedBookings = bookings.filter((b) => b.status === "CONFIRMED_DEMO");
+  const confirmedBookings = bookings.filter((b) => b.status === "CONFIRMED" || b.status === "CONFIRMED_DEMO");
   const grossDemoVolumeInr = confirmedBookings.reduce((s, b) => s + b.totalInr, 0);
   const ticketsIssued = bookings.reduce((s, b) => s + (b.tickets?.length ?? b.items.reduce((a, i) => a + i.quantity, 0)), 0);
   const ticketsCheckedIn = bookings.reduce(

@@ -17,15 +17,19 @@ import {
   type CommunicationConsentRecord,
   type CommunicationOutboxRecord,
   type CommunicationTemplateRecord,
+  type CreatorApplication,
+  type EventRsvpRecord,
   type FeatureFlag,
   type InventoryHold,
   type LedgerEntry,
   type MarketingCampaign,
+  type MembershipAccessLink,
   type MembershipPlan,
   type MembershipRecord,
   type Organization,
   type OrganiserPaymentProfile,
   type OtpPurpose,
+  type PaymentOrderRecord,
   type PlatformNotification,
   type Promoter,
   type PromoterCommissionRecord,
@@ -117,7 +121,14 @@ export interface MemoryStore {
   trips: TripListing[];
   tripBookings: TripBookingRecord[];
   membershipPlans: MembershipPlan[];
+  membershipAccessLinks: MembershipAccessLink[];
   memberships: MembershipRecord[];
+  eventRsvps: EventRsvpRecord[];
+  paymentOrders: PaymentOrderRecord[];
+  webhookEvents: { id: string; provider: string; eventId: string; eventType: string; signatureValid: boolean; payloadHash: string; status: string; createdAt: string }[];
+  creatorApplications: CreatorApplication[];
+  promoterEventAssignments: { id: string; promoterId: string; organizationId: string; eventId: string; commissionMode: string; commissionPercent: number; commissionFlatInr: number; maxRedemptions: number | null; status: "ACTIVE" | "REMOVED"; createdAt: string; removedAt: string | null }[];
+  opsEvents: { id: string; category: string; severity: string; message: string; metadata: Record<string, unknown>; createdAt: string }[];
 }
 
 declare global {
@@ -220,7 +231,14 @@ function createInitialStore(): MemoryStore {
     trips: [],
     tripBookings: [],
     membershipPlans: [],
-    memberships: []
+    membershipAccessLinks: [],
+    memberships: [],
+    eventRsvps: [],
+    paymentOrders: [],
+    webhookEvents: [],
+    creatorApplications: [],
+    promoterEventAssignments: [],
+    opsEvents: []
   };
 }
 

@@ -172,7 +172,7 @@ function mapAttributionRow(r: Record<string, unknown>): ReferralAttributionRecor
 
 export function isEligibleRealPaidBooking(b: Pick<BookingRecord, "status" | "paymentStatus" | "paymentChannel">): boolean {
   return (
-    b.status === "CONFIRMED_DEMO" &&
+    (b.status === "CONFIRMED" || b.status === "CONFIRMED_DEMO") &&
     b.paymentStatus === "CONFIRMED" &&
     (b.paymentChannel === "ORGANISER_UPI" || b.paymentChannel === "ORGANISER_CASH")
   );

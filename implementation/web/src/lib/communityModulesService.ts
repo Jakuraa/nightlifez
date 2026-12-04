@@ -459,10 +459,38 @@ export async function updateTripBookingByOrganiser(
 }
 
 // ============================================================================
-// 3. MEMBERSHIPS, EXPIRY, RENEWAL REMINDERS & GATED PRIVATE INVITE LINKS
+// 3. EXCLUSIVE ACCESS (MEMBERSHIPS), MULTI-LINK DESTINATIONS & PASS WALLET
 // ============================================================================
 
-function mapPlanRow(r: Record<string, unknown>): MembershipPlan {
+import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
+import {
+  membershipAccessLinkInputSchema,
+  membershipPlanInputSchema,
+  type ExclusiveAccessLinkPlatform,
+  type MembershipAccessLink
+} from "@nightlifez/shared";
+import { isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+import { recordOpsEvent } from "./opsService.ts";
+
+function mapAccessLinkRow(r: Record<string, unknown>): MembershipAccessLink {
+  return {
+    id: String(r.id),
+    planId: String(r.plan_id),
+    organizationId: String(r.organization_id),
+    platform: String(r.platform) as ExclusiveAccessLinkPlatform,
+    label: String(r.label),
+    inviteUrl: String(r.invite_url),
+    isActive: Boolean(r.is_active),
+    rotatedAt: r.rotated_at ? new Date(String(r.rotated_at)).toISOString() : null,
+    createdAt: new Date(String(r.created_at)).toISOString()
+  };
+}
+
+function mapPlanRow(r: Record<string, unknown>, links: MembershipAccessLink[] = []): MembershipPlan {
+  const status = (r.status ? String(r.status) : Boolean(r.is_active) ? "PUBLISHED" : "DRAFT") as
+    | "DRAFT"
+    | "PUBLISHED"
+    | "ARCHIVED";
   return {
     id: String(r.id),
     organizationId: String(r.organization_id),
@@ -470,27 +498,49 @@ function mapPlanRow(r: Record<string, unknown>): MembershipPlan {
     slug: String(r.slug),
     name: String(r.name),
     description: String(r.description),
+    category: r.category ? String(r.category) : "Nightlife & Social",
+    colourTag: r.colour_tag ? String(r.colour_tag) : "#5B3DF5",
+    capacity: r.capacity !== null && r.capacity !== undefined ? Number(r.capacity) : null,
+    status,
     priceInr: Number(r.price_inr),
     durationDays: Number(r.duration_days),
     perks: Array.isArray(r.perks_json) ? r.perks_json.map(String) : [],
     privateInviteUrl: String(r.private_invite_url),
-    isActive: Boolean(r.is_active),
+    accessLinks: links,
+    isActive: Boolean(r.is_active) && status === "PUBLISHED",
     createdAt: new Date(String(r.created_at)).toISOString()
   };
 }
 
-function mapMembershipRow(r: Record<string, unknown>, includeInvite = false): MembershipRecord {
+function mapMembershipRow(
+  r: Record<string, unknown>,
+  includeInvite = false,
+  links: MembershipAccessLink[] = []
+): MembershipRecord {
   const status = String(r.status) as MembershipRecord["status"];
   const expiresAt = r.expires_at ? new Date(String(r.expires_at)).toISOString() : null;
   const isExpired = expiresAt ? new Date(expiresAt).getTime() < Date.now() : false;
-  const effectiveStatus: MembershipRecord["status"] = status === "ACTIVE" && isExpired ? "EXPIRED" : status;
+  const isRevoked = Boolean(r.revoked_at);
+  const effectiveStatus: MembershipRecord["status"] =
+    isRevoked ? "REJECTED" : status === "ACTIVE" && isExpired ? "EXPIRED" : status;
+  const canUnlock = includeInvite && effectiveStatus === "ACTIVE" && !isRevoked;
+
+  const activeLinks = canUnlock ? links.filter((l) => l.isActive) : [];
+  const primaryInvite =
+    canUnlock && (activeLinks[0]?.inviteUrl || r.private_invite_url)
+      ? activeLinks[0]?.inviteUrl || String(r.private_invite_url)
+      : null;
 
   return {
     id: String(r.id),
     planId: String(r.plan_id),
     planName: r.plan_name ? String(r.plan_name) : undefined,
+    planCategory: r.plan_category ? String(r.plan_category) : undefined,
+    planColourTag: r.plan_colour_tag ? String(r.plan_colour_tag) : undefined,
     organizationId: String(r.organization_id),
+    userId: r.user_id ? String(r.user_id) : null,
     referenceCode: String(r.reference_code),
+    passCode: r.pass_code ? String(r.pass_code) : null,
     memberName: String(r.member_name),
     memberEmail: String(r.member_email),
     memberPhone: String(r.member_phone),
@@ -499,34 +549,61 @@ function mapMembershipRow(r: Record<string, unknown>, includeInvite = false): Me
     startsAt: r.starts_at ? new Date(String(r.starts_at)).toISOString() : null,
     expiresAt,
     reminderSentAt: r.reminder_sent_at ? new Date(String(r.reminder_sent_at)).toISOString() : null,
-    privateInviteUrl:
-      includeInvite && effectiveStatus === "ACTIVE" && r.private_invite_url
-        ? String(r.private_invite_url)
-        : null,
+    revokedAt: r.revoked_at ? new Date(String(r.revoked_at)).toISOString() : null,
+    revokedReason: r.revoked_reason ? String(r.revoked_reason) : null,
+    privateInviteUrl: primaryInvite,
+    accessLinks: activeLinks,
     createdAt: new Date(String(r.created_at)).toISOString()
   };
 }
 
-export async function listActiveMembershipPlans(): Promise<Omit<MembershipPlan, "privateInviteUrl">[]> {
+export async function listActiveMembershipPlans(filters?: {
+  category?: string;
+  colourTag?: string;
+}): Promise<Omit<MembershipPlan, "privateInviteUrl" | "accessLinks">[]> {
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
     return store.membershipPlans
-      .filter((p) => p.isActive)
-      .map(({ privateInviteUrl: _hidden, ...rest }) => ({
-        ...rest,
-        organizationName: store.organizations.find((o) => o.id === rest.organizationId)?.name
-      }));
+      .filter((p) => {
+        const status = p.status ?? (p.isActive ? "PUBLISHED" : "DRAFT");
+        if (!p.isActive || status !== "PUBLISHED") return false;
+        if (filters?.category && filters.category !== "all" && (p.category ?? "") !== filters.category) return false;
+        if (filters?.colourTag && filters.colourTag !== "all" && (p.colourTag ?? "").toLowerCase() !== filters.colourTag.toLowerCase()) return false;
+        return true;
+      })
+      .map(({ privateInviteUrl: _hidden, accessLinks: _hiddenLinks, ...rest }) => {
+        const prof = store.organiserPaymentProfiles.find((pp) => pp.organizationId === rest.organizationId);
+        return {
+          ...rest,
+          organizationName: store.organizations.find((o) => o.id === rest.organizationId)?.name,
+          directUpiConfigured: Boolean(prof?.upiEnabled && prof?.upiId && prof?.payeeDisplayName)
+        };
+      });
   }
+  await ensureSchemaBootstrapped(pool);
   const res = await pool.query(
-    `SELECT mp.*, o.name AS org_name FROM membership_plans mp
+    `SELECT mp.*, o.name AS org_name,
+            COALESCE(opp.upi_enabled AND opp.upi_id IS NOT NULL AND opp.payee_display_name IS NOT NULL, FALSE) AS direct_upi_configured
+     FROM membership_plans mp
      LEFT JOIN organizations o ON o.id = mp.organization_id
-     WHERE mp.is_active = TRUE ORDER BY mp.created_at DESC`
+     LEFT JOIN organiser_payment_profiles opp ON opp.organization_id = mp.organization_id
+     WHERE mp.is_active = TRUE AND COALESCE(mp.status, 'PUBLISHED') = 'PUBLISHED'
+     ORDER BY mp.created_at DESC`
   );
-  return res.rows.map((r) => {
-    const { privateInviteUrl: _hidden, ...rest } = mapPlanRow(r);
-    return rest;
-  });
+  return res.rows
+    .map((r) => {
+      const { privateInviteUrl: _hidden, accessLinks: _hiddenLinks, ...rest } = mapPlanRow(r);
+      return {
+        ...rest,
+        directUpiConfigured: Boolean(r.direct_upi_configured)
+      };
+    })
+    .filter((p) => {
+      if (filters?.category && filters.category !== "all" && (p.category ?? "") !== filters.category) return false;
+      if (filters?.colourTag && filters.colourTag !== "all" && (p.colourTag ?? "").toLowerCase() !== filters.colourTag.toLowerCase()) return false;
+      return true;
+    });
 }
 
 export async function listOrganiserMemberships(organizationId: string): Promise<{
@@ -536,150 +613,507 @@ export async function listOrganiserMemberships(organizationId: string): Promise<
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
-    const plans = store.membershipPlans.filter((p) => p.organizationId === organizationId);
+    const plans = store.membershipPlans
+      .filter((p) => p.organizationId === organizationId)
+      .map((p) => ({
+        ...p,
+        accessLinks: store.membershipAccessLinks.filter((l) => l.planId === p.id)
+      }));
     const members = store.memberships
       .filter((m) => m.organizationId === organizationId)
       .map((m) => {
         const plan = plans.find((p) => p.id === m.planId);
+        const activeLinks =
+          m.status === "ACTIVE" ? (plan?.accessLinks ?? []).filter((l) => l.isActive) : [];
         return {
           ...m,
           planName: plan?.name,
-          privateInviteUrl: m.status === "ACTIVE" ? plan?.privateInviteUrl ?? null : null
+          planCategory: plan?.category,
+          planColourTag: plan?.colourTag,
+          accessLinks: activeLinks,
+          privateInviteUrl: m.status === "ACTIVE" ? activeLinks[0]?.inviteUrl ?? plan?.privateInviteUrl ?? null : null
         };
       });
     return { plans, members };
   }
-  const [plansRes, memRes] = await Promise.all([
+  await ensureSchemaBootstrapped(pool);
+  const [plansRes, linksRes, memRes] = await Promise.all([
     pool.query(`SELECT * FROM membership_plans WHERE organization_id = $1 ORDER BY created_at DESC`, [organizationId]),
+    pool.query(`SELECT * FROM membership_access_links WHERE organization_id = $1 ORDER BY created_at ASC`, [organizationId]),
     pool.query(
-      `SELECT m.*, mp.name AS plan_name, mp.private_invite_url
+      `SELECT m.*, mp.name AS plan_name, mp.category AS plan_category, mp.colour_tag AS plan_colour_tag, mp.private_invite_url
        FROM memberships m
        JOIN membership_plans mp ON mp.id = m.plan_id
        WHERE m.organization_id = $1 ORDER BY m.created_at DESC`,
       [organizationId]
     )
   ]);
+  const linksByPlan = new Map<string, MembershipAccessLink[]>();
+  for (const row of linksRes.rows) {
+    const l = mapAccessLinkRow(row);
+    const arr = linksByPlan.get(l.planId) ?? [];
+    arr.push(l);
+    linksByPlan.set(l.planId, arr);
+  }
   return {
-    plans: plansRes.rows.map(mapPlanRow),
-    members: memRes.rows.map((r) => mapMembershipRow(r, true))
+    plans: plansRes.rows.map((r) => mapPlanRow(r, linksByPlan.get(String(r.id)) ?? [])),
+    members: memRes.rows.map((r) => mapMembershipRow(r, true, linksByPlan.get(String(r.plan_id)) ?? []))
   };
 }
 
 export async function createMembershipPlan(
-  input: {
+  rawInput: {
+    id?: string;
     organizationId: string;
     name: string;
     description: string;
+    category?: string;
+    colourTag?: string;
+    capacity?: number | null;
+    status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
     priceInr: number;
     durationDays: number;
     perks: string[];
-    privateInviteUrl: string;
+    privateInviteUrl?: string;
+    accessLinks?: { id?: string; platform: ExclusiveAccessLinkPlatform; label: string; inviteUrl: string; isActive?: boolean }[];
   },
   actor: { id: string; email: string | null; role: string }
 ): Promise<MembershipPlan> {
+  const input = membershipPlanInputSchema.parse(rawInput);
+  const nowIso = new Date().toISOString();
+  const planId = input.id || `mpl_${crypto.randomUUID().slice(0, 10)}`;
+  const isNew = !input.id;
+  const primaryUrl = input.accessLinks[0]?.inviteUrl || input.privateInviteUrl;
+  const isActive = input.status === "PUBLISHED";
+
+  const linkRecords: MembershipAccessLink[] = (
+    input.accessLinks.length > 0
+      ? input.accessLinks
+      : [
+          {
+            platform: "WHATSAPP_GROUP" as const,
+            label: "Primary Community Group",
+            inviteUrl: primaryUrl,
+            isActive: true
+          }
+        ]
+  ).map((l) => ({
+    id: l.id || `mal_${crypto.randomUUID().slice(0, 10)}`,
+    planId,
+    organizationId: input.organizationId,
+    platform: l.platform,
+    label: l.label.trim(),
+    inviteUrl: l.inviteUrl.trim(),
+    isActive: l.isActive ?? true,
+    rotatedAt: null,
+    createdAt: nowIso
+  }));
+
   const plan: MembershipPlan = {
-    id: `mpl_${crypto.randomUUID().slice(0, 10)}`,
+    id: planId,
     organizationId: input.organizationId,
     slug: makeSlug(input.name),
     name: input.name.trim(),
     description: input.description.trim(),
+    category: input.category,
+    colourTag: input.colourTag,
+    capacity: input.capacity ?? null,
+    status: input.status,
     priceInr: input.priceInr,
     durationDays: input.durationDays,
     perks: input.perks,
-    privateInviteUrl: input.privateInviteUrl.trim(),
-    isActive: true,
-    createdAt: new Date().toISOString()
+    privateInviteUrl: primaryUrl.trim(),
+    accessLinks: linkRecords,
+    isActive,
+    createdAt: nowIso
   };
 
   const pool = getPool();
   if (!pool) {
-    getMemoryStore().membershipPlans.unshift(plan);
+    const store = getMemoryStore();
+    if (isNew) {
+      store.membershipPlans.unshift(plan);
+      store.membershipAccessLinks.push(...linkRecords);
+    } else {
+      const idx = store.membershipPlans.findIndex((p) => p.id === planId && p.organizationId === input.organizationId);
+      if (idx === -1) throw new Error("Exclusive Access plan not found.");
+      const prev = store.membershipPlans[idx]!;
+      store.membershipPlans[idx] = { ...plan, slug: prev.slug, createdAt: prev.createdAt };
+      if (input.accessLinks.length > 0) {
+        store.membershipAccessLinks = store.membershipAccessLinks.filter((l) => l.planId !== planId);
+        store.membershipAccessLinks.push(...linkRecords);
+      }
+    }
   } else {
-    await pool.query(
-      `INSERT INTO membership_plans (id, organization_id, slug, name, description, price_inr, duration_days, perks_json, private_invite_url, is_active, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,TRUE,$10)`,
-      [
-        plan.id,
-        plan.organizationId,
-        plan.slug,
-        plan.name,
-        plan.description,
-        plan.priceInr,
-        plan.durationDays,
-        JSON.stringify(plan.perks),
-        plan.privateInviteUrl,
-        plan.createdAt
-      ]
-    );
+    await ensureSchemaBootstrapped(pool);
+    if (isNew) {
+      await pool.query(
+        `INSERT INTO membership_plans (
+           id, organization_id, slug, name, description, category, colour_tag, capacity,
+           status, price_inr, duration_days, perks_json, private_invite_url, is_active, created_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$15)`,
+        [
+          plan.id,
+          plan.organizationId,
+          plan.slug,
+          plan.name,
+          plan.description,
+          plan.category,
+          plan.colourTag,
+          plan.capacity,
+          plan.status,
+          plan.priceInr,
+          plan.durationDays,
+          JSON.stringify(plan.perks),
+          plan.privateInviteUrl,
+          plan.isActive,
+          plan.createdAt
+        ]
+      );
+      for (const l of linkRecords) {
+        await pool.query(
+          `INSERT INTO membership_access_links (id, plan_id, organization_id, platform, label, invite_url, is_active, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [l.id, l.planId, l.organizationId, l.platform, l.label, l.inviteUrl, l.isActive, l.createdAt]
+        );
+      }
+    } else {
+      const upd = await pool.query(
+        `UPDATE membership_plans
+         SET name = $3, description = $4, category = $5, colour_tag = $6, capacity = $7,
+             status = $8, price_inr = $9, duration_days = $10, perks_json = $11::jsonb,
+             private_invite_url = $12, is_active = $13, updated_at = NOW()
+         WHERE id = $1 AND organization_id = $2 RETURNING *`,
+        [
+          plan.id,
+          plan.organizationId,
+          plan.name,
+          plan.description,
+          plan.category,
+          plan.colourTag,
+          plan.capacity,
+          plan.status,
+          plan.priceInr,
+          plan.durationDays,
+          JSON.stringify(plan.perks),
+          plan.privateInviteUrl,
+          plan.isActive
+        ]
+      );
+      if (upd.rowCount === 0) throw new Error("Exclusive Access plan not found.");
+    }
   }
+
   await recordAuditLog({
     actorUserId: actor.id,
     actorEmail: actor.email,
     actorRole: actor.role,
-    action: "MEMBERSHIP_PLAN_CREATED",
+    action: isNew ? "MEMBERSHIP_PLAN_CREATED" : "MEMBERSHIP_PLAN_UPDATED",
     targetType: "membership_plan",
     targetId: plan.id
   });
   return plan;
 }
 
+export async function updateMembershipPlanLifecycle(params: {
+  planId: string;
+  organizationId: string;
+  action: "PUBLISH" | "UNPUBLISH" | "ARCHIVE" | "DELETE";
+  actor: { id: string; email: string | null; role: string };
+}): Promise<{ status: string; deleted: boolean }> {
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const plan = store.membershipPlans.find((p) => p.id === params.planId && p.organizationId === params.organizationId);
+    if (!plan) throw new Error("Exclusive Access plan not found.");
+    const hasMembers = store.memberships.some((m) => m.planId === params.planId);
+    if (params.action === "DELETE") {
+      if (hasMembers) {
+        throw new Error("Plans with active or historical members cannot be deleted. Archive the plan instead.");
+      }
+      store.membershipPlans = store.membershipPlans.filter((p) => p.id !== params.planId);
+      store.membershipAccessLinks = store.membershipAccessLinks.filter((l) => l.planId !== params.planId);
+      return { status: "DELETED", deleted: true };
+    }
+    const nextStatus = params.action === "PUBLISH" ? "PUBLISHED" : params.action === "ARCHIVE" ? "ARCHIVED" : "DRAFT";
+    plan.status = nextStatus;
+    plan.isActive = nextStatus === "PUBLISHED";
+    return { status: nextStatus, deleted: false };
+  }
+
+  await ensureSchemaBootstrapped(pool);
+  if (params.action === "DELETE") {
+    const mRes = await pool.query("SELECT id FROM memberships WHERE plan_id = $1 LIMIT 1", [params.planId]);
+    if ((mRes.rowCount ?? 0) > 0) {
+      throw new Error("Plans with active or historical members cannot be deleted. Archive the plan instead.");
+    }
+    const del = await pool.query(
+      "DELETE FROM membership_plans WHERE id = $1 AND organization_id = $2 RETURNING id",
+      [params.planId, params.organizationId]
+    );
+    if (del.rowCount === 0) throw new Error("Exclusive Access plan not found.");
+    return { status: "DELETED", deleted: true };
+  }
+
+  const nextStatus = params.action === "PUBLISH" ? "PUBLISHED" : params.action === "ARCHIVE" ? "ARCHIVED" : "DRAFT";
+  const upd = await pool.query(
+    `UPDATE membership_plans SET status = $3, is_active = $4, updated_at = NOW()
+     WHERE id = $1 AND organization_id = $2 RETURNING id`,
+    [params.planId, params.organizationId, nextStatus, nextStatus === "PUBLISHED"]
+  );
+  if (upd.rowCount === 0) throw new Error("Exclusive Access plan not found.");
+  await recordAuditLog({
+    actorUserId: params.actor.id,
+    actorEmail: params.actor.email,
+    actorRole: params.actor.role,
+    action: `MEMBERSHIP_PLAN_${params.action}`,
+    targetType: "membership_plan",
+    targetId: params.planId
+  });
+  return { status: nextStatus, deleted: false };
+}
+
+export async function manageMembershipAccessLink(params: {
+  planId: string;
+  organizationId: string;
+  action: "ADD" | "ROTATE" | "TOGGLE" | "REMOVE";
+  linkId?: string;
+  linkInput?: unknown;
+  actor: { id: string; email: string | null; role: string };
+}): Promise<MembershipAccessLink[]> {
+  const nowIso = new Date().toISOString();
+  const pool = getPool();
+
+  if (!pool) {
+    const store = getMemoryStore();
+    const plan = store.membershipPlans.find((p) => p.id === params.planId && p.organizationId === params.organizationId);
+    if (!plan) throw new Error("Exclusive Access plan not found.");
+
+    if (params.action === "ADD") {
+      const parsed = membershipAccessLinkInputSchema.parse(params.linkInput);
+      store.membershipAccessLinks.push({
+        id: `mal_${crypto.randomUUID().slice(0, 10)}`,
+        planId: params.planId,
+        organizationId: params.organizationId,
+        platform: parsed.platform,
+        label: parsed.label,
+        inviteUrl: parsed.inviteUrl,
+        isActive: parsed.isActive ?? true,
+        rotatedAt: null,
+        createdAt: nowIso
+      });
+    } else if (params.action === "ROTATE" && params.linkId) {
+      const parsed = membershipAccessLinkInputSchema.pick({ inviteUrl: true }).parse(params.linkInput);
+      const target = store.membershipAccessLinks.find((l) => l.id === params.linkId && l.planId === params.planId);
+      if (!target) throw new Error("Access link not found.");
+      target.inviteUrl = parsed.inviteUrl;
+      target.rotatedAt = nowIso;
+    } else if (params.action === "TOGGLE" && params.linkId) {
+      const target = store.membershipAccessLinks.find((l) => l.id === params.linkId && l.planId === params.planId);
+      if (!target) throw new Error("Access link not found.");
+      target.isActive = !target.isActive;
+    } else if (params.action === "REMOVE" && params.linkId) {
+      store.membershipAccessLinks = store.membershipAccessLinks.filter(
+        (l) => !(l.id === params.linkId && l.planId === params.planId)
+      );
+    }
+    return store.membershipAccessLinks.filter((l) => l.planId === params.planId);
+  }
+
+  await ensureSchemaBootstrapped(pool);
+  const planCheck = await pool.query(
+    "SELECT id FROM membership_plans WHERE id = $1 AND organization_id = $2 LIMIT 1",
+    [params.planId, params.organizationId]
+  );
+  if (planCheck.rowCount === 0) throw new Error("Exclusive Access plan not found.");
+
+  if (params.action === "ADD") {
+    const parsed = membershipAccessLinkInputSchema.parse(params.linkInput);
+    await pool.query(
+      `INSERT INTO membership_access_links (id, plan_id, organization_id, platform, label, invite_url, is_active, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        `mal_${crypto.randomUUID().slice(0, 10)}`,
+        params.planId,
+        params.organizationId,
+        parsed.platform,
+        parsed.label,
+        parsed.inviteUrl,
+        parsed.isActive ?? true,
+        nowIso
+      ]
+    );
+  } else if (params.action === "ROTATE" && params.linkId) {
+    const parsed = membershipAccessLinkInputSchema.pick({ inviteUrl: true }).parse(params.linkInput);
+    await pool.query(
+      `UPDATE membership_access_links SET invite_url = $3, rotated_at = $4 WHERE id = $1 AND plan_id = $2`,
+      [params.linkId, params.planId, parsed.inviteUrl, nowIso]
+    );
+  } else if (params.action === "TOGGLE" && params.linkId) {
+    await pool.query(
+      `UPDATE membership_access_links SET is_active = NOT is_active WHERE id = $1 AND plan_id = $2`,
+      [params.linkId, params.planId]
+    );
+  } else if (params.action === "REMOVE" && params.linkId) {
+    await pool.query(
+      `DELETE FROM membership_access_links WHERE id = $1 AND plan_id = $2`,
+      [params.linkId, params.planId]
+    );
+  }
+
+  await recordAuditLog({
+    actorUserId: params.actor.id,
+    actorEmail: params.actor.email,
+    actorRole: params.actor.role,
+    action: `MEMBERSHIP_LINK_${params.action}`,
+    targetType: "membership_plan",
+    targetId: params.planId
+  });
+
+  const linksRes = await pool.query(
+    "SELECT * FROM membership_access_links WHERE plan_id = $1 ORDER BY created_at ASC",
+    [params.planId]
+  );
+  return linksRes.rows.map(mapAccessLinkRow);
+}
+
 export async function createMembershipRequest(input: {
   planId: string;
-  memberName: string;
-  memberEmail: string;
+  userId?: string | null;
+  memberName?: string;
+  memberEmail?: string;
   memberPhone: string;
-}): Promise<{ membership: MembershipRecord; upiUri: string | null; payeeName: string | null; upiId: string | null }> {
+  simulateDemoSuccess?: boolean;
+}): Promise<{
+  membership: MembershipRecord;
+  upiUri: string | null;
+  payeeName: string | null;
+  upiId: string | null;
+  demoMode: boolean;
+}> {
+  const cleanPhone = input.memberPhone.trim();
+  if (!cleanPhone) throw new Error("Verified mobile number is required.");
+  const cleanName = input.memberName?.trim() || "Verified Member";
+  const cleanEmail = input.memberEmail?.trim().toLowerCase() || "";
+
   const pool = getPool();
   let plan: MembershipPlan | null = null;
+  let activeCount = 0;
+
   if (!pool) {
-    plan = getMemoryStore().membershipPlans.find((p) => p.id === input.planId && p.isActive) ?? null;
+    const store = getMemoryStore();
+    const found = store.membershipPlans.find(
+      (p) => p.id === input.planId && p.isActive && (p.status ?? "PUBLISHED") === "PUBLISHED"
+    );
+    if (found) {
+      plan = {
+        ...found,
+        accessLinks: store.membershipAccessLinks.filter((l) => l.planId === found.id)
+      };
+      activeCount = store.memberships.filter((m) => m.planId === found.id && m.status === "ACTIVE").length;
+    }
   } else {
-    const res = await pool.query(`SELECT * FROM membership_plans WHERE id = $1 AND is_active = TRUE`, [input.planId]);
-    if (res.rowCount && res.rowCount > 0) plan = mapPlanRow(res.rows[0]);
+    await ensureSchemaBootstrapped(pool);
+    const res = await pool.query(
+      `SELECT * FROM membership_plans WHERE id = $1 AND is_active = TRUE AND COALESCE(status, 'PUBLISHED') = 'PUBLISHED'`,
+      [input.planId]
+    );
+    if (res.rowCount && res.rowCount > 0) {
+      const linksRes = await pool.query(
+        "SELECT * FROM membership_access_links WHERE plan_id = $1 ORDER BY created_at ASC",
+        [input.planId]
+      );
+      plan = mapPlanRow(res.rows[0], linksRes.rows.map(mapAccessLinkRow));
+      const cntRes = await pool.query(
+        "SELECT COUNT(*)::int AS cnt FROM memberships WHERE plan_id = $1 AND status = 'ACTIVE'",
+        [input.planId]
+      );
+      activeCount = Number(cntRes.rows[0]?.cnt ?? 0);
+    }
   }
-  if (!plan) throw new Error("Membership plan not found.");
+  if (!plan) throw new Error("Exclusive Access plan not found or unpublished.");
+  if (plan.capacity !== null && plan.capacity !== undefined && activeCount >= plan.capacity) {
+    throw new Error("This Exclusive Access plan has reached full capacity.");
+  }
 
   const ref = makeRef("MEM");
+  const passCode = `NLZ-PASS-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const demoConfirm = isDemoMode() && Boolean(input.simulateDemoSuccess);
+  const expIso = demoConfirm ? new Date(now.getTime() + plan.durationDays * 86_400_000).toISOString() : null;
+
   const membership: MembershipRecord = {
     id: `mem_${crypto.randomUUID().slice(0, 10)}`,
     planId: plan.id,
     planName: plan.name,
+    planCategory: plan.category,
+    planColourTag: plan.colourTag,
     organizationId: plan.organizationId,
+    userId: input.userId ?? null,
     referenceCode: ref,
-    memberName: input.memberName.trim(),
-    memberEmail: input.memberEmail.trim().toLowerCase(),
-    memberPhone: input.memberPhone.trim(),
-    status: "PENDING_PAYMENT",
-    upiTxRef: null,
-    startsAt: null,
-    expiresAt: null,
+    passCode,
+    memberName: cleanName,
+    memberEmail: cleanEmail,
+    memberPhone: cleanPhone,
+    status: demoConfirm ? "ACTIVE" : "PENDING_PAYMENT",
+    upiTxRef: demoConfirm ? `DEMO-MEM-${Date.now()}` : null,
+    startsAt: demoConfirm ? nowIso : null,
+    expiresAt: expIso,
     reminderSentAt: null,
-    privateInviteUrl: null,
-    createdAt: new Date().toISOString()
+    revokedAt: null,
+    revokedReason: null,
+    privateInviteUrl: demoConfirm
+      ? plan.accessLinks?.find((l) => l.isActive)?.inviteUrl ?? plan.privateInviteUrl
+      : null,
+    accessLinks: demoConfirm ? (plan.accessLinks ?? []).filter((l) => l.isActive) : [],
+    createdAt: nowIso
   };
 
   if (!pool) {
     getMemoryStore().memberships.unshift(membership);
   } else {
     await pool.query(
-      `INSERT INTO memberships (id, plan_id, organization_id, reference_code, member_name, member_email, member_phone, status, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING_PAYMENT',$8)`,
+      `INSERT INTO memberships (
+         id, plan_id, organization_id, user_id, reference_code, pass_code,
+         member_name, member_email, member_phone, status, upi_tx_ref, starts_at, expires_at, created_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [
         membership.id,
         membership.planId,
         membership.organizationId,
+        membership.userId,
         membership.referenceCode,
+        membership.passCode,
         membership.memberName,
         membership.memberEmail,
         membership.memberPhone,
+        membership.status,
+        membership.upiTxRef,
+        membership.startsAt,
+        membership.expiresAt,
         membership.createdAt
       ]
     );
   }
 
   const profile = await getOrganiserPaymentProfile(plan.organizationId);
+  if (
+    isProductionRuntime() &&
+    !demoConfirm &&
+    plan.priceInr > 0 &&
+    (!profile.upiEnabled || !profile.upiId || !profile.payeeDisplayName)
+  ) {
+    await recordOpsEvent({
+      category: "PAYMENT_FAILURE",
+      severity: "WARN",
+      message: `Exclusive Access checkout blocked: organiser ${plan.organizationId} lacks configured Direct UPI`,
+      metadata: { planId: plan.id }
+    });
+    throw new Error("Organiser Direct UPI is not configured for this Exclusive Access circle yet.");
+  }
   const upiUri =
-    profile.upiEnabled && profile.upiId && profile.payeeDisplayName
+    !isDemoMode() && profile.upiEnabled && profile.upiId && profile.payeeDisplayName
       ? buildUpiPaymentUri({
           upiId: profile.upiId,
           payeeName: profile.payeeDisplayName,
@@ -688,10 +1122,70 @@ export async function createMembershipRequest(input: {
         })
       : null;
 
-  return { membership, upiUri, payeeName: profile.payeeDisplayName, upiId: profile.upiId };
+  return {
+    membership,
+    upiUri,
+    payeeName: profile.payeeDisplayName,
+    upiId: profile.upiId,
+    demoMode: isDemoMode()
+  };
 }
 
-export async function submitMembershipUpiClaim(referenceCode: string, upiTxRef: string): Promise<MembershipRecord> {
+export async function listUserMemberships(params: {
+  userId: string;
+  phone?: string | null;
+}): Promise<MembershipRecord[]> {
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    return store.memberships
+      .filter((m) => m.userId === params.userId || (params.phone && m.memberPhone === params.phone))
+      .map((m) => {
+        const plan = store.membershipPlans.find((p) => p.id === m.planId);
+        const links = store.membershipAccessLinks.filter((l) => l.planId === m.planId);
+        const isExpired = m.expiresAt ? new Date(m.expiresAt).getTime() < Date.now() : false;
+        const isRevoked = Boolean(m.revokedAt);
+        const status = isRevoked ? "REJECTED" : m.status === "ACTIVE" && isExpired ? "EXPIRED" : m.status;
+        const activeLinks = status === "ACTIVE" ? links.filter((l) => l.isActive) : [];
+        return {
+          ...m,
+          status,
+          planName: plan?.name,
+          planCategory: plan?.category,
+          planColourTag: plan?.colourTag,
+          accessLinks: activeLinks,
+          privateInviteUrl: status === "ACTIVE" ? activeLinks[0]?.inviteUrl ?? plan?.privateInviteUrl ?? null : null
+        };
+      });
+  }
+
+  await ensureSchemaBootstrapped(pool);
+  const [memRes, linksRes] = await Promise.all([
+    pool.query(
+      `SELECT m.*, mp.name AS plan_name, mp.category AS plan_category, mp.colour_tag AS plan_colour_tag, mp.private_invite_url
+       FROM memberships m
+       JOIN membership_plans mp ON mp.id = m.plan_id
+       WHERE m.user_id = $1 OR ($2::text IS NOT NULL AND m.member_phone = $2)
+       ORDER BY m.created_at DESC`,
+      [params.userId, params.phone ?? null]
+    ),
+    pool.query(`SELECT * FROM membership_access_links WHERE is_active = TRUE`)
+  ]);
+  const linksByPlan = new Map<string, MembershipAccessLink[]>();
+  for (const row of linksRes.rows) {
+    const l = mapAccessLinkRow(row);
+    const arr = linksByPlan.get(l.planId) ?? [];
+    arr.push(l);
+    linksByPlan.set(l.planId, arr);
+  }
+  return memRes.rows.map((r) => mapMembershipRow(r, true, linksByPlan.get(String(r.plan_id)) ?? []));
+}
+
+export async function submitMembershipUpiClaim(
+  referenceCode: string,
+  upiTxRef: string,
+  actor?: { userId?: string | null; phone?: string | null }
+): Promise<MembershipRecord> {
   const ref = upiTxRef.trim();
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(ref)) throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
   const pool = getPool();
@@ -699,11 +1193,29 @@ export async function submitMembershipUpiClaim(referenceCode: string, upiTxRef: 
     const store = getMemoryStore();
     const m = store.memberships.find((x) => x.referenceCode === referenceCode);
     if (!m) throw new Error("Membership request not found.");
+    if (actor) {
+      const ownsByUser = Boolean(actor.userId && m.userId && m.userId === actor.userId);
+      const ownsByPhone = Boolean(actor.phone && m.memberPhone && m.memberPhone === actor.phone);
+      if (!ownsByUser && !ownsByPhone) {
+        throw new Error("Forbidden: cannot submit payment claim for another user's Exclusive Access pass.");
+      }
+    }
     const dup = store.memberships.find((x) => x.id !== m.id && x.upiTxRef?.toLowerCase() === ref.toLowerCase() && x.status !== "REJECTED");
     if (dup) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
     m.upiTxRef = ref;
     m.status = "AWAITING_VERIFICATION";
     return m;
+  }
+  await ensureSchemaBootstrapped(pool);
+  const targetRes = await pool.query("SELECT * FROM memberships WHERE reference_code = $1 LIMIT 1", [referenceCode]);
+  if (targetRes.rowCount === 0) throw new Error("Membership request not found.");
+  const target = targetRes.rows[0];
+  if (actor) {
+    const ownsByUser = Boolean(actor.userId && target.user_id && String(target.user_id) === actor.userId);
+    const ownsByPhone = Boolean(actor.phone && target.member_phone && String(target.member_phone) === actor.phone);
+    if (!ownsByUser && !ownsByPhone) {
+      throw new Error("Forbidden: cannot submit payment claim for another user's Exclusive Access pass.");
+    }
   }
   const dupRes = await pool.query(
     `SELECT id FROM memberships WHERE reference_code <> $1 AND LOWER(upi_tx_ref) = LOWER($2) AND status <> 'REJECTED' LIMIT 1`,
@@ -718,42 +1230,58 @@ export async function submitMembershipUpiClaim(referenceCode: string, upiTxRef: 
   return mapMembershipRow(res.rows[0], false);
 }
 
-export async function lookupMembershipAccess(referenceCode: string, email: string): Promise<MembershipRecord | null> {
+export async function lookupMembershipAccess(referenceCode: string, identifier: string): Promise<MembershipRecord | null> {
   const cleanRef = referenceCode.trim().toUpperCase();
-  const cleanEmail = email.trim().toLowerCase();
+  const cleanIdent = identifier.trim().toLowerCase();
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
     const m = store.memberships.find(
-      (x) => x.referenceCode.toUpperCase() === cleanRef && x.memberEmail.toLowerCase() === cleanEmail
+      (x) =>
+        x.referenceCode.toUpperCase() === cleanRef &&
+        (x.memberEmail.toLowerCase() === cleanIdent || x.memberPhone.toLowerCase() === cleanIdent)
     );
     if (!m) return null;
     const plan = store.membershipPlans.find((p) => p.id === m.planId);
+    const links = store.membershipAccessLinks.filter((l) => l.planId === m.planId);
     const isExpired = m.expiresAt ? new Date(m.expiresAt).getTime() < Date.now() : false;
-    const status = m.status === "ACTIVE" && isExpired ? "EXPIRED" : m.status;
+    const isRevoked = Boolean(m.revokedAt);
+    const status = isRevoked ? "REJECTED" : m.status === "ACTIVE" && isExpired ? "EXPIRED" : m.status;
+    const activeLinks = status === "ACTIVE" ? links.filter((l) => l.isActive) : [];
     return {
       ...m,
       status,
       planName: plan?.name,
-      privateInviteUrl: status === "ACTIVE" ? plan?.privateInviteUrl ?? null : null
+      planCategory: plan?.category,
+      planColourTag: plan?.colourTag,
+      accessLinks: activeLinks,
+      privateInviteUrl: status === "ACTIVE" ? activeLinks[0]?.inviteUrl ?? plan?.privateInviteUrl ?? null : null
     };
   }
+  await ensureSchemaBootstrapped(pool);
   const res = await pool.query(
-    `SELECT m.*, mp.name AS plan_name, mp.private_invite_url
+    `SELECT m.*, mp.name AS plan_name, mp.category AS plan_category, mp.colour_tag AS plan_colour_tag, mp.private_invite_url
      FROM memberships m
      JOIN membership_plans mp ON mp.id = m.plan_id
-     WHERE UPPER(m.reference_code) = $1 AND LOWER(m.member_email) = $2`,
-    [cleanRef, cleanEmail]
+     WHERE UPPER(m.reference_code) = $1
+       AND (LOWER(m.member_email) = $2 OR LOWER(m.member_phone) = $2)`,
+    [cleanRef, cleanIdent]
   );
   if (res.rowCount === 0) return null;
-  return mapMembershipRow(res.rows[0], true);
+  const row = res.rows[0];
+  const linksRes = await pool.query(
+    `SELECT * FROM membership_access_links WHERE plan_id = $1 AND is_active = TRUE ORDER BY created_at ASC`,
+    [String(row.plan_id)]
+  );
+  return mapMembershipRow(row, true, linksRes.rows.map(mapAccessLinkRow));
 }
 
 export async function updateMembershipByOrganiser(
   input: {
     membershipId: string;
     organizationId: string;
-    action: "ACTIVATE" | "REJECT" | "SEND_REMINDER" | "EXPIRE";
+    action: "ACTIVATE" | "REJECT" | "SEND_REMINDER" | "EXPIRE" | "REVOKE";
+    reason?: string;
   },
   actor: { id: string; email: string | null; role: string }
 ): Promise<MembershipRecord> {
@@ -763,38 +1291,52 @@ export async function updateMembershipByOrganiser(
     const m = store.memberships.find((x) => x.id === input.membershipId && x.organizationId === input.organizationId);
     if (!m) throw new Error("Membership not found.");
     const plan = store.membershipPlans.find((p) => p.id === m.planId);
+    const links = store.membershipAccessLinks.filter((l) => l.planId === m.planId && l.isActive);
     if (input.action === "ACTIVATE") {
       const now = new Date();
       const exp = new Date(now.getTime() + (plan?.durationDays ?? 30) * 86_400_000);
       m.status = "ACTIVE";
       m.startsAt = now.toISOString();
       m.expiresAt = exp.toISOString();
-    } else if (input.action === "REJECT") {
+      m.revokedAt = null;
+      m.revokedReason = null;
+    } else if (input.action === "REJECT" || input.action === "REVOKE") {
       m.status = "REJECTED";
+      m.revokedAt = new Date().toISOString();
+      m.revokedReason = input.reason ?? "Access revoked by organiser";
     } else if (input.action === "SEND_REMINDER") {
       m.reminderSentAt = new Date().toISOString();
     } else if (input.action === "EXPIRE") {
       m.status = "EXPIRED";
     }
-    return { ...m, privateInviteUrl: m.status === "ACTIVE" ? plan?.privateInviteUrl ?? null : null };
+    return {
+      ...m,
+      accessLinks: m.status === "ACTIVE" ? links : [],
+      privateInviteUrl: m.status === "ACTIVE" ? links[0]?.inviteUrl ?? plan?.privateInviteUrl ?? null : null
+    };
   }
 
+  await ensureSchemaBootstrapped(pool);
   let res;
   if (input.action === "ACTIVATE") {
     res = await pool.query(
       `UPDATE memberships m
        SET status = 'ACTIVE',
            starts_at = NOW(),
-           expires_at = NOW() + (mp.duration_days || ' days')::interval
+           expires_at = NOW() + (mp.duration_days || ' days')::interval,
+           revoked_at = NULL,
+           revoked_reason = NULL
        FROM membership_plans mp
        WHERE m.id = $1 AND m.organization_id = $2 AND mp.id = m.plan_id
        RETURNING m.*, mp.name AS plan_name, mp.private_invite_url`,
       [input.membershipId, input.organizationId]
     );
-  } else if (input.action === "REJECT") {
+  } else if (input.action === "REJECT" || input.action === "REVOKE") {
     res = await pool.query(
-      `UPDATE memberships SET status = 'REJECTED' WHERE id = $1 AND organization_id = $2 RETURNING *`,
-      [input.membershipId, input.organizationId]
+      `UPDATE memberships
+       SET status = 'REJECTED', revoked_at = NOW(), revoked_reason = $3
+       WHERE id = $1 AND organization_id = $2 RETURNING *`,
+      [input.membershipId, input.organizationId, input.reason ?? "Access revoked by organiser"]
     );
   } else if (input.action === "SEND_REMINDER") {
     res = await pool.query(

@@ -109,7 +109,7 @@ export function OrganiserPaymentsPanel({ org, onUpdated }: OrganiserPaymentsPane
               Direct-to-Organiser UPI Settings ({org.name})
             </h2>
             <p className="mt-1 text-xs text-[#5e6473]">
-              Attendees pay your UPI ID directly. NIGHTLIFEZ never collects, holds, or pools your funds. Live gateway collection remains disabled.
+              Attendees pay your UPI ID directly. nightlifez never collects, holds, or pools your funds. Live gateway collection remains disabled.
             </p>
           </div>
           <span
@@ -125,6 +125,11 @@ export function OrganiserPaymentsPanel({ org, onUpdated }: OrganiserPaymentsPane
           <p className="mt-3 rounded-xl bg-[#fee2e2] px-3 py-2 text-xs font-bold text-[#dc2626]">{error}</p>
         ) : null}
 
+        {loading ? (
+          <div className="mt-4 rounded-xl bg-[#f6f7fb] p-4 text-xs text-[#5e6473]">
+            Loading payment settings...
+          </div>
+        ) : (
         <form onSubmit={handleSaveSettings} className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="flex items-center gap-2 text-xs font-bold text-[#111319] sm:col-span-2">
             <input
@@ -174,6 +179,7 @@ export function OrganiserPaymentsPanel({ org, onUpdated }: OrganiserPaymentsPane
             </button>
           </div>
         </form>
+        )}
       </div>
 
       <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">

@@ -1,0 +1,71 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+
+const PARTNER_OR_ADMIN_PREFIXES = ["/organiser", "/promoter", "/venue-portal", "/staff", "/admin"];
+
+const BOTTOM_TABS = [
+  { href: "/", label: "For You", match: (p: string) => p === "/" },
+  { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") },
+  { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
+  {
+    href: "/exclusive-access",
+    label: "Exclusive",
+    match: (p: string) => p.startsWith("/exclusive-access") || p.startsWith("/memberships")
+  }
+] as const;
+
+export function MobileBottomNav() {
+  const pathname = usePathname() || "/";
+  const [nonConsumerHost, setNonConsumerHost] = useState(false);
+
+  useEffect(() => {
+    const h = window.location.hostname.toLowerCase();
+    if (h.startsWith("admin.") || h.startsWith("partner.")) {
+      setNonConsumerHost(true);
+    }
+  }, []);
+
+  // Hide consumer bottom nav on partner/admin portals and dedicated booking checkout flows
+  if (
+    nonConsumerHost ||
+    PARTNER_OR_ADMIN_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)) ||
+    /^\/events\/[^/]+\/book/.test(pathname) ||
+    /^\/events\/[^/]+$/.test(pathname)
+  ) {
+    return null;
+  }
+
+  return (
+    <nav
+      aria-label="Mobile navigation"
+      data-testid="mobile-bottom-nav"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e5e3f1] bg-white/95 backdrop-blur-md md:hidden nlz-safe-bottom"
+    >
+      <div className="mx-auto grid max-w-lg grid-cols-4 px-1 pt-1">
+        {BOTTOM_TABS.map((tab) => {
+          const active = tab.match(pathname);
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl px-1 py-1 text-[10px] font-bold transition ${
+                active ? "text-[#5b3df5]" : "text-[#555c6e] hover:text-[#111319]"
+              }`}
+            >
+              <span
+                className={`mb-0.5 h-1 w-5 rounded-full transition ${
+                  active ? "bg-[#5b3df5]" : "bg-transparent"
+                }`}
+                aria-hidden="true"
+              />
+              <span className="truncate">{tab.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}

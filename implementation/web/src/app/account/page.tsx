@@ -212,7 +212,7 @@ export default function AccountPage() {
       setOtpCode("");
       setAuthStep("phone");
       await refreshAccount();
-      setNotice(verified.isNewUser ? "Welcome to NIGHTLIFEZ!" : "Signed in with verified phone.");
+      setNotice(verified.isNewUser ? "Welcome to nightlifez!" : "Signed in with verified phone.");
       if (verified.defaultWorkspacePath && verified.defaultWorkspacePath !== "/account") {
         // Keep user on /account if they have multiple workspaces so they can choose,
         // or show instant workspace banner.
@@ -229,7 +229,7 @@ export default function AccountPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fullName: fullName.trim(),
+        ...(fullName.trim() ? { fullName: fullName.trim() } : {}),
         email: email.trim() ? email.trim() : null,
         preferredCitySlug: citySlug
       })
@@ -243,7 +243,16 @@ export default function AccountPage() {
     setOtpCode("");
     setAuthStep("phone");
     await refreshAccount();
-    setNotice("Profile completed! Your NIGHTLIFEZ account is ready.");
+    setNotice("Profile completed! Your nightlifez account is ready.");
+  }
+
+  async function handleSkipOnboarding() {
+    setAuthError(null);
+    setChallenge(null);
+    setOtpCode("");
+    setAuthStep("phone");
+    await refreshAccount();
+    setNotice("Signed in with your verified phone number.");
   }
 
   async function handleSignOut(allSessions = false) {
@@ -268,7 +277,7 @@ export default function AccountPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fullName: fullName.trim(),
+        ...(fullName.trim() ? { fullName: fullName.trim() } : {}),
         email: email.trim() ? email.trim() : null,
         preferredCitySlug: citySlug,
         favoriteCategories
@@ -365,17 +374,16 @@ export default function AccountPage() {
             <span className="inline-block rounded-full bg-[#dcfce7] px-3 py-1 text-[11px] font-bold text-[#16a34a]">
               Phone Verified · {session.user.phone}
             </span>
-            <h1 className="mt-3 text-2xl font-extrabold text-[#111319]">Complete your profile</h1>
+            <h1 className="mt-3 text-2xl font-extrabold text-[#111319]">Complete your profile (Optional)</h1>
             <p className="mt-1 text-xs text-[#5e6473]">
-              Add your name so organisers and venues can issue your passes. Email is optional.
+              Name and email are optional — you can skip for now and continue with only your verified phone number.
             </p>
             <form onSubmit={handleCompleteOnboarding} className="mt-5 space-y-4">
               <label className="block text-xs font-bold text-[#5e6473]">
-                Full Name
+                Full Name (Optional)
                 <input
                   type="text"
-                  required
-                  minLength={2}
+                  maxLength={80}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Asha Rao"
@@ -411,27 +419,37 @@ export default function AccountPage() {
                   {authError}
                 </p>
               ) : null}
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-[#5b3df5] px-6 py-3 text-sm font-bold text-white hover:bg-[#4328d6]"
-              >
-                Finish &amp; Continue
-              </button>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-[#5b3df5] px-6 py-3 text-sm font-bold text-white hover:bg-[#4328d6]"
+                >
+                  Finish &amp; Continue
+                </button>
+                <button
+                  type="button"
+                  data-testid="skip-onboarding-btn"
+                  onClick={() => void handleSkipOnboarding()}
+                  className="w-full rounded-xl border border-[#e4e6f0] bg-[#f8f9fc] px-6 py-2.5 text-xs font-bold text-[#111319] hover:border-[#111319]"
+                >
+                  Skip for now
+                </button>
+              </div>
             </form>
           </section>
         ) : !session.user ? (
           <div className="space-y-6">
             <section className="mx-auto max-w-md rounded-3xl border border-[#e4e6f0] bg-white p-6 shadow-sm">
               <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">
-                NIGHTLIFEZ Unified Login
+                nightlifez Unified Login
               </span>
               <h1 className="mt-2 text-2xl font-extrabold text-[#111319]">
-                {authStep === "phone" ? "Log in or sign up" : "Verify your phone"}
+                {authStep === "phone" ? "Log in or sign up" : "Verify via WhatsApp OTP"}
               </h1>
               <p className="mt-1 text-xs text-[#5e6473]">
                 {authStep === "phone"
-                  ? "One phone-first login for attendees, organisers, venue managers, gate staff, and operations."
-                  : `Enter the 6-digit code sent to ${challenge?.maskedPhone ?? "your phone"}.`}
+                  ? "WhatsApp OTP login for attendees, organisers, venue managers, gate staff, and operations."
+                  : `Enter the 6-digit WhatsApp verification code sent to ${challenge?.maskedPhone ?? "your phone"}.`}
               </p>
 
               {authStep === "phone" ? (
@@ -482,12 +500,12 @@ export default function AccountPage() {
                   </button>
 
                   <p className="text-center text-[11px] leading-relaxed text-[#5e6473]">
-                    By continuing, you agree to NIGHTLIFEZ&apos;s{" "}
-                    <Link href="/policies/terms-of-service" className="font-semibold text-[#5b3df5] underline">
+                    By continuing, you agree to nightlifez&apos;s{" "}
+                    <Link href="/terms" className="font-semibold text-[#5b3df5] underline">
                       Terms of Service
                     </Link>{" "}
                     and{" "}
-                    <Link href="/policies/privacy" className="font-semibold text-[#5b3df5] underline">
+                    <Link href="/privacy" className="font-semibold text-[#5b3df5] underline">
                       Privacy Policy
                     </Link>
                     .
@@ -879,6 +897,15 @@ export default function AccountPage() {
                     </div>
                   ))}
                 </div>
+              </section>
+
+              <section data-testid="account-legal-links" className="rounded-3xl border border-[#e4e6f0] bg-white p-5">
+                <h2 className="text-lg font-extrabold text-[#111319]">Privacy &amp; your data</h2>
+                <nav aria-label="Account legal links" className="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-[#5b3df5]">
+                  <Link href="/privacy" className="underline">Privacy Policy</Link>
+                  <Link href="/terms" className="underline">Terms of Service</Link>
+                  <Link href="/data-deletion" className="underline">Delete my data</Link>
+                </nav>
               </section>
             </div>
           </>

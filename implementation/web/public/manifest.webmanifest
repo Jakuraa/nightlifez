@@ -1,16 +1,31 @@
 {
-  "name": "NIGHTLIFEZ",
-  "short_name": "NIGHTLIFEZ",
-  "description": "Discover. Connect. Experience. Live events, movies, dining & play.",
+  "name": "nightlifez",
+  "short_name": "nightlifez",
+  "description": "discover events, rsvps, exclusive access & creator drops on nightlifez.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#F6F7FB",
+  "orientation": "portrait",
+  "background_color": "#F7F6FC",
   "theme_color": "#5B3DF5",
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/android-install-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkRateLimit, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { checkRateLimit, getSessionCookieName } from "@/lib/auth";
 import { signInUser } from "@/lib/authStore";
 import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 
@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const result = await signInUser(body);
     const res = NextResponse.json(result, { status: 200 });
-    res.cookies.set(SESSION_COOKIE_NAME, result.token, {
+    res.cookies.set(getSessionCookieName(), result.token, {
       httpOnly: true,
       sameSite: "lax",
       secure: shouldUseSecureCookie(request),

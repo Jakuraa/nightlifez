@@ -377,15 +377,20 @@ test(
         );
         assert.ok(Number(lgdCountRes.rows[0].cnt) >= 5073, "PostgreSQL cities table must contain all 5,073+ India LGD locations");
 
-        // 8. CR-07 PostgreSQL check: NIGHTLIFEZ_ENV=production never leaks previewSyntheticOtp
+        // 8. CR-07 PostgreSQL check: NIGHTLIFEZ_ENV=production never leaks previewSyntheticOtp and uses WhatsApp Cloud API only
         const prevNlzEnv = process.env.NIGHTLIFEZ_ENV;
         const prevSmsProv = process.env.NIGHTLIFEZ_SMS_PROVIDER;
-        const prevHook = process.env.SMS_WEBHOOK_URL;
+        const prevWaEnabled = process.env.WHATSAPP_ENABLED;
+        const prevWaPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+        const prevWaToken = process.env.WHATSAPP_ACCESS_TOKEN;
         const origFetch = globalThis.fetch;
         process.env.NIGHTLIFEZ_ENV = "production";
-        process.env.NIGHTLIFEZ_SMS_PROVIDER = "webhook";
-        process.env.SMS_WEBHOOK_URL = "https://example.invalid/hook";
-        globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true }), { status: 200 })) as typeof fetch;
+        process.env.NIGHTLIFEZ_SMS_PROVIDER = "whatsapp";
+        process.env.WHATSAPP_ENABLED = "true";
+        process.env.WHATSAPP_PHONE_NUMBER_ID = "1234567890";
+        process.env.WHATSAPP_ACCESS_TOKEN = "wa-test-token-for-pg";
+        globalThis.fetch = (async () =>
+          new Response(JSON.stringify({ messages: [{ id: "wamid.pg.test.1" }] }), { status: 200 })) as typeof fetch;
         try {
           const { requestOtpChallenge } = await import("../src/lib/otpService.ts");
           const prodOtp = await requestOtpChallenge(
@@ -399,8 +404,12 @@ test(
           else process.env.NIGHTLIFEZ_ENV = prevNlzEnv;
           if (prevSmsProv === undefined) delete process.env.NIGHTLIFEZ_SMS_PROVIDER;
           else process.env.NIGHTLIFEZ_SMS_PROVIDER = prevSmsProv;
-          if (prevHook === undefined) delete process.env.SMS_WEBHOOK_URL;
-          else process.env.SMS_WEBHOOK_URL = prevHook;
+          if (prevWaEnabled === undefined) delete process.env.WHATSAPP_ENABLED;
+          else process.env.WHATSAPP_ENABLED = prevWaEnabled;
+          if (prevWaPhoneId === undefined) delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+          else process.env.WHATSAPP_PHONE_NUMBER_ID = prevWaPhoneId;
+          if (prevWaToken === undefined) delete process.env.WHATSAPP_ACCESS_TOKEN;
+          else process.env.WHATSAPP_ACCESS_TOKEN = prevWaToken;
         }
       } finally {
         await pool.query("UPDATE ticket_tiers SET remaining_quota = $1 WHERE id = $2", [origQuota, testTierId]);

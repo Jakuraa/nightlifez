@@ -1,10 +1,12 @@
 import type { BookingRecord, Promoter, PulseEvent, TicketPass } from "@nightlifez/shared";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
+import { listOrganiserMemberships } from "./communityModulesService.ts";
 import { getOrganizerCrmProfiles } from "./crmCommsService.ts";
 import { isEligibleRealPaidBooking, listOrganiserPromoters } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { listTickets } from "./repository.ts";
+import { listEventRsvps } from "./rsvpService.ts";
 import { isProductionRuntime } from "./smsProvider.ts";
 
 export interface OperationalAlert {
@@ -112,11 +114,51 @@ export interface OrganizerCommandCenterReport {
     averageClvInr: number;
     categoryBreakdown: { category: string; count: number }[];
   };
+  funnel: { stage: string; count: number }[];
+  rsvpSummary: {
+    confirmedCount: number;
+    waitlistedCount: number;
+    cancelledCount: number;
+    checkedInCount: number;
+    paidTicketsCount: number;
+    paidCheckedInCount: number;
+  };
+  venueReports: {
+    venueSlug: string;
+    venueName: string;
+    eventsCount: number;
+    paidTickets: number;
+    checkedIn: number;
+    revenueInr: number;
+  }[];
+  exclusiveAccessSummary: {
+    activeMemberships: number;
+    pendingMemberships: number;
+    expiredMemberships: number;
+    plansCount: number;
+    revenueInr: number;
+  };
+  commissionBreakdown: {
+    pendingInr: number;
+    heldReviewInr: number;
+    approvedInr: number;
+    paidInr: number;
+    reversedInr: number;
+  };
+  refundTrendsByDay: { date: string; refundedCount: number; refundedInr: number; cancelledCount: number }[];
+  salesByTierCategory: { category: string; revenueInr: number; ticketsSold: number }[];
+  filterOptions: {
+    venues: { slug: string; name: string }[];
+    promoters: { id: string; name: string; referralCode: string }[];
+    campaigns: { id: string; name: string }[];
+    coupons: string[];
+    tierCategories: string[];
+  };
 }
 
 function isPaidForReporting(b: BookingRecord): boolean {
   if (isEligibleRealPaidBooking(b)) return true;
-  if (!isProductionRuntime() && b.status === "CONFIRMED_DEMO" && b.paymentStatus === "CONFIRMED") return true;
+  if (!isProductionRuntime() && (b.status === "CONFIRMED" || b.status === "CONFIRMED_DEMO") && b.paymentStatus === "CONFIRMED") return true;
   return false;
 }
 
@@ -125,34 +167,60 @@ export async function buildOrganizerAnalyticsReport(params: {
   events: PulseEvent[];
   bookings: BookingRecord[];
   eventId?: string;
+  venueSlug?: string;
+  promoterId?: string;
+  campaignId?: string;
+  couponCode?: string;
+  ticketCategory?: string;
+  paymentStatus?: string;
   fromDate?: string;
   toDate?: string;
 }): Promise<OrganizerCommandCenterReport> {
   const fromMs = params.fromDate ? new Date(params.fromDate).getTime() : null;
   const toMs = params.toDate ? new Date(params.toDate).getTime() + 24 * 60 * 60 * 1000 - 1 : null;
 
-  const filteredEvents = params.events.filter(
-    (e) => e.organizationId === params.organizationId && (!params.eventId || e.id === params.eventId)
+  const orgEvents = params.events.filter((e) => e.organizationId === params.organizationId);
+  const filteredEvents = orgEvents.filter(
+    (e) =>
+      (!params.eventId || e.id === params.eventId) &&
+      (!params.venueSlug || e.venueSlug === params.venueSlug)
   );
   const filteredEventIds = new Set(filteredEvents.map((e) => e.id));
 
-  const filteredBookings = params.bookings.filter((b) => {
-    if (b.organizationId !== params.organizationId) return false;
-    if (params.eventId && b.eventId !== params.eventId) return false;
-    if (fromMs !== null && new Date(b.createdAt).getTime() < fromMs) return false;
-    if (toMs !== null && new Date(b.createdAt).getTime() > toMs) return false;
-    return true;
-  });
-
-  const [growth, tickets, crm] = await Promise.all([
+  const [growth, tickets, crm, rsvps, membershipsData] = await Promise.all([
     listOrganiserPromoters(params.organizationId, params.eventId),
     listTickets({ organizationId: params.organizationId, eventId: params.eventId }),
     getOrganizerCrmProfiles({
       organizationId: params.organizationId,
       eventId: params.eventId,
       includeRawPii: false
-    })
+    }),
+    listEventRsvps({ organizationId: params.organizationId, eventId: params.eventId }),
+    listOrganiserMemberships(params.organizationId)
   ]);
+
+  const attrByBookingPre = new Map(growth.attributions.map((a) => [a.bookingId, a]));
+
+  const filteredBookings = params.bookings.filter((b) => {
+    if (b.organizationId !== params.organizationId) return false;
+    if (!filteredEventIds.has(b.eventId)) return false;
+    if (fromMs !== null && new Date(b.createdAt).getTime() < fromMs) return false;
+    if (toMs !== null && new Date(b.createdAt).getTime() > toMs) return false;
+    if (params.paymentStatus && (b.paymentStatus ?? "").toUpperCase() !== params.paymentStatus.toUpperCase()) return false;
+    if (params.couponCode && (b.offerCode ?? "").toUpperCase() !== params.couponCode.toUpperCase()) return false;
+    if (params.ticketCategory && !b.items.some((i) => i.tierName.toLowerCase() === params.ticketCategory!.toLowerCase())) {
+      return false;
+    }
+    if (params.promoterId) {
+      const attr = attrByBookingPre.get(b.id);
+      if (attr?.promoterId !== params.promoterId && b.promoterId !== params.promoterId) return false;
+    }
+    if (params.campaignId) {
+      const attr = attrByBookingPre.get(b.id);
+      if (attr?.campaignId !== params.campaignId && b.campaignId !== params.campaignId) return false;
+    }
+    return true;
+  });
 
   const pool = getPool();
   let touchpointRows: { promoterId: string; campaignId: string | null; eventId: string | null; visitorTokenHash: string; touchType: string }[] = [];
@@ -436,6 +504,79 @@ export async function buildOrganizerAnalyticsReport(params: {
     categoryBreakdown: [...catCount.entries()].map(([category, count]) => ({ category, count }))
   };
 
+  const filteredRsvps = rsvps.filter((r) => filteredEventIds.has(r.eventId));
+  const rsvpSummary = {
+    confirmedCount: filteredRsvps.filter((r) => r.status === "CONFIRMED" || r.status === "CHECKED_IN").length,
+    waitlistedCount: filteredRsvps.filter((r) => r.status === "WAITLISTED").length,
+    cancelledCount: filteredRsvps.filter((r) => r.status === "CANCELLED").length,
+    checkedInCount: filteredRsvps.filter((r) => r.status === "CHECKED_IN").length,
+    paidTicketsCount: ticketsSoldCount,
+    paidCheckedInCount: checkInCount
+  };
+
+  const totalClicks = touchpointRows.filter((t) => t.touchType === "CLICK").length;
+  const totalUniqueVisitors = new Set(touchpointRows.map((t) => t.visitorTokenHash)).size;
+  const funnel = [
+    { stage: "Link Clicks", count: totalClicks },
+    { stage: "Unique Visitors", count: totalUniqueVisitors },
+    { stage: "Checkout Starts", count: checkoutFunnelStarts },
+    { stage: "Paid Bookings", count: paidBookings.length },
+    { stage: "Checked-In Passes", count: checkInCount }
+  ];
+
+  const venueAgg = new Map<string, { venueSlug: string; venueName: string; eventsCount: number; paidTickets: number; checkedIn: number; revenueInr: number }>();
+  for (const e of filteredEvents) {
+    const cur = venueAgg.get(e.venueSlug) ?? { venueSlug: e.venueSlug, venueName: e.venueName, eventsCount: 0, paidTickets: 0, checkedIn: 0, revenueInr: 0 };
+    cur.eventsCount += 1;
+    const ePaid = paidBookings.filter((b) => b.eventId === e.id);
+    cur.paidTickets += ePaid.reduce((s, b) => s + b.items.reduce((q, i) => q + i.quantity, 0), 0);
+    cur.revenueInr += ePaid.reduce((s, b) => s + Math.max(0, b.subtotalInr - b.discountInr), 0);
+    cur.checkedIn += tickets.filter((t) => t.eventId === e.id && t.status === "USED").length;
+    venueAgg.set(e.venueSlug, cur);
+  }
+
+  const planPriceMap = new Map(membershipsData.plans.map((p) => [p.id, p.priceInr]));
+  const exclusiveAccessSummary = {
+    activeMemberships: membershipsData.members.filter((m) => m.status === "ACTIVE").length,
+    pendingMemberships: membershipsData.members.filter((m) => m.status === "PENDING_PAYMENT" || m.status === "AWAITING_VERIFICATION").length,
+    expiredMemberships: membershipsData.members.filter((m) => m.status === "EXPIRED").length,
+    plansCount: membershipsData.plans.length,
+    revenueInr: membershipsData.members
+      .filter((m) => m.status === "ACTIVE" || m.status === "EXPIRED")
+      .reduce((s, m) => s + (planPriceMap.get(m.planId) ?? 0), 0)
+  };
+
+  const commissionBreakdown = {
+    pendingInr: growth.commissions.filter((c) => c.status === "PENDING_PAYMENT" || c.status === "ON_HOLD").reduce((s, c) => s + c.totalCommissionInr, 0),
+    heldReviewInr: growth.commissions.filter((c) => c.status === "HELD_REVIEW").reduce((s, c) => s + c.totalCommissionInr, 0),
+    approvedInr: growth.commissions.filter((c) => c.status === "ELIGIBLE").reduce((s, c) => s + c.totalCommissionInr, 0),
+    paidInr: growth.commissions.filter((c) => c.status === "PAID").reduce((s, c) => s + c.totalCommissionInr, 0),
+    reversedInr: growth.commissions.filter((c) => c.status === "REVERSED").reduce((s, c) => s + c.totalCommissionInr, 0)
+  };
+
+  const refundDayMap = new Map<string, { refundedCount: number; refundedInr: number; cancelledCount: number }>();
+  for (const b of refundedBookings) {
+    const dayKey = new Date(b.cancelledAt ?? b.createdAt).toISOString().slice(0, 10);
+    const cur = refundDayMap.get(dayKey) ?? { refundedCount: 0, refundedInr: 0, cancelledCount: 0 };
+    if (b.status === "REFUNDED") {
+      cur.refundedCount += 1;
+      cur.refundedInr += Math.max(0, b.subtotalInr - b.discountInr);
+    } else {
+      cur.cancelledCount += 1;
+    }
+    refundDayMap.set(dayKey, cur);
+  }
+
+  const tierCatMap = new Map<string, { revenueInr: number; ticketsSold: number }>();
+  for (const b of paidBookings) {
+    for (const item of b.items) {
+      const cur = tierCatMap.get(item.tierName) ?? { revenueInr: 0, ticketsSold: 0 };
+      cur.ticketsSold += item.quantity;
+      cur.revenueInr += item.unitPriceInr * item.quantity;
+      tierCatMap.set(item.tierName, cur);
+    }
+  }
+
   return {
     kpis: {
       totalGrossTicketSalesInr,
@@ -466,6 +607,20 @@ export async function buildOrganizerAnalyticsReport(params: {
     salesByHour,
     promoterReports,
     campaignReports,
-    customerReports
+    customerReports,
+    funnel,
+    rsvpSummary,
+    venueReports: [...venueAgg.values()],
+    exclusiveAccessSummary,
+    commissionBreakdown,
+    refundTrendsByDay: [...refundDayMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, v]) => ({ date, ...v })),
+    salesByTierCategory: [...tierCatMap.entries()].map(([category, v]) => ({ category, ...v })),
+    filterOptions: {
+      venues: [...new Map(orgEvents.map((e) => [e.venueSlug, { slug: e.venueSlug, name: e.venueName }])).values()],
+      promoters: growth.promoters.map((p) => ({ id: p.id, name: p.name, referralCode: p.referralCode })),
+      campaigns: growth.campaigns.map((c) => ({ id: c.id, name: c.name })),
+      coupons: [...new Set(orgEvents.flatMap((e) => e.offers.map((o) => o.code)))],
+      tierCategories: [...new Set(orgEvents.flatMap((e) => e.tiers.map((t) => t.name)))]
+    }
   };
 }

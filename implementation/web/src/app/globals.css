@@ -1,16 +1,55 @@
 @import "tailwindcss";
 
 :root {
-  --pp-primary: #5b3df5;
-  --pp-surface: #ffffff;
-  --pp-surface-muted: #f6f7fb;
-  --pp-ink: #111319;
-  --pp-ink-muted: #5e6473;
+  /* nightlifez Design System — Pearl & Electric Violet Palette */
+  --nlz-bg-pearl: #f7f6fc;
+  --nlz-bg-lavender: #efeafe;
+  --nlz-surface: #ffffff;
+  --nlz-surface-muted: #f3f2fa;
+  --nlz-ink: #111319;
+  --nlz-ink-muted: #555c6e;
+  --nlz-primary: #5b3df5;
+  --nlz-primary-hover: #4629d9;
+  --nlz-cyan: #06b6d4;
+  --nlz-magenta: #ec4899;
+  --nlz-orange: #f97316;
+  --nlz-success: #16a34a;
+  --nlz-warning: #d97706;
+  --nlz-danger: #dc2626;
+  --nlz-border: #e5e3f1;
+  --nlz-radius-card: 1rem;
+  --nlz-radius-pill: 9999px;
+
+  /* Backward-compatible aliases */
+  --pp-primary: var(--nlz-primary);
+  --pp-surface: var(--nlz-surface);
+  --pp-surface-muted: var(--nlz-bg-pearl);
+  --pp-ink: var(--nlz-ink);
+  --pp-ink-muted: var(--nlz-ink-muted);
 }
 
 html,
 body {
-  background-color: var(--pp-surface-muted);
-  color: var(--pp-ink);
+  background-color: var(--nlz-bg-pearl);
+  color: var(--nlz-ink);
   overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nlz-gradient-accent {
+  background: linear-gradient(90deg, var(--nlz-cyan) 0%, var(--nlz-primary) 45%, var(--nlz-magenta) 78%, var(--nlz-orange) 100%);
+}
+
+.nlz-card {
+  background-color: var(--nlz-surface);
+  border: 1px solid var(--nlz-border);
+  border-radius: var(--nlz-radius-card);
+}
+
+.nlz-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.nlz-safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
 }

@@ -147,7 +147,11 @@ async function runOrganizerOsE2E() {
     await attPage.getByPlaceholder("Asha Rao").fill("Secret VIP Buyer");
     await attPage.getByPlaceholder("asha@example.com").fill(`secret.vip.${uniq}@private-e2e.test`);
     await attPage.getByLabel(/Payment Method/i).selectOption("ORGANISER_UPI");
-    await attPage.locator('button[type="submit"]:has-text("Reserve & Pay Organiser via UPI")').click();
+    await attPage.getByTestId("booking-submit-btn").click();
+    await attPage.getByTestId("checkout-otp-phone-input").fill("+919876500001");
+    await attPage.getByTestId("checkout-otp-send-btn").click();
+    await attPage.getByTestId("checkout-otp-synthetic-otp").click();
+    await attPage.getByTestId("checkout-otp-verify-btn").click();
 
     // Verify Direct UPI panel, decodable QR, zero pre-verification tickets, submit UTR claim
     await attPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
@@ -261,6 +265,7 @@ async function runOrganizerOsE2E() {
 
     // 14. Analytics & Reports reflects check-in + revenue + promoter attendance
     await orgPage.getByRole("button", { name: /analytics & reports/i }).click();
+    await orgPage.getByRole("button", { name: /Event & Tier Tables/i }).click();
     await orgPage.getByText(/Event & Tier Sell-Through/i).waitFor({ timeout: 10000 });
     await saveShot(orgPage, "os-analytics.png");
 

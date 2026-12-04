@@ -9,6 +9,7 @@ import {
   decideRefundSchema,
   findNearestLocation,
   getMinTierPrice,
+  INDIA_LOCATIONS_CATALOG,
   queryLocationDirectory,
   resolveLocationMarketSlug,
   SEED_ACTIVITIES,
@@ -108,6 +109,17 @@ function mapRowToEvent(
     })),
     salesTimeline: (row.sales_timeline_json as PulseEvent["salesTimeline"]) ?? [],
     activePhase: row.active_phase as PulseEvent["activePhase"],
+    goalTickets:
+      row.goal_tickets !== null && row.goal_tickets !== undefined ? Number(row.goal_tickets) : undefined,
+    goalRevenueInr:
+      row.goal_revenue_inr !== null && row.goal_revenue_inr !== undefined ? Number(row.goal_revenue_inr) : undefined,
+    maxCapacity:
+      row.max_capacity !== null && row.max_capacity !== undefined ? Number(row.max_capacity) : undefined,
+    rsvpEnabled: Boolean(row.rsvp_enabled),
+    rsvpCapacity:
+      row.rsvp_capacity !== null && row.rsvp_capacity !== undefined ? Number(row.rsvp_capacity) : null,
+    rsvpMaxGuests:
+      row.rsvp_max_guests !== null && row.rsvp_max_guests !== undefined ? Number(row.rsvp_max_guests) : 2,
     partialReservePercent:
       row.partial_reserve_percent === null || row.partial_reserve_percent === undefined
         ? null
@@ -334,6 +346,41 @@ function filterAndSortEvents(
   return result;
 }
 
+function mapVenueRow(r: Record<string, unknown>): Venue {
+  const slug = String(r.slug);
+  const seedVenue = seedVenueMap.get(slug);
+  return {
+    slug,
+    name: String(r.name),
+    citySlug: String(r.city_slug),
+    address: String(r.address),
+    headline: String(r.headline),
+    summary: String(r.summary),
+    openStatusLabel: String(r.open_status_label),
+    artworkUrl: r.artwork_url ? String(r.artwork_url) : seedVenue?.artworkUrl,
+    distanceKm:
+      r.distance_km !== null && r.distance_km !== undefined
+        ? Number(r.distance_km)
+        : seedVenue?.distanceKm,
+    organizationId: r.organization_id ? String(r.organization_id) : null,
+    approvalStatus: (r.approval_status as Venue["approvalStatus"]) ?? "APPROVED",
+    policies: (r.policies_json as string[]) ?? [],
+    capacityTotal: r.capacity_total ? Number(r.capacity_total) : 500,
+    timings: (r.timings_json as Venue["timings"]) ?? [],
+    facilities: (r.facilities_json as string[]) ?? [],
+    sections: (r.sections_json as Venue["sections"]) ?? []
+  };
+}
+
+function isEventPubliclyVisible(e: PulseEvent, includeNonPublished = false, nowMs = Date.now()): boolean {
+  if (includeNonPublished) return true;
+  return (
+    (e.lifecycleStatus ?? "PUBLISHED") === "PUBLISHED" &&
+    (e.visibility ?? "PUBLIC") === "PUBLIC" &&
+    (!e.publishAt || new Date(e.publishAt).getTime() <= nowMs)
+  );
+}
+
 export async function listCitiesAndEvents(
   query: EventQueryInput = {},
   options: { includeNonPublished?: boolean } = {}
@@ -348,8 +395,20 @@ export async function listCitiesAndEvents(
   }
   await ensureSchemaBootstrapped(pool);
 
+  const selectedCity = query.city && query.city !== "all" ? query.city.toLowerCase() : null;
   const [cityRes, evtRes, tierRes, offerRes] = await Promise.all([
-    pool.query("SELECT * FROM cities WHERE is_active = TRUE ORDER BY is_popular DESC, name ASC"),
+    pool.query(
+      `SELECT * FROM cities
+       WHERE is_active = TRUE
+         AND (
+           is_popular = TRUE
+           OR source = 'ADMIN_MANUAL'
+           OR slug IN ('bengaluru', 'mumbai', 'coimbatore', 'goa', 'chennai', 'hyderabad')
+           OR ($1::text IS NOT NULL AND (slug = $1 OR parent_slug = $1))
+         )
+       ORDER BY is_popular DESC, name ASC`,
+      [selectedCity]
+    ),
     pool.query("SELECT * FROM events ORDER BY is_featured DESC, starts_at ASC"),
     pool.query("SELECT * FROM ticket_tiers ORDER BY price_inr ASC"),
     pool.query("SELECT * FROM offers ORDER BY min_order_inr ASC")
@@ -371,15 +430,16 @@ export async function listCitiesAndEvents(
     offersByEvt.set(eid, arr);
   }
 
-  const allCities: City[] = cityRes.rows.map((r) => mapCityRow(r as Record<string, unknown>));
+  const headerCities: City[] = cityRes.rows.map((r) => mapCityRow(r as Record<string, unknown>));
+  const resolutionCatalog = headerCities.length > 0 ? [...headerCities, ...INDIA_LOCATIONS_CATALOG] : INDIA_LOCATIONS_CATALOG;
 
   const events = evtRes.rows.map((r) =>
     mapRowToEvent(r, tiersByEvt.get(String(r.id)) ?? [], offersByEvt.get(String(r.id)) ?? [])
   );
 
   return {
-    cities: getHeaderCities(allCities, query.city),
-    events: filterAndSortEvents(events, query, options.includeNonPublished, allCities)
+    cities: getHeaderCities(headerCities, query.city),
+    events: filterAndSortEvents(events, query, options.includeNonPublished, resolutionCatalog)
   };
 }
 
@@ -387,14 +447,48 @@ export async function getEventDetail(
   slug: string,
   options?: { includeNonPublished?: boolean }
 ): Promise<{ event: PulseEvent; venue: Venue | null } | null> {
-  const { events } = await listCitiesAndEvents({}, {
-    includeNonPublished: options?.includeNonPublished ?? !isProductionRuntime()
-  });
-  const event = events.find((e) => e.slug === slug || e.id === slug);
-  if (!event) return null;
+  const includeNonPublished = options?.includeNonPublished ?? !isProductionRuntime();
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const found = store.events.find((e) => (e.slug === slug || e.id === slug) && isEventPubliclyVisible(e, includeNonPublished));
+    if (!found) return null;
+    const venue = store.venues.find((v) => v.slug === found.venueSlug) ?? null;
+    return { event: found, venue };
+  }
 
-  const venueData = await getVenueDetail(event.venueSlug);
-  return { event, venue: venueData?.venue ?? null };
+  await ensureSchemaBootstrapped(pool);
+  const evtRes = await pool.query(
+    "SELECT * FROM events WHERE slug = $1 OR id = $1 LIMIT 1",
+    [slug]
+  );
+  if ((evtRes.rowCount ?? 0) === 0) return null;
+
+  const evtRow = evtRes.rows[0];
+  const eventId = String(evtRow.id);
+  const venueSlug = String(evtRow.venue_slug);
+
+  const [tierRes, offerRes, venueRes] = await Promise.all([
+    pool.query("SELECT * FROM ticket_tiers WHERE event_id = $1 ORDER BY price_inr ASC", [eventId]),
+    pool.query("SELECT * FROM offers WHERE event_id = $1 ORDER BY min_order_inr ASC", [eventId]),
+    pool.query("SELECT * FROM venues WHERE slug = $1 LIMIT 1", [venueSlug])
+  ]);
+
+  const event = mapRowToEvent(
+    evtRow,
+    tierRes.rows.map((r) => mapTierRow(r)),
+    offerRes.rows.map((r) => mapOfferRow(r))
+  );
+  if (!isEventPubliclyVisible(event, includeNonPublished)) return null;
+
+  let venue: Venue | null = null;
+  if ((venueRes.rowCount ?? 0) > 0) {
+    const mapped = mapVenueRow(venueRes.rows[0] as Record<string, unknown>);
+    if (!isProductionRuntime() || mapped.approvalStatus === "APPROVED") {
+      venue = mapped;
+    }
+  }
+  return { event, venue };
 }
 
 export async function listVenues(citySlug?: string): Promise<Venue[]> {
@@ -421,44 +515,69 @@ export async function listVenues(citySlug?: string): Promise<Venue[]> {
           [resolvedMarket, citySlug]
         );
 
-  return res.rows.map((r) => {
-    const slug = String(r.slug);
-    const seedVenue = seedVenueMap.get(slug);
-    return {
-      slug,
-      name: String(r.name),
-      citySlug: String(r.city_slug),
-      address: String(r.address),
-      headline: String(r.headline),
-      summary: String(r.summary),
-      openStatusLabel: String(r.open_status_label),
-      artworkUrl: r.artwork_url ? String(r.artwork_url) : seedVenue?.artworkUrl,
-      distanceKm:
-        r.distance_km !== null && r.distance_km !== undefined
-          ? Number(r.distance_km)
-          : seedVenue?.distanceKm,
-      organizationId: r.organization_id ? String(r.organization_id) : null,
-      approvalStatus: (r.approval_status as Venue["approvalStatus"]) ?? "APPROVED",
-      policies: (r.policies_json as string[]) ?? [],
-      capacityTotal: r.capacity_total ? Number(r.capacity_total) : 500,
-      timings: (r.timings_json as Venue["timings"]) ?? [],
-      facilities: (r.facilities_json as string[]) ?? [],
-      sections: (r.sections_json as Venue["sections"]) ?? []
-    };
-  });
+  return res.rows.map((r) => mapVenueRow(r as Record<string, unknown>));
 }
 
 export async function getVenueDetail(
   slug: string
 ): Promise<{ venue: Venue; upcomingEvents: PulseEvent[] } | null> {
-  const venues = await listVenues();
-  const venue = venues.find((v) => v.slug === slug);
-  if (!venue) return null;
-  const { events } = await listCitiesAndEvents();
-  return {
-    venue,
-    upcomingEvents: events.filter((e) => e.venueSlug === slug)
-  };
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const venue = store.venues.find((v) => v.slug === slug);
+    if (!venue) return null;
+    return {
+      venue,
+      upcomingEvents: store.events.filter((e) => e.venueSlug === slug && isEventPubliclyVisible(e, false))
+    };
+  }
+
+  await ensureSchemaBootstrapped(pool);
+  const venueRes = await pool.query(
+    isProductionRuntime()
+      ? "SELECT * FROM venues WHERE slug = $1 AND approval_status = 'APPROVED' LIMIT 1"
+      : "SELECT * FROM venues WHERE slug = $1 LIMIT 1",
+    [slug]
+  );
+  if ((venueRes.rowCount ?? 0) === 0) return null;
+  const venue = mapVenueRow(venueRes.rows[0] as Record<string, unknown>);
+
+  const evtRes = await pool.query(
+    "SELECT * FROM events WHERE venue_slug = $1 ORDER BY is_featured DESC, starts_at ASC",
+    [slug]
+  );
+  const evtIds = evtRes.rows.map((r) => String(r.id));
+  let tierRows: Record<string, unknown>[] = [];
+  let offerRows: Record<string, unknown>[] = [];
+  if (evtIds.length > 0) {
+    const [tRes, oRes] = await Promise.all([
+      pool.query("SELECT * FROM ticket_tiers WHERE event_id = ANY($1::text[]) ORDER BY price_inr ASC", [evtIds]),
+      pool.query("SELECT * FROM offers WHERE event_id = ANY($1::text[]) ORDER BY min_order_inr ASC", [evtIds])
+    ]);
+    tierRows = tRes.rows;
+    offerRows = oRes.rows;
+  }
+
+  const tiersByEvt = new Map<string, TicketTier[]>();
+  for (const row of tierRows) {
+    const eid = String(row.event_id);
+    const arr = tiersByEvt.get(eid) ?? [];
+    arr.push(mapTierRow(row));
+    tiersByEvt.set(eid, arr);
+  }
+  const offersByEvt = new Map<string, Offer[]>();
+  for (const row of offerRows) {
+    const eid = String(row.event_id);
+    const arr = offersByEvt.get(eid) ?? [];
+    arr.push(mapOfferRow(row));
+    offersByEvt.set(eid, arr);
+  }
+
+  const upcomingEvents = evtRes.rows
+    .map((r) => mapRowToEvent(r, tiersByEvt.get(String(r.id)) ?? [], offersByEvt.get(String(r.id)) ?? []))
+    .filter((e) => isEventPubliclyVisible(e, false));
+
+  return { venue, upcomingEvents };
 }
 
 export async function listArtists(city?: string): Promise<Artist[]> {
@@ -814,6 +933,7 @@ export async function listBookings(filters?: {
     organizationId: r.organization_id ? String(r.organization_id) : null,
     attendeeEmail: String(r.attendee_email),
     attendeeName: String(r.attendee_name),
+    attendeePhone: r.attendee_phone ? String(r.attendee_phone) : null,
     eventId: String(r.event_id),
     eventSlug: String(r.event_slug),
     eventTitle: String(r.event_title),
@@ -826,7 +946,13 @@ export async function listBookings(filters?: {
     gstInr: Number(r.gst_inr),
     totalInr: Number(r.total_inr),
     status: r.status as BookingRecord["status"],
-    paymentMode: "DEMO_NO_CHARGE",
+    paymentMode:
+      (r.payment_mode as BookingRecord["paymentMode"]) ??
+      (r.payment_channel === "ORGANISER_UPI"
+        ? "DIRECT_ORGANISER_UPI"
+        : r.payment_channel === "ORGANISER_CASH"
+        ? "ORGANISER_CASH"
+        : "DEMO_NO_CHARGE"),
     paymentStatus: (r.payment_status as BookingRecord["paymentStatus"]) ?? "CONFIRMED",
     paymentRef: r.payment_ref ? String(r.payment_ref) : null,
     paymentChannel: (r.payment_channel as BookingRecord["paymentChannel"]) ?? "DEMO_SANDBOX",
@@ -930,15 +1056,19 @@ export async function createDemoBooking(
     throw new Error(breakdown.offerRejectionReason);
   }
 
+  const safeName = input.attendeeName?.trim() || "Verified Guest";
+  const safeEmail = input.attendeeEmail?.trim() || "";
+  const safePhone = input.attendeePhone?.trim() || null;
+
   const questions = await listEventQuestions(event.id);
   const rawAttendees = input.attendees && input.attendees.length > 0
     ? input.attendees
     : input.items.flatMap((item) =>
         Array.from({ length: item.quantity }, () => ({
           tierId: item.tierId,
-          fullName: input.attendeeName,
-          email: input.attendeeEmail,
-          phone: null,
+          fullName: safeName,
+          email: safeEmail,
+          phone: safePhone,
           answers: {}
         }))
       );
@@ -950,7 +1080,9 @@ export async function createDemoBooking(
   const validatedAttendees: Omit<BookingAttendeeRecord, "id" | "bookingId" | "ticketId" | "createdAt">[] = [];
   for (let idx = 0; idx < rawAttendees.length; idx++) {
     const att = rawAttendees[idx]!;
-    const qValidation = validateAttendeeQuestionAnswers(questions, att.answers, `Attendee ${idx + 1} (${att.fullName})`);
+    const attName = att.fullName?.trim() || safeName;
+    const attEmail = (att.email?.trim() || safeEmail).toLowerCase();
+    const qValidation = validateAttendeeQuestionAnswers(questions, att.answers, `Attendee ${idx + 1} (${attName})`);
     if (!qValidation.valid) {
       throw new Error(qValidation.errors.join(" "));
     }
@@ -958,9 +1090,9 @@ export async function createDemoBooking(
       eventId: event.id,
       tierId: att.tierId,
       attendeeIndex: idx,
-      fullName: att.fullName,
-      email: att.email.toLowerCase(),
-      phone: att.phone ?? null,
+      fullName: attName,
+      email: attEmail,
+      phone: att.phone ?? safePhone,
       answers: qValidation.sanitized
     });
   }
@@ -972,7 +1104,8 @@ export async function createDemoBooking(
   const bookingId = `bkg_${crypto.randomUUID().slice(0, 12)}`;
   const refCode = `NLZ-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
   const nowIso = new Date().toISOString();
-  const paymentExpiresAtIso = isDirectUpi ? new Date(Date.now() + 30 * 60 * 1000).toISOString() : null;
+  const paymentExpiresAtIso =
+    isDirectUpi ? new Date(Date.now() + 30 * 60 * 1000).toISOString() : null;
 
   let paymentAttempt: { state: "PENDING" | "CONFIRMED" | "FAILED"; transactionRef: string | null; message: string };
   if (requiresApproval) {
@@ -992,7 +1125,7 @@ export async function createDemoBooking(
     paymentAttempt = { state: initRes.state as "PENDING", transactionRef: initRes.transactionRef, message: initRes.message };
   } else {
     if (isProductionRuntime()) {
-      throw new Error("Organiser Direct UPI payment is required in production.");
+      throw new Error("Organiser Direct UPI collection is required in production.");
     }
     const demoRes = await executeDemoPaymentAdapter({
       amountInr: breakdown.totalInr,
@@ -1076,8 +1209,8 @@ export async function createDemoBooking(
             eventTitle: event.title,
             tierId: item.tierId,
             tierName: item.tierName,
-            holderName: vAtt?.fullName ?? input.attendeeName,
-            holderEmail: vAtt?.email ?? input.attendeeEmail,
+            holderName: vAtt?.fullName ?? safeName,
+            holderEmail: vAtt?.email ?? safeEmail,
             ticketCode,
             qrToken: signQrPayload(ticketId, event.id, ticketCode),
             seatLabel,
@@ -1113,8 +1246,9 @@ export async function createDemoBooking(
       referenceCode: refCode,
       userId: options.userId ?? null,
       organizationId: orgId,
-      attendeeEmail: input.attendeeEmail,
-      attendeeName: input.attendeeName,
+      attendeeEmail: safeEmail,
+      attendeeName: safeName,
+      attendeePhone: safePhone,
       eventId: event.id,
       eventSlug: event.slug,
       eventTitle: event.title,
@@ -1131,7 +1265,7 @@ export async function createDemoBooking(
         : isDirectUpi
         ? "AWAITING_PAYMENT_VERIFICATION"
         : "CONFIRMED_DEMO",
-      paymentMode: "DEMO_NO_CHARGE",
+      paymentMode: isDirectUpi ? "DIRECT_ORGANISER_UPI" : "DEMO_NO_CHARGE",
       paymentStatus: deferTickets ? "PENDING" : "CONFIRMED",
       paymentRef: paymentAttempt.transactionRef,
       paymentChannel: isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
@@ -1353,11 +1487,11 @@ export async function createDemoBooking(
     const insertRes = await client.query(
       `INSERT INTO bookings (
          id, reference_code, user_id, organization_id, idempotency_key, hold_id,
-         attendee_email, attendee_name, event_id, event_slug,
+         attendee_email, attendee_name, attendee_phone, event_id, event_slug,
          event_title, venue_name, date_label, offer_code, subtotal_inr, discount_inr,
          convenience_fee_inr, gst_inr, total_inr, status, payment_mode, payment_status, payment_ref,
          approval_status, booking_source, payment_channel, payment_expires_at, referral_code
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'DEMO_NO_CHARGE',$21,$22,$23,'ONLINE',$24,$25,$26)
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,'ONLINE',$26,$27,$28)
        RETURNING created_at`,
       [
         bookingId,
@@ -1366,8 +1500,9 @@ export async function createDemoBooking(
         orgId,
         input.idempotencyKey ?? null,
         input.holdId ?? null,
-        input.attendeeEmail,
-        input.attendeeName,
+        safeEmail,
+        safeName,
+        safePhone,
         event.id,
         event.slug,
         event.title,
@@ -1384,6 +1519,7 @@ export async function createDemoBooking(
           : isDirectUpi
           ? "AWAITING_PAYMENT_VERIFICATION"
           : "CONFIRMED_DEMO",
+        isDirectUpi ? "DIRECT_ORGANISER_UPI" : "DEMO_NO_CHARGE",
         deferTickets ? "PENDING" : "CONFIRMED",
         paymentAttempt.transactionRef,
         requiresApproval ? "PENDING_APPROVAL" : "NOT_REQUIRED",
@@ -1414,7 +1550,7 @@ export async function createDemoBooking(
           await client.query(
             `INSERT INTO tickets (id, booking_id, event_id, tier_id, tier_name, holder_name, holder_email, ticket_code, qr_token, seat_label, status)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'VALID')`,
-            [ticketId, bookingId, event.id, item.tierId, item.tierName, vAtt?.fullName ?? input.attendeeName, vAtt?.email ?? input.attendeeEmail, ticketCode, qrToken, seatLabel]
+            [ticketId, bookingId, event.id, item.tierId, item.tierName, vAtt?.fullName ?? safeName, vAtt?.email ?? safeEmail, ticketCode, qrToken, seatLabel]
           );
           issuedTicketId = ticketId;
           tickets.push({
@@ -1424,8 +1560,8 @@ export async function createDemoBooking(
             eventTitle: event.title,
             tierId: item.tierId,
             tierName: item.tierName,
-            holderName: vAtt?.fullName ?? input.attendeeName,
-            holderEmail: vAtt?.email ?? input.attendeeEmail,
+            holderName: vAtt?.fullName ?? safeName,
+            holderEmail: vAtt?.email ?? safeEmail,
             ticketCode,
             qrToken,
             seatLabel,
@@ -1490,7 +1626,7 @@ export async function createDemoBooking(
         [
           `ntf_${crypto.randomUUID().slice(0, 10)}`,
           `Approval request: ${event.title}`,
-          `${input.attendeeName} (${refCode}) requested ${breakdown.totalQuantity} pass(es).`,
+          `${safeName} (${refCode}) requested ${breakdown.totalQuantity} pass(es).`,
           nowIso
         ]
       );
@@ -1501,8 +1637,9 @@ export async function createDemoBooking(
       referenceCode: refCode,
       userId: options.userId ?? null,
       organizationId: orgId,
-      attendeeEmail: input.attendeeEmail,
-      attendeeName: input.attendeeName,
+      attendeeEmail: safeEmail,
+      attendeeName: safeName,
+      attendeePhone: safePhone,
       eventId: event.id,
       eventSlug: event.slug,
       eventTitle: event.title,
@@ -1519,7 +1656,7 @@ export async function createDemoBooking(
         : isDirectUpi
         ? "AWAITING_PAYMENT_VERIFICATION"
         : "CONFIRMED_DEMO",
-      paymentMode: "DEMO_NO_CHARGE",
+      paymentMode: isDirectUpi ? "DIRECT_ORGANISER_UPI" : "DEMO_NO_CHARGE",
       paymentStatus: deferTickets ? "PENDING" : "CONFIRMED",
       paymentRef: paymentAttempt.transactionRef,
       paymentChannel: isDirectUpi ? "ORGANISER_UPI" : "DEMO_SANDBOX",
@@ -1584,7 +1721,7 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
     existing.status = "CANCELLED";
     existing.cancellationReason = reason ?? "Cancelled by attendee";
     existing.cancelledAt = nowIso;
-    if (prevStatus === "CONFIRMED_DEMO" || prevStatus === "AWAITING_PAYMENT_VERIFICATION") {
+    if (prevStatus === "CONFIRMED" || prevStatus === "CONFIRMED_DEMO" || prevStatus === "AWAITING_PAYMENT_VERIFICATION") {
       const evt = store.events.find((e) => e.id === existing.eventId);
       if (evt) {
         for (const item of existing.items) {
@@ -1623,7 +1760,7 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
         "UPDATE tickets SET status = 'CANCELLED' WHERE booking_id = $1 AND status = 'VALID'",
         [id]
       );
-      if (currentStatus === "CONFIRMED_DEMO" || currentStatus === "AWAITING_PAYMENT_VERIFICATION") {
+      if (currentStatus === "CONFIRMED" || currentStatus === "CONFIRMED_DEMO" || currentStatus === "AWAITING_PAYMENT_VERIFICATION") {
         for (const item of itemRes.rows) {
           await client.query(
             "UPDATE ticket_tiers SET remaining_quota = remaining_quota + $1 WHERE id = $2",
@@ -1655,7 +1792,7 @@ export async function cancelDemoBooking(id: string, reason?: string): Promise<Bo
       gstInr: Number(row.gst_inr),
       totalInr: Number(row.total_inr),
       status: "CANCELLED",
-      paymentMode: "DEMO_NO_CHARGE",
+      paymentMode: (row.payment_mode as BookingRecord["paymentMode"]) ?? "DEMO_NO_CHARGE",
       paymentStatus: (row.payment_status as BookingRecord["paymentStatus"]) ?? "CANCELLED",
       cancellationReason: reason ?? "Cancelled by attendee",
       cancelledAt: nowIso,
@@ -1829,7 +1966,11 @@ export async function decideRefundRequest(
         });
         await reverseCommissionForBookingTx(booking.id, `Refund processed (${refund.id})`);
       } else if (input.status === "REJECTED") {
-        booking.status = "CONFIRMED_DEMO";
+        const isPaid =
+          booking.paymentChannel === "ORGANISER_UPI" ||
+          booking.paymentChannel === "ORGANISER_CASH" ||
+          booking.paymentMode === "DIRECT_ORGANISER_UPI";
+        booking.status = isPaid ? "CONFIRMED" : "CONFIRMED_DEMO";
       }
     }
     await recordAuditLog({
@@ -1891,7 +2032,16 @@ export async function decideRefundRequest(
       );
       await reverseCommissionForBookingTx(bookingId, `Refund processed (${refundId})`, client);
     } else if (input.status === "REJECTED") {
-      await client.query("UPDATE bookings SET status = 'CONFIRMED_DEMO' WHERE id = $1", [bookingId]);
+      await client.query(
+        `UPDATE bookings
+         SET status = CASE
+           WHEN payment_channel IN ('ORGANISER_UPI', 'ORGANISER_CASH') OR payment_mode = 'DIRECT_ORGANISER_UPI'
+             THEN 'CONFIRMED'
+           ELSE 'CONFIRMED_DEMO'
+         END
+         WHERE id = $1`,
+        [bookingId]
+      );
     }
     await client.query("COMMIT");
 

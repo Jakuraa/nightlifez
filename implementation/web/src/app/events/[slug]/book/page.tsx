@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { BookingFlow } from "@/components/BookingFlow";
 import { getEventDetail, listCitiesAndEvents } from "@/lib/repository";
+import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,8 @@ export default async function BookEventPage({
         <BookingFlow
           event={detail.event}
           venue={detail.venue}
-          productionMode={process.env.VERCEL_ENV === "production"}
+          productionMode={isProductionRuntime()}
+          demoMode={isDemoMode()}
         />
       </main>
     </div>

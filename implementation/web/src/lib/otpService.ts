@@ -29,9 +29,10 @@ import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { acquireSuperAdminMutationLock, getPool } from "./db.ts";
 import { getMemoryStore, type MemoryOtpChallengeRecord } from "./memoryStore.ts";
 import { listOrganizations } from "./operationsStore.ts";
+import { recordOpsEvent } from "./opsService.ts";
 import { checkSharedRateLimit } from "./rateLimit.ts";
-import { isProductionRuntime } from "./runtimeEnv.ts";
-import { getSmsOtpProvider, isNonProductionEnvironment } from "./smsProvider.ts";
+import { getDemoSessionSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+import { getWhatsAppOtpProvider, isNonProductionEnvironment } from "./smsProvider.ts";
 
 export const OTP_TTL_SECONDS = 300; // 5 minutes
 export const OTP_RESEND_COOLDOWN_SECONDS = 30;
@@ -175,6 +176,9 @@ export async function reconcileInitialPlatformAdmin(
 }
 
 function getOtpHmacSecret(): string {
+  if (isDemoMode()) {
+    return getDemoSessionSecret();
+  }
   const secret = process.env.NIGHTLIFEZ_SESSION_SECRET;
   if (isProductionRuntime() && !secret) {
     throw new Error("NIGHTLIFEZ_SESSION_SECRET is required in Production.");
@@ -394,15 +398,31 @@ export async function requestOtpChallenge(
     );
   }
 
-  const provider = getSmsOtpProvider();
-  await provider.sendOtp({ phone, code, ttlSeconds: OTP_TTL_SECONDS, requestId: challengeId });
+  const provider = getWhatsAppOtpProvider();
+  try {
+    await provider.sendOtp({ phone, code, ttlSeconds: OTP_TTL_SECONDS, requestId: challengeId });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "WhatsApp OTP delivery failed.";
+    await recordOpsEvent({
+      category: "OTP_ERROR",
+      severity: "ERROR",
+      message: errMsg,
+      metadata: { maskedPhone: maskPhoneNumber(phone), provider: provider.name, purpose }
+    });
+    throw new OtpError(
+      "Unable to send WhatsApp verification code right now. Please try again in a moment.",
+      502,
+      "WHATSAPP_DELIVERY_FAILED",
+      10
+    );
+  }
 
   return {
     challengeId,
     maskedPhone: maskPhoneNumber(phone),
     expiresInSeconds: OTP_TTL_SECONDS,
     resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
-    message: "If this phone number can receive a message, a 6-digit verification code has been sent.",
+    message: "If this number is registered on WhatsApp, a 6-digit WhatsApp verification code has been sent.",
     ...(shouldExposePreviewSyntheticOtp(phone) ? { previewSyntheticOtp: code } : {})
   };
 }
@@ -480,15 +500,31 @@ export async function resendOtpChallenge(
     );
   }
 
-  const provider = getSmsOtpProvider();
-  await provider.sendOtp({ phone, code: nextCode, ttlSeconds: OTP_TTL_SECONDS, requestId: input.challengeId });
+  const provider = getWhatsAppOtpProvider();
+  try {
+    await provider.sendOtp({ phone, code: nextCode, ttlSeconds: OTP_TTL_SECONDS, requestId: input.challengeId });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "WhatsApp OTP resend failed.";
+    await recordOpsEvent({
+      category: "OTP_ERROR",
+      severity: "ERROR",
+      message: errMsg,
+      metadata: { maskedPhone: maskPhoneNumber(phone), provider: provider.name, resend: true }
+    });
+    throw new OtpError(
+      "Unable to resend WhatsApp verification code right now. Please retry shortly.",
+      502,
+      "WHATSAPP_DELIVERY_FAILED",
+      10
+    );
+  }
 
   return {
     challengeId: input.challengeId,
     maskedPhone: maskPhoneNumber(phone),
     expiresInSeconds: OTP_TTL_SECONDS,
     resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
-    message: "A new 6-digit verification code has been sent.",
+    message: "A new 6-digit WhatsApp verification code has been sent.",
     ...(shouldExposePreviewSyntheticOtp(phone) ? { previewSyntheticOtp: nextCode } : {})
   };
 }

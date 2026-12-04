@@ -97,6 +97,9 @@ export default function OrganiserPortalPage() {
 
   // Event form state
   const [evtApprovalRequired, setEvtApprovalRequired] = useState(false);
+  const [evtRsvpEnabled, setEvtRsvpEnabled] = useState(false);
+  const [evtRsvpCapacity, setEvtRsvpCapacity] = useState("");
+  const [evtRsvpMaxGuests, setEvtRsvpMaxGuests] = useState("2");
   const [evtVisibility, setEvtVisibility] = useState<"PUBLIC" | "UNLISTED" | "INVITE_ONLY">("PUBLIC");
   const [dupTargetId, setDupTargetId] = useState<string | null>(null);
   const [dupDateLabel, setDupDateLabel] = useState("Sat, 16 Jan · 7:00 PM");
@@ -255,6 +258,9 @@ export default function OrganiserPortalPage() {
     setEvtSummary(evt.summary);
     setEvtVisibility(evt.visibility ?? "PUBLIC");
     setEvtApprovalRequired(Boolean(evt.approvalRequired));
+    setEvtRsvpEnabled(Boolean(evt.rsvpEnabled));
+    setEvtRsvpCapacity(evt.rsvpCapacity ? String(evt.rsvpCapacity) : "");
+    setEvtRsvpMaxGuests(evt.rsvpMaxGuests ? String(evt.rsvpMaxGuests) : "2");
     setEvtGoalTickets(evt.goalTickets ? String(evt.goalTickets) : "");
     setEvtGoalRevenue(evt.goalRevenueInr ? String(evt.goalRevenueInr) : "");
     setEvtMaxCapacity(evt.maxCapacity ? String(evt.maxCapacity) : "");
@@ -277,6 +283,9 @@ export default function OrganiserPortalPage() {
     setEvtGoalTickets("");
     setEvtGoalRevenue("");
     setEvtMaxCapacity("");
+    setEvtRsvpEnabled(false);
+    setEvtRsvpCapacity("");
+    setEvtRsvpMaxGuests("2");
     setTiersDraft([{ name: "General Admission", priceInr: "999", totalQuota: "200", maxPerOrder: "6" }]);
   }
 
@@ -325,6 +334,9 @@ export default function OrganiserPortalPage() {
         lifecycleStatus,
         visibility: evtVisibility,
         approvalRequired: evtApprovalRequired,
+        rsvpEnabled: evtRsvpEnabled,
+        rsvpCapacity: evtRsvpCapacity ? Number(evtRsvpCapacity) : null,
+        rsvpMaxGuests: Number(evtRsvpMaxGuests) || 2,
         goalTickets: evtGoalTickets ? Number(evtGoalTickets) : null,
         goalRevenueInr: evtGoalRevenue ? Number(evtGoalRevenue) : null,
         maxCapacity: evtMaxCapacity ? Number(evtMaxCapacity) : null,
@@ -478,7 +490,7 @@ export default function OrganiserPortalPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">
-              NIGHTLIFEZ Organizer OS · Organiser Operations Console
+              nightlifez Organizer OS · Organiser Operations Console
             </span>
             <h1 className="mt-1 text-2xl font-extrabold text-[#111319]">
               Events, Growth Engine, CRM &amp; Settlements
@@ -732,12 +744,22 @@ export default function OrganiserPortalPage() {
                           <input type="checkbox" checked={evtApprovalRequired} onChange={(e) => setEvtApprovalRequired(e.target.checked)} />
                           Require Guest Approval
                         </label>
+                        <label className="flex items-center gap-1.5 font-bold text-[#5b3df5]">
+                          <input type="checkbox" checked={evtRsvpEnabled} onChange={(e) => setEvtRsvpEnabled(e.target.checked)} />
+                          Enable Free RSVP Guestlist
+                        </label>
                         <select value={evtVisibility} onChange={(e) => setEvtVisibility(e.target.value as "PUBLIC" | "UNLISTED" | "INVITE_ONLY")} className="rounded-lg border border-[#e4e6f0] bg-white px-2 py-1 text-xs font-bold">
                           <option value="PUBLIC">Public</option>
                           <option value="UNLISTED">Unlisted Link</option>
                           <option value="INVITE_ONLY">Invite Only</option>
                         </select>
                       </div>
+                      {evtRsvpEnabled ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          <input type="number" min={1} value={evtRsvpCapacity} onChange={(e) => setEvtRsvpCapacity(e.target.value)} placeholder="RSVP capacity (blank=open)" className="rounded-xl border border-[#e4e6f0] px-2 py-1.5 text-xs" />
+                          <input type="number" min={1} max={10} value={evtRsvpMaxGuests} onChange={(e) => setEvtRsvpMaxGuests(e.target.value)} placeholder="Max guests per RSVP" className="rounded-xl border border-[#e4e6f0] px-2 py-1.5 text-xs" />
+                        </div>
+                      ) : null}
                       <div className="grid grid-cols-2 gap-2">
                         <button type="submit" className="rounded-xl bg-[#5b3df5] py-2.5 text-xs font-extrabold text-white">
                           {editingEventId ? "Save Event Changes" : "Publish Event"}
@@ -883,7 +905,7 @@ export default function OrganiserPortalPage() {
             ) : null}
 
             {section === "analytics" ? (
-              <AnalyticsReportsPanel report={report} />
+              <AnalyticsReportsPanel report={report} organizationId={activeOrg?.id} />
             ) : null}
 
             {section === "finance" ? (

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "NIGHTLIFEZ",
+    "name": "nightlifez",
     "slug": "nightlifez",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -49,7 +49,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow NIGHTLIFEZ Staff Scanner to use the camera to verify QR event tickets."
+          "cameraPermission": "Allow nightlifez Staff Scanner to use the camera to verify QR event tickets."
         }
       ],
       [

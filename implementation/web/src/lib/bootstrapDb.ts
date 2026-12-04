@@ -343,6 +343,11 @@ ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_expires_at TIMESTAMPTZ;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_idempotency ON bookings (idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_approval_token ON bookings (approval_token) WHERE approval_token IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_bookings_org_payment_status ON bookings (organization_id, payment_status, status);
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_bookings_org_submitted_utr
+  ON bookings (COALESCE(organization_id, ''), LOWER(BTRIM(payment_submitted_ref)))
+  WHERE payment_submitted_ref IS NOT NULL
+    AND BTRIM(payment_submitted_ref) <> ''
+    AND status NOT IN ('REJECTED', 'EXPIRED', 'CANCELLED');
 
 CREATE TABLE IF NOT EXISTS organiser_payment_profiles (
   organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
@@ -886,73 +891,238 @@ CREATE TABLE IF NOT EXISTS memberships (
   reminder_sent_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE events ADD COLUMN IF NOT EXISTS rsvp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS rsvp_capacity INTEGER;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS rsvp_max_guests INTEGER NOT NULL DEFAULT 2;
+
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS attendee_phone TEXT;
+ALTER TABLE bookings ALTER COLUMN attendee_email SET DEFAULT '';
+ALTER TABLE bookings ALTER COLUMN attendee_name SET DEFAULT 'Verified Guest';
+
+ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'Nightlife & Social';
+ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS colour_tag TEXT NOT NULL DEFAULT '#5B3DF5';
+ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS capacity INTEGER;
+ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'PUBLISHED';
+ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS user_id TEXT;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS payment_order_id TEXT;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS pass_code TEXT;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS revoked_reason TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memberships_pass_code ON memberships (pass_code) WHERE pass_code IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_memberships_org_upi_tx_ref
+  ON memberships (organization_id, LOWER(BTRIM(upi_tx_ref)))
+  WHERE upi_tx_ref IS NOT NULL
+    AND BTRIM(upi_tx_ref) <> ''
+    AND status NOT IN ('REJECTED', 'REVOKED', 'EXPIRED');
+
+CREATE TABLE IF NOT EXISTS membership_access_links (
+  id TEXT PRIMARY KEY,
+  plan_id TEXT NOT NULL REFERENCES membership_plans(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL,
+  label TEXT NOT NULL,
+  invite_url TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  rotated_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_membership_access_links_plan ON membership_access_links (plan_id, is_active);
+
+CREATE TABLE IF NOT EXISTS event_rsvps (
+  id TEXT PRIMARY KEY,
+  reference_code TEXT UNIQUE NOT NULL,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  organization_id TEXT,
+  user_id TEXT,
+  phone TEXT NOT NULL,
+  guest_name TEXT,
+  guest_email TEXT,
+  guest_count INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'CONFIRMED',
+  pass_code TEXT UNIQUE NOT NULL,
+  qr_token TEXT UNIQUE NOT NULL,
+  checked_in_at TIMESTAMPTZ,
+  checked_in_by TEXT,
+  cancelled_at TIMESTAMPTZ,
+  promoted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_event_rsvps_unique_active
+  ON event_rsvps (event_id, phone)
+  WHERE status IN ('CONFIRMED', 'WAITLISTED', 'CHECKED_IN');
+CREATE INDEX IF NOT EXISTS idx_event_rsvps_event_status ON event_rsvps (event_id, status, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS payment_orders (
+  id TEXT PRIMARY KEY,
+  booking_id TEXT REFERENCES bookings(id) ON DELETE CASCADE,
+  membership_id TEXT REFERENCES memberships(id) ON DELETE CASCADE,
+  order_ref TEXT UNIQUE NOT NULL,
+  provider TEXT NOT NULL,
+  provider_order_id TEXT UNIQUE,
+  provider_payment_id TEXT,
+  amount_inr INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'INR',
+  status TEXT NOT NULL DEFAULT 'CREATED',
+  upi_intent_uri TEXT,
+  signature_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  raw_payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_payment_orders_booking ON payment_orders (booking_id);
+CREATE INDEX IF NOT EXISTS idx_payment_orders_membership ON payment_orders (membership_id);
+
+CREATE TABLE IF NOT EXISTS webhook_events (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  signature_valid BOOLEAN NOT NULL DEFAULT FALSE,
+  payload_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PROCESSED',
+  error_message TEXT,
+  processed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_events_provider_event ON webhook_events (provider, event_id);
+
+CREATE TABLE IF NOT EXISTS creator_applications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  organization_id TEXT,
+  phone TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  email TEXT,
+  primary_platform TEXT NOT NULL,
+  instagram_url TEXT,
+  youtube_url TEXT,
+  other_urls_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  follower_count INTEGER NOT NULL DEFAULT 0,
+  avg_views INTEGER NOT NULL DEFAULT 0,
+  niche TEXT,
+  bio TEXT,
+  terms_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+  terms_version TEXT NOT NULL DEFAULT '2026-12-v1',
+  status TEXT NOT NULL DEFAULT 'APPLIED',
+  review_notes TEXT,
+  reviewed_by TEXT,
+  reviewed_at TIMESTAMPTZ,
+  promoter_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_creator_apps_user ON creator_applications (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_creator_apps_status ON creator_applications (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS promoter_event_assignments (
+  id TEXT PRIMARY KEY,
+  promoter_id TEXT NOT NULL REFERENCES promoters(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  commission_mode TEXT NOT NULL DEFAULT 'PERCENTAGE',
+  commission_percent INTEGER NOT NULL DEFAULT 10,
+  commission_flat_inr INTEGER NOT NULL DEFAULT 0,
+  max_redemptions INTEGER,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  removed_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_promoter_event_assign_unique
+  ON promoter_event_assignments (promoter_id, event_id);
+
+CREATE TABLE IF NOT EXISTS ops_events (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'INFO',
+  message TEXT NOT NULL,
+  metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ops_events_category ON ops_events (category, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
-async function runBootstrap(pool: Pool): Promise<void> {
+export const SCHEMA_VERSION = "nlz-2026-12-04-p0-v4";
+
+function getMigrationKey(): string {
+  return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
+}
+
+async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities = false): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     // Serialize concurrent cold-start schema bootstraps so CREATE TABLE IF NOT EXISTS never collides on pg_type
     await client.query("SELECT pg_advisory_xact_lock(9283746501)");
-    await client.query(DDL_STATEMENTS);
+    if (!skipDdlAndCities) {
+      await client.query(DDL_STATEMENTS);
 
-    const existingCityCountRes = await client.query(
-      "SELECT COUNT(*)::int AS cnt FROM cities WHERE source LIKE 'LGD_%' OR source = 'CURATED_LOCALITY'"
-    );
-    const existingLgdCount = Number(existingCityCountRes.rows[0]?.cnt ?? 0);
-    if (existingLgdCount < INDIA_LOCATIONS_CATALOG.length - 10) {
-      const chunkSize = 800;
-      for (let i = 0; i < INDIA_LOCATIONS_CATALOG.length; i += chunkSize) {
-        const slice = INDIA_LOCATIONS_CATALOG.slice(i, i + chunkSize);
-        const vals: unknown[] = [];
-        const phs: string[] = [];
-        slice.forEach((c, idx) => {
-          const off = idx * 17;
-          phs.push(
-            `($${off + 1},$${off + 2},$${off + 3},$${off + 4},$${off + 5}::jsonb,$${off + 6},$${off + 7},$${off + 8},$${off + 9},$${off + 10},$${off + 11},$${off + 12},$${off + 13},$${off + 14},$${off + 15},$${off + 16},$${off + 17})`
+      const existingCityCountRes = await client.query(
+        "SELECT COUNT(*)::int AS cnt FROM cities WHERE source LIKE 'LGD_%' OR source = 'CURATED_LOCALITY'"
+      );
+      const existingLgdCount = Number(existingCityCountRes.rows[0]?.cnt ?? 0);
+      if (existingLgdCount < INDIA_LOCATIONS_CATALOG.length - 10) {
+        const chunkSize = 800;
+        for (let i = 0; i < INDIA_LOCATIONS_CATALOG.length; i += chunkSize) {
+          const slice = INDIA_LOCATIONS_CATALOG.slice(i, i + chunkSize);
+          const vals: unknown[] = [];
+          const phs: string[] = [];
+          slice.forEach((c, idx) => {
+            const off = idx * 17;
+            phs.push(
+              `($${off + 1},$${off + 2},$${off + 3},$${off + 4},$${off + 5}::jsonb,$${off + 6},$${off + 7},$${off + 8},$${off + 9},$${off + 10},$${off + 11},$${off + 12},$${off + 13},$${off + 14},$${off + 15},$${off + 16},$${off + 17})`
+            );
+            vals.push(
+              c.id ?? c.slug,
+              c.slug,
+              c.name,
+              c.localName ?? null,
+              JSON.stringify(c.aliases ?? []),
+              c.countryCode ?? "IN",
+              c.state,
+              c.district ?? null,
+              c.parentSlug ?? null,
+              c.locationType ?? "TOWN",
+              c.lgdCode ?? null,
+              c.censusCode ?? null,
+              c.latitude ?? null,
+              c.longitude ?? null,
+              c.locality ?? null,
+              c.isPopular,
+              c.source ?? "LGD_2026_12_01"
+            );
+          });
+          await client.query(
+            `INSERT INTO cities (
+               id, slug, name, local_name, aliases_json, country_code, state, district,
+               parent_slug, location_type, lgd_code, census_code, latitude, longitude,
+               locality, is_popular, source
+             ) VALUES ${phs.join(",")}
+             ON CONFLICT (slug) DO UPDATE SET
+               id = COALESCE(cities.id, EXCLUDED.id),
+               local_name = COALESCE(cities.local_name, EXCLUDED.local_name),
+               aliases_json = CASE WHEN jsonb_array_length(cities.aliases_json) = 0 THEN EXCLUDED.aliases_json ELSE cities.aliases_json END,
+               district = COALESCE(cities.district, EXCLUDED.district),
+               parent_slug = COALESCE(cities.parent_slug, EXCLUDED.parent_slug),
+               location_type = COALESCE(EXCLUDED.location_type, cities.location_type),
+               lgd_code = COALESCE(cities.lgd_code, EXCLUDED.lgd_code),
+               census_code = COALESCE(cities.census_code, EXCLUDED.census_code),
+               latitude = COALESCE(cities.latitude, EXCLUDED.latitude),
+               longitude = COALESCE(cities.longitude, EXCLUDED.longitude),
+               locality = COALESCE(cities.locality, EXCLUDED.locality),
+               is_popular = EXCLUDED.is_popular OR cities.is_popular,
+               source = EXCLUDED.source`,
+            vals
           );
-          vals.push(
-            c.id ?? c.slug,
-            c.slug,
-            c.name,
-            c.localName ?? null,
-            JSON.stringify(c.aliases ?? []),
-            c.countryCode ?? "IN",
-            c.state,
-            c.district ?? null,
-            c.parentSlug ?? null,
-            c.locationType ?? "TOWN",
-            c.lgdCode ?? null,
-            c.censusCode ?? null,
-            c.latitude ?? null,
-            c.longitude ?? null,
-            c.locality ?? null,
-            c.isPopular,
-            c.source ?? "LGD_2026_12_01"
-          );
-        });
-        await client.query(
-          `INSERT INTO cities (
-             id, slug, name, local_name, aliases_json, country_code, state, district,
-             parent_slug, location_type, lgd_code, census_code, latitude, longitude,
-             locality, is_popular, source
-           ) VALUES ${phs.join(",")}
-           ON CONFLICT (slug) DO UPDATE SET
-             id = COALESCE(cities.id, EXCLUDED.id),
-             local_name = COALESCE(cities.local_name, EXCLUDED.local_name),
-             aliases_json = CASE WHEN jsonb_array_length(cities.aliases_json) = 0 THEN EXCLUDED.aliases_json ELSE cities.aliases_json END,
-             district = COALESCE(cities.district, EXCLUDED.district),
-             parent_slug = COALESCE(cities.parent_slug, EXCLUDED.parent_slug),
-             location_type = COALESCE(EXCLUDED.location_type, cities.location_type),
-             lgd_code = COALESCE(cities.lgd_code, EXCLUDED.lgd_code),
-             census_code = COALESCE(cities.census_code, EXCLUDED.census_code),
-             latitude = COALESCE(cities.latitude, EXCLUDED.latitude),
-             longitude = COALESCE(cities.longitude, EXCLUDED.longitude),
-             locality = COALESCE(cities.locality, EXCLUDED.locality),
-             is_popular = EXCLUDED.is_popular OR cities.is_popular,
-             source = EXCLUDED.source`,
-          vals
-        );
+        }
       }
     }
 
@@ -994,6 +1164,7 @@ async function runBootstrap(pool: Pool): Promise<void> {
       );
     } else {
       const demoPass = process.env.NIGHTLIFEZ_SANDBOX_DEMO_PASSWORD || "NightlifezDemo#2026";
+      const hashedDemoPass = hashPassword(demoPass);
       for (const u of SYNTHETIC_QA_IDENTITIES) {
         await client.query(
           `INSERT INTO users (id, email, password_hash, full_name, phone, phone_verified_at, preferred_city_slug, favorite_categories_json, status)
@@ -1004,7 +1175,7 @@ async function runBootstrap(pool: Pool): Promise<void> {
           [
             u.id,
             u.email,
-            hashPassword(demoPass),
+            hashedDemoPass,
             u.fullName,
             u.phone,
             u.preferredCitySlug,
@@ -1057,7 +1228,8 @@ async function runBootstrap(pool: Pool): Promise<void> {
         await client.query(
           `INSERT INTO venues (slug, name, city_slug, address, headline, summary, open_status_label, artwork_url, distance_km, organization_id, approval_status, timings_json, facilities_json, sections_json)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'APPROVED',$11::jsonb,$12::jsonb,$13::jsonb)
-           ON CONFLICT (slug) DO NOTHING`,
+           ON CONFLICT (slug) DO UPDATE SET
+             organization_id = COALESCE(venues.organization_id, EXCLUDED.organization_id)`,
           [
             v.slug,
             v.name,
@@ -1090,7 +1262,8 @@ async function runBootstrap(pool: Pool): Promise<void> {
            ) VALUES (
              $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'PUBLISHED',
              $17,$18,$19,$20,$21::jsonb,$22::jsonb,$23::jsonb,$24::jsonb,$25::jsonb,$26,$27,$28,$29
-           ) ON CONFLICT (id) DO NOTHING`,
+           ) ON CONFLICT (id) DO UPDATE SET
+             organization_id = COALESCE(events.organization_id, EXCLUDED.organization_id)`,
           [
             evt.id,
             evt.slug,
@@ -1160,6 +1333,10 @@ async function runBootstrap(pool: Pool): Promise<void> {
       }
 
     }
+    await client.query(
+      `INSERT INTO schema_migrations (version, applied_at) VALUES ($1, NOW()) ON CONFLICT (version) DO UPDATE SET applied_at = NOW()`,
+      [migrationKey]
+    );
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");
@@ -1171,7 +1348,37 @@ async function runBootstrap(pool: Pool): Promise<void> {
 
 export async function ensureSchemaBootstrapped(pool: Pool): Promise<void> {
   if (!globalThis.__nightlifezSchemaBootstrapped) {
-    globalThis.__nightlifezSchemaBootstrapped = runBootstrap(pool).catch((err) => {
+    globalThis.__nightlifezSchemaBootstrapped = (async () => {
+      const migrationKey = getMigrationKey();
+      let migrated = false;
+      try {
+        if (isProductionRuntime()) {
+          const res = await pool.query(
+            "SELECT 1 FROM schema_migrations WHERE version = $1 LIMIT 1",
+            [migrationKey]
+          );
+          if ((res.rowCount ?? 0) > 0) return;
+        } else {
+          const res = await pool.query(
+            `SELECT
+               EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1) AS migrated,
+               EXISTS(
+                 SELECT 1 FROM users u
+                 JOIN role_assignments r ON r.user_id = u.id
+                 WHERE u.id = 'usr-organiser-owner' AND u.status = 'ACTIVE' AND u.phone IS NOT NULL
+               ) AS qa_ready`,
+            [migrationKey]
+          );
+          migrated = Boolean(res.rows[0]?.migrated);
+          const qaReady = Boolean(res.rows[0]?.qa_ready);
+          if (migrated && qaReady) return;
+        }
+      } catch {
+        // schema_migrations does not exist yet on a fresh database; run full bootstrap below.
+        migrated = false;
+      }
+      await runBootstrap(pool, migrationKey, migrated);
+    })().catch((err) => {
       globalThis.__nightlifezSchemaBootstrapped = undefined;
       throw err;
     });

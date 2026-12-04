@@ -1,14 +1,18 @@
 import crypto from "node:crypto";
 import {
+  ROLE_PERMISSIONS,
   buildUpiPaymentUri,
   canTransitionBookingStatus,
+  hasPermission,
   isValidUpiVpa,
   submitUpiPaymentClaimSchema,
   upsertOrganiserPaymentProfileSchema,
   verifyOrganiserPaymentSchema,
+  type AppRole,
   type BookingRecord,
   type OrganiserPaymentProfile,
   type PublicOrganiserPaymentInfo,
+  type RoleAssignmentRecord,
   type TicketPass
 } from "@nightlifez/shared";
 import { signQrPayload } from "./auth.ts";
@@ -18,7 +22,7 @@ import { getPool } from "./db.ts";
 import { evaluateCommissionForBookingTx, reverseCommissionForBookingTx } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { listBookings } from "./repository.ts";
-import { isProductionRuntime } from "./runtimeEnv.ts";
+import { getDemoAuthSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
 export async function getOrganiserPaymentProfile(organizationId: string): Promise<OrganiserPaymentProfile> {
   const pool = getPool();
@@ -259,7 +263,9 @@ const DEFAULT_WALLET_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const CURRENT_WALLET_TOKEN_VERSION = 1;
 
 export function getClaimTokenSecret(): string {
-  const configured = (process.env.NIGHTLIFEZ_AUTH_SECRET || process.env.AUTH_SECRET || "").trim();
+  const configured = isDemoMode()
+    ? getDemoAuthSecret()
+    : (process.env.NIGHTLIFEZ_AUTH_SECRET || process.env.AUTH_SECRET || "").trim();
   const isDeployedOrProd =
     process.env.VERCEL === "1" ||
     Boolean(process.env.VERCEL_ENV) ||
@@ -365,7 +371,37 @@ export function verifyWalletAccessToken(
   }
 }
 
-const UTR_FORMAT_REGEX = /^[A-Za-z0-9_-]{6,64}$/;
+const UTR_FORMAT_REGEX = /^[A-Z0-9_-]{6,64}$/;
+
+export function normalizeUtrReference(raw: string): string {
+  const normalized = raw.trim().replace(/\s+/g, "").toUpperCase();
+  if (!UTR_FORMAT_REGEX.test(normalized)) {
+    throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
+  }
+  return normalized;
+}
+
+export interface PaymentVerificationActor {
+  id: string;
+  email: string | null;
+  role: string;
+  roles?: readonly AppRole[];
+  roleAssignments?: readonly Pick<RoleAssignmentRecord, "role" | "organizationId" | "venueSlug" | "eventId">[];
+}
+
+function assertPaymentManagePermission(actor: PaymentVerificationActor, organizationId: string | null | undefined): void {
+  if (actor.roleAssignments && actor.roleAssignments.length > 0) {
+    if (!hasPermission(actor.roleAssignments, "org:payments:manage", { organizationId: organizationId ?? undefined })) {
+      throw new Error("Forbidden: missing org:payments:manage permission for this organization.");
+    }
+    return;
+  }
+  const roleList = actor.roles && actor.roles.length > 0 ? actor.roles : [actor.role as AppRole];
+  const allowed = roleList.some((r) => (ROLE_PERMISSIONS[r] ?? []).includes("org:payments:manage"));
+  if (!allowed) {
+    throw new Error("Forbidden: missing org:payments:manage permission.");
+  }
+}
 
 export async function submitAttendeeUpiClaim(
   bookingId: string,
@@ -397,15 +433,14 @@ export async function submitAttendeeUpiClaim(
     if (input.expectedAmountInr !== undefined && input.expectedAmountInr !== booking.totalInr) {
       throw new Error(`Amount mismatch: expected ₹${booking.totalInr}, got ₹${input.expectedAmountInr}.`);
     }
-    const cleanRef = input.transactionRef?.trim() ?? "";
-    if (!UTR_FORMAT_REGEX.test(cleanRef)) {
-      throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
-    }
+    const cleanRef = normalizeUtrReference(input.transactionRef ?? "");
+    const targetOrgKey = booking.organizationId ?? "";
     const duplicate = store.bookings.find(
       (b) =>
         b.id !== booking.id &&
+        (b.organizationId ?? "") === targetOrgKey &&
         b.paymentSubmittedRef &&
-        b.paymentSubmittedRef.toLowerCase() === cleanRef.toLowerCase() &&
+        b.paymentSubmittedRef.trim().toUpperCase() === cleanRef &&
         b.status !== "REJECTED" &&
         b.status !== "EXPIRED" &&
         b.status !== "CANCELLED"
@@ -428,74 +463,136 @@ export async function submitAttendeeUpiClaim(
       isRead: false,
       createdAt: nowIso
     });
+    await recordAuditLog({
+      actorUserId: actorUserId ?? null,
+      actorEmail: booking.attendeeEmail || null,
+      actorRole: actorUserId ? "attendee" : "guest",
+      action: "PAYMENT_CLAIM_SUBMITTED",
+      targetType: "booking",
+      targetId: booking.id,
+      afterJson: {
+        referenceCode: booking.referenceCode,
+        organizationId: booking.organizationId ?? null,
+        submittedRef: cleanRef,
+        totalInr: booking.totalInr
+      }
+    });
     return booking;
   }
 
   await ensureSchemaBootstrapped(pool);
-  const res = await pool.query("SELECT * FROM bookings WHERE id = $1 LIMIT 1", [bookingId]);
-  if (res.rowCount === 0) throw new Error("Booking not found.");
-  const row = res.rows[0];
-  if (row.user_id) {
-    if (!actorUserId) {
-      throw new Error("Unauthorized: sign in to submit a payment claim for this booking.");
+  const submittedRef = normalizeUtrReference(input.transactionRef ?? "");
+  const client = await pool.connect();
+  let eventIdForReload = "";
+  let auditPayload: {
+    referenceCode: string;
+    organizationId: string | null;
+    attendeeEmail: string | null;
+    totalInr: number;
+  } | null = null;
+  try {
+    await client.query("BEGIN");
+    const res = await client.query("SELECT * FROM bookings WHERE id = $1 FOR UPDATE", [bookingId]);
+    if (res.rowCount === 0) throw new Error("Booking not found.");
+    const row = res.rows[0];
+    if (row.user_id) {
+      if (!actorUserId) {
+        throw new Error("Unauthorized: sign in to submit a payment claim for this booking.");
+      }
+      if (String(row.user_id) !== actorUserId) {
+        throw new Error("Forbidden: cannot update another attendee's booking.");
+      }
+    } else if (
+      !input.claimToken ||
+      !verifyUpiClaimToken(input.claimToken, String(row.id), String(row.reference_code))
+    ) {
+      throw new Error("Forbidden: valid booking claim token is required for guest payment claims.");
     }
-    if (String(row.user_id) !== actorUserId) {
-      throw new Error("Forbidden: cannot update another attendee's booking.");
+    if (String(row.status) !== "AWAITING_PAYMENT_VERIFICATION") {
+      throw new Error(`Booking is in state ${String(row.status)} and cannot accept a UPI claim.`);
     }
-  } else if (
-    !input.claimToken ||
-    !verifyUpiClaimToken(input.claimToken, String(row.id), String(row.reference_code))
-  ) {
-    throw new Error("Forbidden: valid booking claim token is required for guest payment claims.");
-  }
-  if (String(row.status) !== "AWAITING_PAYMENT_VERIFICATION") {
-    throw new Error(`Booking is in state ${String(row.status)} and cannot accept a UPI claim.`);
-  }
-  if (input.expectedAmountInr !== undefined && input.expectedAmountInr !== Number(row.total_inr)) {
-    throw new Error(`Amount mismatch: expected ₹${Number(row.total_inr)}, got ₹${input.expectedAmountInr}.`);
+    if (input.expectedAmountInr !== undefined && input.expectedAmountInr !== Number(row.total_inr)) {
+      throw new Error(`Amount mismatch: expected ₹${Number(row.total_inr)}, got ₹${input.expectedAmountInr}.`);
+    }
+
+    const orgId = row.organization_id ? String(row.organization_id) : "";
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      `utr:${orgId}:${submittedRef.toLowerCase()}`
+    ]);
+
+    const dupRes = await client.query(
+      `SELECT id FROM bookings
+       WHERE id <> $1
+         AND COALESCE(organization_id, '') = $2
+         AND LOWER(BTRIM(payment_submitted_ref)) = LOWER($3)
+         AND status NOT IN ('REJECTED', 'EXPIRED', 'CANCELLED')
+       LIMIT 1`,
+      [bookingId, orgId, submittedRef]
+    );
+    if ((dupRes.rowCount ?? 0) > 0) {
+      throw new Error("Duplicate UTR: this UPI transaction reference has already been submitted for another booking.");
+    }
+
+    await client.query(
+      "UPDATE bookings SET payment_submitted_at = $2, payment_submitted_ref = $3 WHERE id = $1",
+      [bookingId, nowIso, submittedRef]
+    );
+    await client.query(
+      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
+       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4)`,
+      [
+        `ntf_${crypto.randomUUID().slice(0, 10)}`,
+        `UPI claim submitted: ${String(row.reference_code)}`,
+        `${String(row.attendee_name)} marked ₹${Number(row.total_inr)} as paid${
+          submittedRef ? ` (Ref: ${submittedRef})` : ""
+        }. Verify credit in your UPI app before approving.`,
+        nowIso
+      ]
+    );
+    eventIdForReload = String(row.event_id);
+    auditPayload = {
+      referenceCode: String(row.reference_code),
+      organizationId: row.organization_id ? String(row.organization_id) : null,
+      attendeeEmail: row.attendee_email ? String(row.attendee_email) : null,
+      totalInr: Number(row.total_inr)
+    };
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    const pgCode = (err as { code?: string } | null)?.code;
+    if (pgCode === "23505") {
+      throw new Error("Duplicate UTR: this UPI transaction reference has already been submitted for another booking.");
+    }
+    throw err;
+  } finally {
+    client.release();
   }
 
-  const submittedRef = input.transactionRef?.trim() ?? "";
-  if (!UTR_FORMAT_REGEX.test(submittedRef)) {
-    throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
-  }
-  const dupRes = await pool.query(
-    `SELECT id FROM bookings
-     WHERE id <> $1
-       AND LOWER(payment_submitted_ref) = LOWER($2)
-       AND status NOT IN ('REJECTED', 'EXPIRED', 'CANCELLED')
-     LIMIT 1`,
-    [bookingId, submittedRef]
-  );
-  if ((dupRes.rowCount ?? 0) > 0) {
-    throw new Error("Duplicate UTR: this UPI transaction reference has already been submitted for another booking.");
+  if (auditPayload) {
+    await recordAuditLog({
+      actorUserId: actorUserId ?? null,
+      actorEmail: auditPayload.attendeeEmail,
+      actorRole: actorUserId ? "attendee" : "guest",
+      action: "PAYMENT_CLAIM_SUBMITTED",
+      targetType: "booking",
+      targetId: bookingId,
+      afterJson: {
+        referenceCode: auditPayload.referenceCode,
+        organizationId: auditPayload.organizationId,
+        submittedRef,
+        totalInr: auditPayload.totalInr
+      }
+    });
   }
 
-  await pool.query(
-    "UPDATE bookings SET payment_submitted_at = $2, payment_submitted_ref = $3 WHERE id = $1",
-    [bookingId, nowIso, submittedRef]
-  );
-  await pool.query(
-    `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
-     VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4)`,
-    [
-      `ntf_${crypto.randomUUID().slice(0, 10)}`,
-      `UPI claim submitted: ${String(row.reference_code)}`,
-      `${String(row.attendee_name)} marked ₹${Number(row.total_inr)} as paid${
-        submittedRef ? ` (Ref: ${submittedRef})` : ""
-      }. Verify credit in your UPI app before approving.`,
-      nowIso
-    ]
-  );
-
-  const all = await listBookings({ eventId: String(row.event_id) });
+  const all = await listBookings({ eventId: eventIdForReload });
   return all.find((b) => b.id === bookingId)!;
 }
 
 export async function verifyOrganiserUpiPayment(
   bookingId: string,
   rawInput: unknown,
-  actor: { id: string; email: string | null; role: string }
+  actor: PaymentVerificationActor
 ): Promise<BookingRecord> {
   await expireStaleUpiBookings();
   const input = verifyOrganiserPaymentSchema.parse(rawInput);
@@ -506,6 +603,7 @@ export async function verifyOrganiserUpiPayment(
     const store = getMemoryStore();
     const booking = store.bookings.find((b) => b.id === bookingId);
     if (!booking) throw new Error("Booking not found.");
+    assertPaymentManagePermission(actor, booking.organizationId);
     if (booking.status !== "AWAITING_PAYMENT_VERIFICATION") {
       throw new Error(`Booking cannot be verified in state ${booking.status}.`);
     }
@@ -514,7 +612,7 @@ export async function verifyOrganiserUpiPayment(
     }
 
     if (input.decision === "APPROVE") {
-      if (!canTransitionBookingStatus(booking.status, "CONFIRMED_DEMO")) {
+      if (!canTransitionBookingStatus(booking.status, "CONFIRMED")) {
         throw new Error("Invalid booking state transition.");
       }
       const existingTickets = store.tickets.filter((t) => t.bookingId === booking.id);
@@ -551,14 +649,17 @@ export async function verifyOrganiserUpiPayment(
         }
       }
 
-      booking.status = "CONFIRMED_DEMO";
+      booking.status = "CONFIRMED";
       booking.paymentStatus = "CONFIRMED";
+      booking.paymentChannel = booking.paymentChannel ?? "ORGANISER_UPI";
+      booking.paymentMode = "DIRECT_ORGANISER_UPI";
       booking.paymentVerifiedAt = nowIso;
       booking.paymentVerifiedBy = actor.id;
       booking.paymentRef = booking.paymentSubmittedRef || `DIRECT-UPI-${Date.now()}`;
       store.tickets.push(...tickets);
 
       const netSale = Math.max(0, booking.subtotalInr - booking.discountInr);
+      const ledgerMode = isDemoMode() ? "DEMO_LEDGER" : "DIRECT_ORGANISER_UPI";
       store.ledger.unshift(
         {
           id: `led_${crypto.randomUUID().slice(0, 10)}`,
@@ -569,7 +670,7 @@ export async function verifyOrganiserUpiPayment(
           entryType: "TICKET_SALE",
           amountInr: netSale,
           currency: "INR",
-          mode: "DEMO_LEDGER",
+          mode: ledgerMode,
           note: `Direct UPI verified sale ${booking.referenceCode}`,
           createdAt: nowIso
         },
@@ -582,7 +683,7 @@ export async function verifyOrganiserUpiPayment(
           entryType: "PLATFORM_FEE",
           amountInr: booking.convenienceFeeInr,
           currency: "INR",
-          mode: "DEMO_LEDGER",
+          mode: ledgerMode,
           note: `Platform convenience fee ${booking.referenceCode}`,
           createdAt: nowIso
         },
@@ -595,7 +696,7 @@ export async function verifyOrganiserUpiPayment(
           entryType: "GST",
           amountInr: booking.gstInr,
           currency: "INR",
-          mode: "DEMO_LEDGER",
+          mode: ledgerMode,
           note: `GST on platform fee ${booking.referenceCode}`,
           createdAt: nowIso
         }
@@ -624,7 +725,11 @@ export async function verifyOrganiserUpiPayment(
         afterJson: {
           referenceCode: booking.referenceCode,
           totalInr: booking.totalInr,
-          submittedRef: booking.paymentSubmittedRef ?? null
+          paymentChannel: booking.paymentChannel,
+          paymentStatus: booking.paymentStatus,
+          paymentRef: booking.paymentRef,
+          verifiedBy: actor.id,
+          verifiedAt: nowIso
         }
       });
 
@@ -681,6 +786,7 @@ export async function verifyOrganiserUpiPayment(
     const bRes = await client.query("SELECT * FROM bookings WHERE id = $1 FOR UPDATE", [bookingId]);
     if (bRes.rowCount === 0) throw new Error("Booking not found.");
     const row = bRes.rows[0];
+    assertPaymentManagePermission(actor, row.organization_id ? String(row.organization_id) : null);
     const currentStatus = String(row.status);
     if (currentStatus !== "AWAITING_PAYMENT_VERIFICATION") {
       throw new Error(`Booking cannot be verified in state ${currentStatus}.`);
@@ -737,12 +843,14 @@ export async function verifyOrganiserUpiPayment(
       }
 
       const paymentRef = row.payment_submitted_ref
-        ? String(row.payment_submitted_ref)
+        ? normalizeUtrReference(String(row.payment_submitted_ref))
         : `DIRECT-UPI-${Date.now()}`;
       await client.query(
         `UPDATE bookings SET
-           status = 'CONFIRMED_DEMO',
+           status = 'CONFIRMED',
            payment_status = 'CONFIRMED',
+           payment_mode = 'DIRECT_ORGANISER_UPI',
+           payment_channel = COALESCE(payment_channel, 'ORGANISER_UPI'),
            payment_verified_at = $2,
            payment_verified_by = $3,
            payment_ref = $4
@@ -755,14 +863,16 @@ export async function verifyOrganiserUpiPayment(
         [`pay_${crypto.randomUUID().slice(0, 10)}`, bookingId, totalInr, paymentRef]
       );
       const netSale = Math.max(0, Number(row.subtotal_inr) - Number(row.discount_inr));
+      const pgLedgerMode = isDemoMode() ? "DEMO_LEDGER" : "DIRECT_ORGANISER_UPI";
       await client.query(
-        `INSERT INTO ledger_entries (id, organization_id, booking_id, entry_type, amount_inr, note)
-         VALUES ($1,$2,$3,'TICKET_SALE',$4,$5), ($6,$2,$3,'PLATFORM_FEE',$7,$8), ($9,$2,$3,'GST',$10,$11)`,
+        `INSERT INTO ledger_entries (id, organization_id, booking_id, entry_type, amount_inr, mode, note)
+         VALUES ($1,$2,$3,'TICKET_SALE',$4,$5,$6), ($7,$2,$3,'PLATFORM_FEE',$8,$5,$9), ($10,$2,$3,'GST',$11,$5,$12)`,
         [
           `led_${crypto.randomUUID().slice(0, 10)}`,
           row.organization_id ? String(row.organization_id) : null,
           bookingId,
           netSale,
+          pgLedgerMode,
           `Direct UPI verified sale ${String(row.reference_code)}`,
           `led_${crypto.randomUUID().slice(0, 10)}`,
           Number(row.convenience_fee_inr ?? 0),
@@ -787,7 +897,7 @@ export async function verifyOrganiserUpiPayment(
             quantity: Number(it.quantity),
             unitPriceInr: Number(it.unit_price_inr)
           })),
-          status: "CONFIRMED_DEMO",
+          status: "CONFIRMED",
           paymentStatus: "CONFIRMED",
           paymentChannel: (row.payment_channel as BookingRecord["paymentChannel"]) ?? "ORGANISER_UPI"
         },

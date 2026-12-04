@@ -46,7 +46,8 @@ export default function AndroidBookingsWalletScreen() {
   const merged = [...remoteBookings, ...localBookings.filter((lb) => !remoteBookings.some((rb) => rb.id === lb.id))];
   const visible = merged.filter((b) =>
     tab === "upcoming"
-      ? b.status === "CONFIRMED_DEMO" ||
+      ? b.status === "CONFIRMED" ||
+        b.status === "CONFIRMED_DEMO" ||
         b.status === "AWAITING_PAYMENT_VERIFICATION" ||
         b.status === "APPROVED_AWAITING_PAYMENT" ||
         b.status === "PENDING_APPROVAL" ||
@@ -127,7 +128,7 @@ export default function AndroidBookingsWalletScreen() {
                 </Text>
                 <Text style={styles.passRef}>Ref: {b.referenceCode}</Text>
               </View>
-              {b.status === "CONFIRMED_DEMO" ? (
+              {b.status === "CONFIRMED" || b.status === "CONFIRMED_DEMO" ? (
                 <NativeQrMatrix code={b.tickets?.[0]?.ticketCode ?? b.referenceCode} />
               ) : null}
             </View>
@@ -143,7 +144,7 @@ export default function AndroidBookingsWalletScreen() {
 
             <View style={styles.passFooter}>
               <Text style={styles.totalText}>{formatInr(b.totalInr)}</Text>
-              {b.status === "CONFIRMED_DEMO" ? (
+              {b.status === "CONFIRMED" || b.status === "CONFIRMED_DEMO" ? (
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   <Pressable
                     onPress={() => void requestRefund(b.id)}

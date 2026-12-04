@@ -71,10 +71,12 @@ async function run() {
     await page.getByText(/Instagram Handle \(required\)/i).waitFor({ timeout: 8000 });
     await page.getByRole("button", { name: "Load Template" }).click();
 
+    const csvTag = Date.now();
+    const quotedName = `E2E, Quoted ${csvTag}`;
     const csvPayload = [
       "name,email,phone,tier,type,Instagram Handle",
-      `"E2E, Quoted",e2e-csv-ok-${Date.now()}@nightlifez.test,9876500111,,VIP,@e2e.quoted`,
-      `"Missing Answer",e2e-csv-fail-${Date.now()}@nightlifez.test,9876500112,,COMP,`
+      `"${quotedName}",e2e-csv-ok-${csvTag}@nightlifez.test,9876500111,,VIP,@e2e.quoted`,
+      `"Missing Answer",e2e-csv-fail-${csvTag}@nightlifez.test,9876500112,,COMP,`
     ].join("\n");
     await page.locator("textarea").last().fill(csvPayload);
     await page.getByRole("button", { name: "Validate & Import Guest List" }).click();
@@ -84,7 +86,7 @@ async function run() {
     await page.getByRole("link", { name: "Print A4 / PDF Guest List" }).click();
     await page.waitForURL("**/organiser/guest-list/**");
     await page.getByText("NIGHTLIFEZ · A4 Door Guest List").waitFor({ timeout: 8000 });
-    await page.getByText("E2E, Quoted").waitFor({ timeout: 8000 });
+    await page.getByText(quotedName).first().waitFor({ timeout: 8000 });
     console.log("E2E organiser duplication, custom-question CSV import, and A4 print view passed.");
 
     // 5. Attendee approval request -> Organiser approve -> Pay link completion

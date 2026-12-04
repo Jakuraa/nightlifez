@@ -3,6 +3,7 @@ import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { listRecentScans, lookupEventTickets } from "@/lib/operationsStore";
 import { getEventDetail } from "@/lib/repository";
+import { listEventRsvps } from "@/lib/rsvpService";
 
 export async function GET(request: Request) {
   const session = await getSessionFromRequest(request);
@@ -22,9 +23,38 @@ export async function GET(request: Request) {
   });
   if (!auth.ok) return auth.response;
 
-  const [tickets, scans] = await Promise.all([
+  const [tickets, scans, rsvps] = await Promise.all([
     lookupEventTickets(detail.event.id, q),
-    listRecentScans(detail.event.id)
+    listRecentScans(detail.event.id),
+    listEventRsvps({ eventId: detail.event.id })
   ]);
-  return NextResponse.json({ tickets, scans });
+
+  const needle = q?.trim().toLowerCase() ?? "";
+  const matchedRsvps = rsvps
+    .filter(
+      (r) =>
+        !needle ||
+        r.passCode.toLowerCase().includes(needle) ||
+        r.referenceCode.toLowerCase().includes(needle) ||
+        (r.guestName ?? "").toLowerCase().includes(needle) ||
+        r.phone.toLowerCase().includes(needle)
+    )
+    .slice(0, 20)
+    .map((r) => ({
+      id: r.id,
+      bookingId: r.referenceCode,
+      eventId: r.eventId,
+      tierId: "rsvp",
+      tierName: `Free RSVP (${r.guestCount} guest${r.guestCount > 1 ? "s" : ""})`,
+      holderName: r.guestName || r.phone,
+      holderEmail: r.guestEmail || "",
+      ticketCode: r.passCode,
+      qrToken: r.qrToken,
+      seatLabel: null,
+      status: r.status === "CHECKED_IN" ? ("USED" as const) : r.status === "CANCELLED" ? ("CANCELLED" as const) : ("VALID" as const),
+      checkedInAt: r.checkedInAt,
+      checkedInBy: r.checkedInBy
+    }));
+
+  return NextResponse.json({ tickets: [...tickets, ...matchedRsvps], scans });
 }

@@ -54,8 +54,21 @@ interface AdminOverview {
   auditLogs: AuditLogEntry[];
 }
 
+interface OpsSnapshot {
+  healthy: boolean;
+  dbConnected: boolean;
+  dbLatencyMs: number | null;
+  environment: string;
+  counts24h: Record<string, number>;
+  webhookBacklogCount: number;
+  pendingUpiCount: number;
+  suspiciousCommissionsCount: number;
+  recentEvents: { id: string; category: string; severity: string; message: string; createdAt: string }[];
+}
+
 export default function AdminConsolePage() {
   const [data, setData] = useState<AdminOverview | null>(null);
+  const [ops, setOps] = useState<OpsSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"kpis" | "users" | "support" | "finance" | "config" | "audit">("kpis");
@@ -82,6 +95,12 @@ export default function AdminConsolePage() {
         return;
       }
       setData(json);
+      const opsRes = await fetch("/api/admin/ops");
+      if (opsRes.ok) {
+        setOps(await opsRes.json());
+      } else {
+        await opsRes.text().catch(() => {});
+      }
       if (json.users?.length > 0 && !roleUserId) {
         setRoleUserId(json.users[0].id);
       }
@@ -224,7 +243,7 @@ export default function AdminConsolePage() {
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-6 sm:px-6">
         <div>
           <span className="inline-block rounded-full bg-[#111319] px-3 py-1 text-[11px] font-bold text-white">
-            NIGHTLIFEZ Platform Administration
+            nightlifez Platform Administration
           </span>
           <h1 className="mt-1 text-2xl font-extrabold text-[#111319]">
             Governance, Moderation, Finance & Audit Console
@@ -279,6 +298,49 @@ export default function AdminConsolePage() {
                     </div>
                   ))}
                 </div>
+
+                {ops ? (
+                  <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5" data-testid="admin-ops-panel">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="text-base font-extrabold text-[#111319]">
+                        Operations Telemetry &amp; Infrastructure Health
+                      </h2>
+                      <span className="rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">
+                        {ops.environment} · DB: {ops.dbConnected ? `Connected (${ops.dbLatencyMs ?? 0}ms)` : "Memory"}
+                      </span>
+                    </div>
+                    <div className="mt-3 grid gap-2 text-xs sm:grid-cols-4">
+                      <div className="rounded-xl bg-[#f6f7fb] px-3 py-2">
+                        <div className="text-[#5e6473]">Pending UPI Verify</div>
+                        <div className="font-mono font-bold text-[#111319]">{ops.pendingUpiCount}</div>
+                      </div>
+                      <div className="rounded-xl bg-[#f6f7fb] px-3 py-2">
+                        <div className="text-[#5e6473]">Webhook Backlog</div>
+                        <div className="font-mono font-bold text-[#111319]">{ops.webhookBacklogCount}</div>
+                      </div>
+                      <div className="rounded-xl bg-[#f6f7fb] px-3 py-2">
+                        <div className="text-[#5e6473]">Suspicious Commissions</div>
+                        <div className="font-mono font-bold text-[#111319]">{ops.suspiciousCommissionsCount}</div>
+                      </div>
+                      {Object.entries(ops.counts24h ?? {}).slice(0, 5).map(([k, v]) => (
+                        <div key={k} className="rounded-xl bg-[#f6f7fb] px-3 py-2">
+                          <div className="text-[#5e6473]">{k}</div>
+                          <div className="font-mono font-bold text-[#111319]">{v}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {ops.recentEvents && ops.recentEvents.length > 0 ? (
+                      <div className="mt-3 space-y-1.5 text-xs">
+                        {ops.recentEvents.slice(0, 6).map((a) => (
+                          <div key={a.id} className="flex justify-between rounded-lg bg-rose-50 px-3 py-1.5 text-rose-900">
+                            <span><strong>{a.category}</strong>: {a.message}</span>
+                            <span className="font-mono text-[10px]">{new Date(a.createdAt).toLocaleTimeString("en-IN")}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="grid gap-6 lg:grid-cols-2">
                   <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
