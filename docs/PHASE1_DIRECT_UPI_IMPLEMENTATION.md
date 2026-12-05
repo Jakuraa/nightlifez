@@ -109,7 +109,7 @@ CI (`.github/workflows/ci.yml`) now also runs `phase1-direct-upi-pg.test.ts` and
 
 ### Vercel Preview run (2026-12-05)
 
-`e2e-phase1-direct-upi.mjs` passed **18/18** against the PR's Preview deployment `nightlifez-6uxnpx3wb-jakuraa.vercel.app` (app code as in commit `c764cc9`, PostgreSQL-backed, `productionMode:false`). The full log is in [`qa/phase1-direct-upi/preview-e2e-run.log`](qa/phase1-direct-upi/preview-e2e-run.log).
+`e2e-phase1-direct-upi.mjs` passed **18/18** against the PR's Preview deployment `nightlifez-6uxnpx3wb-jakuraa.vercel.app` (app code as in commit `c764cc9`, PostgreSQL-backed, `productionMode:false`). The full log is in [`qa/phase1-direct-upi/preview-e2e-run.txt`](qa/phase1-direct-upi/preview-e2e-run.txt).
 
 Before running, I confirmed that Preview and Production use **different databases**:
 - `DATABASE_URL` has separate Preview and Production entries.

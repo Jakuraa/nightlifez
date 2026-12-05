@@ -1,0 +1,33 @@
+  ✓ organiser saved personal UPI ID + payee name (onboarding)
+  ✓ created pass "Phase1 Circle MXAJY3YU" (₹1,499) and trip "Phase1 Hampi MXAJY3YU" (advance ₹2,000)
+    📸 docs/qa/phase1-direct-upi/01-buyer-event-desktop-pending.png
+  ✓ desktop event checkout NLZ-A3EA0F: large QR decodes to pa=nightlifez.phase1@okicici pn="Nightlifez Originals" am=1605.00; no intent links
+  ✓ desktop copy controls put the exact UPI ID, amount and reference on the clipboard
+    📸 docs/qa/phase1-direct-upi/02-buyer-event-desktop-utr-submitted.png
+  ✓ invalid UTR refused client-side; valid UTR submitted → AWAITING_ORGANISER_VERIFICATION with 0 tickets
+    📸 docs/qa/phase1-direct-upi/03-buyer-event-mobile-copy-first.png
+    📸 docs/qa/phase1-direct-upi/04-buyer-event-mobile-qr-expanded.png
+  ✓ mobile event checkout NLZ-FC41BC: primary button copies UPI ID then 1605.00; optional save-able QR matches; UTR submitted
+    📸 docs/qa/phase1-direct-upi/05-buyer-pass-mobile-pending.png
+  ✓ Exclusive Access pass MEM-94D50C: ₹1,499.00 to nightlifez.phase1@okicici; UTR submitted; links still locked
+    📸 docs/qa/phase1-direct-upi/06-buyer-trip-desktop-submitted.png
+  ✓ trip TRP-BB9A36: advance ₹2,000.00; forged claim → 403; owner UTR submitted
+  ✓ UTR already used on an event ticket is refused on an Exclusive Access pass (cross-module duplicate)
+  ✓ inbox: anonymous → 401, attendee → 403, venue manager → 403
+    📸 docs/qa/phase1-direct-upi/07-organiser-inbox-awaiting.png
+  ✓ decision API: venue staff → 403; missing bank confirmation → 400; wrong amount / wrong reference → 409
+    📸 docs/qa/phase1-direct-upi/08-organiser-approve-confirmation.png
+  ✓ organiser searched UTR MXAJY3YUD177, ticked "money reached my bank", verified NLZ-A3EA0F
+  ✓ event NLZ-A3EA0F: CONFIRMED with 1 ticket; replayed approval → ALREADY_CONFIRMED, still 1 ticket
+  ✓ pass MEM-94D50C: ACTIVE after verification (links unlocked: 1)
+  ✓ trip TRP-BB9A36: advance verified, seat confirmed
+  ✓ event NLZ-FC41BC: rejected with a reason; 0 tickets
+    📸 docs/qa/phase1-direct-upi/09-organiser-inbox-verified-filter.png
+    📸 docs/qa/phase1-direct-upi/10-organiser-inbox-mobile.png
+  ✓ inbox status filter (CONFIRMED) lists verified claims; inbox renders on a 390px phone
+    📸 docs/qa/phase1-direct-upi/11-buyer-wallet-after-verification.png
+  ✓ buyer wallet shows NLZ-A3EA0F as PAID / PAYMENT VERIFIED after organiser verification
+
+Phase 1 Direct UPI E2E PASSED against https://nightlifez-6uxnpx3wb-jakuraa.vercel.app (18 checks). Screenshots: docs/qa/phase1-direct-upi
+  teardown: organiser payment profile restored (upiEnabled=false) (HTTP 200)
+  teardown: e2e pass plan archived (HTTP 200)
