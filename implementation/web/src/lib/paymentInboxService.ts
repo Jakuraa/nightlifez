@@ -7,6 +7,7 @@ import {
   type PaymentClaimKind,
   type PaymentInboxItem,
   type PaymentInboxPage,
+  type PaymentInboxProductFacet,
   type PaymentInboxQuery,
   type PaymentInboxSummary
 } from "@nightlifez/shared";
@@ -254,6 +255,17 @@ function summarise(items: PaymentInboxItem[]): PaymentInboxSummary {
   return s;
 }
 
+function productFacets(items: PaymentInboxItem[]): PaymentInboxProductFacet[] {
+  const map = new Map<string, PaymentInboxProductFacet>();
+  for (const it of items) {
+    const key = `${it.kind}:${it.productId}`;
+    const f = map.get(key);
+    if (f) f.count++;
+    else map.set(key, { kind: it.kind, productId: it.productId, productTitle: it.productTitle, count: 1 });
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || a.productTitle.localeCompare(b.productTitle));
+}
+
 export async function listPaymentInbox(rawQuery: unknown): Promise<PaymentInboxPage> {
   const query = paymentInboxQuerySchema.parse(rawQuery);
   await expireStaleUpiBookings();
@@ -299,7 +311,8 @@ export async function listPaymentInbox(rawQuery: unknown): Promise<PaymentInboxP
       total: filtered.length,
       page: query.page,
       pageSize: query.pageSize,
-      summary: summarise(all)
+      summary: summarise(all),
+      products: productFacets(all)
     };
   }
 
@@ -353,9 +366,14 @@ export async function listPaymentInbox(rawQuery: unknown): Promise<PaymentInboxP
       COUNT(*) FILTER (WHERE status = 'REJECTED')::int AS rejected_count,
       COUNT(*) FILTER (WHERE utr IS NOT NULL AND LOWER(utr) IN (SELECT k FROM dups))::int AS dup_count
     FROM claims`;
-  const [pageRes, summaryRes] = await Promise.all([
+  const facetSql = `
+    WITH claims AS (${CLAIMS_CTE})
+    SELECT kind, product_id, MAX(product_title) AS product_title, COUNT(*)::int AS n
+      FROM claims GROUP BY kind, product_id ORDER BY n DESC, MAX(product_title) ASC LIMIT 200`;
+  const [pageRes, summaryRes, facetRes] = await Promise.all([
     pool.query(pageSql, params),
-    pool.query(summarySql, [query.organizationId])
+    pool.query(summarySql, [query.organizationId]),
+    pool.query(facetSql, [query.organizationId])
   ]);
   let total = Number(pageRes.rows[0]?.total_count ?? 0);
   if (pageRes.rowCount === 0 && offset > 0) {
@@ -389,7 +407,13 @@ export async function listPaymentInbox(rawQuery: unknown): Promise<PaymentInboxP
       confirmedCount: Number(sr.confirmed_count ?? 0),
       rejectedCount: Number(sr.rejected_count ?? 0),
       duplicateUtrCount: Number(sr.dup_count ?? 0)
-    }
+    },
+    products: facetRes.rows.map((r) => ({
+      kind: String(r.kind) as PaymentClaimKind,
+      productId: String(r.product_id),
+      productTitle: String(r.product_title ?? ""),
+      count: Number(r.n)
+    }))
   };
 }
 

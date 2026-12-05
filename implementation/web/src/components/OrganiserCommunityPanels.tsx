@@ -304,7 +304,9 @@ export function OrganiserTripsPanel({ org, onUpdated }: PanelProps) {
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {b.paymentStatus === "AWAITING_VERIFICATION" ? (
-                    <button type="button" onClick={() => void handleAction(b.id, "VERIFY_ADVANCE")} className="rounded-lg bg-[#16a34a] px-2.5 py-1 font-bold text-white">Verify Advance</button>
+                    <span className="rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900" data-testid="trip-verify-in-inbox">
+                      Verify advance in Ticket Ops → Direct UPI payment inbox
+                    </span>
                   ) : null}
                   {b.approvalStatus === "PENDING_APPROVAL" ? (
                     <button type="button" onClick={() => void handleAction(b.id, "REJECT_TRAVELLER")} className="rounded-lg bg-[#dc2626] px-2.5 py-1 font-bold text-white">Reject</button>
@@ -638,10 +640,9 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {m.status === "AWAITING_VERIFICATION" || m.status === "PENDING_PAYMENT" ? (
-                    <>
-                      <button type="button" onClick={() => void handleMemberAction(m.id, "ACTIVATE")} className="rounded-lg bg-[#16a34a] px-2.5 py-1 font-bold text-white">Verify &amp; Activate</button>
-                      <button type="button" onClick={() => void handleMemberAction(m.id, "REJECT")} className="rounded-lg bg-[#dc2626] px-2.5 py-1 font-bold text-white">Reject</button>
-                    </>
+                    <span className="rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-900" data-testid="member-verify-in-inbox">
+                      Verify payment in Ticket Ops → Direct UPI payment inbox
+                    </span>
                   ) : null}
                   {m.status === "ACTIVE" ? (
                     <>

@@ -1,0 +1,143 @@
+import {
+  formatExactInr,
+  InvalidUtrError,
+  normalizeUtr,
+  type DirectUpiPaymentInstructions,
+  type DirectUpiPaymentStatus
+} from "@nightlifez/shared";
+
+/**
+ * Pure presentation logic for the Direct UPI buyer panel, kept out of the React
+ * component so it can be unit-tested without a DOM.
+ */
+
+/**
+ * The primary mobile action "Copy UPI ID & Amount". The clipboard holds one value
+ * at a time, and UPI apps take the UPI ID and the amount in separate fields.
+ * Pasting both at once would put an invalid VPA in the "Pay to UPI ID" field. So
+ * the primary button copies them in the order the UPI app asks for them: first
+ * tap copies the UPI ID, second tap copies the exact amount.
+ */
+export type PrimaryCopyStep = "UPI_ID" | "AMOUNT" | "DONE";
+
+export interface PrimaryCopyAction {
+  step: PrimaryCopyStep;
+  /** Button label for this step. */
+  label: string;
+  /** Value written to the clipboard when the button is tapped (null when done). */
+  value: string | null;
+  /** Step after a successful copy. */
+  next: PrimaryCopyStep;
+  /** Live-region announcement after copying. */
+  announcement: string;
+}
+
+export function primaryCopyAction(step: PrimaryCopyStep, i: DirectUpiPaymentInstructions): PrimaryCopyAction {
+  const amount = formatExactInr(i.amountInr);
+  if (step === "UPI_ID") {
+    return {
+      step,
+      label: "Copy UPI ID & Amount",
+      value: i.upiId,
+      next: "AMOUNT",
+      announcement: `UPI ID ${i.upiId} copied. Paste it under "Pay to UPI ID". Tap again to copy the amount.`
+    };
+  }
+  if (step === "AMOUNT") {
+    return {
+      step,
+      label: `UPI ID copied ✓ — now copy amount ${amount}`,
+      value: i.amountText,
+      next: "DONE",
+      announcement: `Amount ${i.amountText} copied. Paste it as the amount in your UPI app.`
+    };
+  }
+  return {
+    step,
+    label: `UPI ID & amount ${amount} copied ✓ — copy again`,
+    value: null,
+    next: "UPI_ID",
+    announcement: "Copied. Open your UPI app to pay."
+  };
+}
+
+export function directUpiSteps(mode: "mobile" | "desktop", i: DirectUpiPaymentInstructions): string[] {
+  const amount = formatExactInr(i.amountInr);
+  if (mode === "desktop") {
+    return [
+      "Open any UPI app on your phone and choose Scan QR.",
+      "Scan the QR code on this screen.",
+      `Check that the payee name shown in your app is "${i.payeeName}".`,
+      `Check that the amount is exactly ${amount}. Do not change it.`,
+      `Keep the note "${i.note}" if your app shows it.`,
+      "Complete the payment in your UPI app.",
+      "Copy the 12-digit UTR / UPI reference from the payment receipt.",
+      "Come back here and submit the UTR below."
+    ];
+  }
+  return [
+    "Open your preferred UPI app (any UPI app works).",
+    'Choose "Pay to UPI ID" (sometimes "Pay UPI ID / Number").',
+    `Paste or type the organiser's UPI ID: ${i.upiId}`,
+    `Check that the payee name shown is "${i.payeeName}" before you continue.`,
+    `Enter exactly ${amount}. Do not round it.`,
+    `Add "${i.referenceCode}" in the note / message if your app allows it.`,
+    "Complete the payment and copy the 12-digit UTR / UPI reference from the receipt.",
+    "Return to NIGHTLIFEZ and submit the UTR below."
+  ];
+}
+
+export type DirectUpiTone = "pending" | "review" | "success" | "error" | "muted";
+
+export function paymentStatusCopy(
+  status: DirectUpiPaymentStatus,
+  productNoun: string
+): { label: string; tone: DirectUpiTone; message: string } {
+  switch (status) {
+    case "PENDING_PAYMENT":
+      return {
+        label: "Awaiting your payment",
+        tone: "pending",
+        message: `Pay the organiser directly, then submit your UTR. Your ${productNoun} will be issued after the organiser confirms the money reached their bank account.`
+      };
+    case "AWAITING_ORGANISER_VERIFICATION":
+      return {
+        label: "Payment submitted · awaiting organiser verification",
+        tone: "review",
+        message: `The organiser is checking their bank account for your payment. Your ${productNoun} will be issued as soon as they confirm it. You don't need to pay again.`
+      };
+    case "CONFIRMED":
+      return {
+        label: "Payment verified",
+        tone: "success",
+        message: `The organiser confirmed your payment. Your ${productNoun} is ready.`
+      };
+    case "REJECTED":
+      return {
+        label: "Payment not verified",
+        tone: "error",
+        message: "The organiser could not find this payment in their bank account. Contact the organiser with your UTR if you were debited."
+      };
+    case "EXPIRED":
+      return {
+        label: "Payment window expired",
+        tone: "muted",
+        message: "This booking expired before a payment was submitted. If you were debited, contact the organiser with your UTR."
+      };
+    default:
+      return { label: "Cancelled", tone: "muted", message: "This booking was cancelled." };
+  }
+}
+
+/** Client-side UTR check mirroring the server rule (the server re-validates). */
+export function checkUtrInput(raw: string): { ok: true; utr: string } | { ok: false; error: string } {
+  try {
+    return { ok: true, utr: normalizeUtr(raw) };
+  } catch (err) {
+    return { ok: false, error: err instanceof InvalidUtrError ? err.message : "Invalid UTR." };
+  }
+}
+
+export function canSubmitUtr(status: DirectUpiPaymentStatus): boolean {
+  return status === "PENDING_PAYMENT" || status === "AWAITING_ORGANISER_VERIFICATION";
+}

@@ -235,12 +235,21 @@ export interface PaymentInboxSummary {
   duplicateUtrCount: number;
 }
 
+export interface PaymentInboxProductFacet {
+  kind: PaymentClaimKind;
+  productId: string;
+  productTitle: string;
+  count: number;
+}
+
 export interface PaymentInboxPage {
   items: PaymentInboxItem[];
   total: number;
   page: number;
   pageSize: number;
   summary: PaymentInboxSummary;
+  /** Every event / plan / trip with at least one payment row, for the product filter. */
+  products: PaymentInboxProductFacet[];
 }
 
 export const PAYMENT_INBOX_MAX_PAGE_SIZE = 100;
