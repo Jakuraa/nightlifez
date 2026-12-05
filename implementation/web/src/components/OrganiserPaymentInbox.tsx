@@ -331,7 +331,9 @@ export function OrganiserPaymentInbox({
         </p>
       ) : null}
 
-      <div className="overflow-x-auto rounded-2xl border border-[#e4e6f0] bg-white">
+      {/* `relative` keeps absolutely positioned descendants (sr-only labels) inside the
+          horizontal scroll container instead of widening the whole page on phones. */}
+      <div className="relative overflow-x-auto rounded-2xl border border-[#e4e6f0] bg-white">
         <table className="min-w-full text-left text-xs" data-testid="inbox-table">
           <thead className="bg-[#f6f7fb] text-[11px] uppercase tracking-wide text-[#5e6473]">
             <tr>

@@ -61,6 +61,10 @@ test("amounts are never rounded; zero/negative/sub-paise/non-finite/over-limit a
   assert.equal(buildDirectUpiPaymentInstructions({ ...VALID, amountInr: UPI_P2P_MAX_AMOUNT_INR }).amountText, "100000.00");
   assert.equal(formatExactInr(1299), "₹1,299.00");
   assert.equal(formatExactInr(100000), "₹1,00,000.00");
+  // Display formatter must never throw (an empty inbox totals ₹0) and never round paise.
+  assert.equal(formatExactInr(0), "₹0.00");
+  assert.equal(formatExactInr(10.5), "₹10.50");
+  assert.equal(formatExactInr(Number.NaN), "₹—");
 });
 
 test("missing or invalid organiser UPI configuration never produces instructions", () => {

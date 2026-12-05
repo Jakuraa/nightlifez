@@ -135,21 +135,21 @@ async function runPhase2to11E2E() {
     await androidPage.getByTestId("checkout-otp-synthetic-otp").click();
     await androidPage.getByTestId("checkout-otp-verify-btn").click();
     await androidPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
-    assert.equal(await androidPage.getByTestId("upi-qr-img").count(), 0, "UPI QR image MUST be hidden on Android mobile");
-    const upiCtaText = await androidPage.getByTestId("upi-deep-link").innerText();
-    assert.ok(/Pay with UPI/i.test(upiCtaText), "Mobile primary CTA must be Pay with UPI");
-    const upiHref = await androidPage.getByTestId("upi-deep-link").getAttribute("href");
-    assert.ok(upiHref?.startsWith("upi://pay?"), "Android checkout must render upi://pay Intent link");
-    await androidPage.getByTestId("copy-upi-id-btn").waitFor({ timeout: 3000 });
-    await androidPage.getByTestId("upi-deep-link").dispatchEvent("click");
+    // Phase 1: copy-first manual Direct UPI on Android — no upi:// intent link at all.
+    await androidPage.getByTestId("upi-mobile-layout").waitFor({ timeout: 5000 });
+    assert.equal(await androidPage.getByTestId("upi-desktop-layout").isVisible(), false, "Large desktop QR hidden on mobile");
+    const primaryText = await androidPage.getByTestId("upi-primary-copy-btn").innerText();
+    assert.ok(/Copy UPI ID & Amount/i.test(primaryText), "Mobile primary CTA must be Copy UPI ID & Amount");
+    assert.equal(await androidPage.locator('a[href^="upi:"]').count(), 0, "Android checkout must NOT render a upi:// intent link");
+    await androidPage.getByTestId("upi-copy-vpa-btn").waitFor({ timeout: 3000 });
+    await androidPage.getByTestId("upi-copy-amount-btn").waitFor({ timeout: 3000 });
+    await androidPage.getByTestId("upi-copy-ref-btn").waitFor({ timeout: 3000 });
+    // Leaving for a UPI app and coming back never confirms anything.
     await androidPage.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await androidPage.getByTestId("upi-intent-pending").waitFor({ timeout: 3000 });
-    const pendingText = await androidPage.getByTestId("upi-intent-pending").innerText();
-    assert.ok(/PENDING Verification|does not auto-confirm/i.test(pendingText), "Returning from UPI app must stay pending verification");
-    const badgeStatus = await androidPage.getByTestId("upi-verification-status").innerText();
-    assert.ok(/PENDING_PAYMENT/i.test(badgeStatus), "Status badge must remain PENDING_PAYMENT on app return");
-    await androidPage.getByTestId("upi-fallback-toggle").click();
-    await androidPage.getByTestId("upi-fallback-panel").waitFor({ timeout: 3000 });
+    const panelStatus = await androidPage.getByTestId("upi-payment-panel").getAttribute("data-payment-status");
+    assert.equal(panelStatus, "PENDING_PAYMENT", "Returning to the page must stay PENDING_PAYMENT");
+    await androidPage.getByTestId("upi-mobile-qr-toggle").click();
+    await androidPage.getByTestId("upi-save-qr-link").waitFor({ timeout: 3000 });
     await androidCtx.close();
 
     // Disable Direct UPI back cleanly
@@ -181,7 +181,7 @@ async function runPhase2to11E2E() {
       }
     }
 
-    console.log("Phase 2-11 comprehensive E2E (Desktop, Android Mobile UPI Intent, Firefox, WebKit) PASSED.");
+    console.log("Phase 2-11 comprehensive E2E (Desktop, Android Mobile Direct UPI copy-first, Firefox, WebKit) PASSED.");
   } finally {
     await browser.close();
   }

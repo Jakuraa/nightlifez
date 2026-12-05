@@ -16,7 +16,7 @@
  *    (`paymentDecisionSchema`, with explicit bank-credit confirmation) can.
  */
 import { z } from "zod";
-import { buildUpiPaymentRequest, formatUpiAmount, sanitizeUpiPayeeName } from "./upi.ts";
+import { buildUpiPaymentRequest, sanitizeUpiPayeeName } from "./upi.ts";
 
 export interface DirectUpiPaymentInstructions {
   method: "DIRECT_UPI_MANUAL";
@@ -78,11 +78,16 @@ export function buildDirectUpiPaymentInstructions(
   };
 }
 
-/** Human-readable INR amount with paise, e.g. "₹1,200.00". */
+/**
+ * Human-readable INR amount with paise, e.g. "₹1,200.00". Display only: it never
+ * validates a payment (₹0 totals render as "₹0.00"). Payable amounts are validated
+ * by `buildDirectUpiPaymentInstructions`. Paise are shown exactly, never rounded to rupees.
+ */
 export function formatExactInr(amountInr: number): string {
-  const fixed = formatUpiAmount(amountInr);
-  const [rupees, paise] = fixed.split(".");
-  return `₹${Number(rupees).toLocaleString("en-IN")}.${paise}`;
+  if (typeof amountInr !== "number" || !Number.isFinite(amountInr)) return "₹—";
+  const negative = amountInr < 0;
+  const [rupees, paise] = Math.abs(amountInr).toFixed(2).split(".");
+  return `${negative ? "-" : ""}₹${Number(rupees).toLocaleString("en-IN")}.${paise}`;
 }
 
 /** Display-only check that a payee name survives UPI sanitisation intact. */

@@ -208,7 +208,8 @@ export function DirectUpiPaymentPanel({
             <div className="flex items-center justify-between gap-3 px-3 py-2.5">
               <dt className="text-xs font-semibold text-[#5e6473]">UPI ID</dt>
               <dd className="flex min-w-0 items-center gap-2">
-                <span className="truncate font-mono font-bold text-[#111319]" data-testid={t("vpa-display")}>
+                {/* Never truncate: the buyer must be able to read and check the whole UPI ID. */}
+                <span className="break-all text-right font-mono font-bold text-[#111319]" data-testid={t("vpa-display")}>
                   {i.upiId}
                 </span>
                 <button

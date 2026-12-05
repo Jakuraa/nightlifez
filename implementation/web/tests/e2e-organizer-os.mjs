@@ -156,10 +156,10 @@ async function runOrganizerOsE2E() {
     // Verify Direct UPI panel, decodable QR, zero pre-verification tickets, submit UTR claim
     await attPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
     const qrSrc = await attPage.getByTestId("upi-qr-img").getAttribute("src");
-    const deepLink = await attPage.getByTestId("upi-deep-link").getAttribute("href");
+    assert.equal(await attPage.locator('a[href^="upi:"]').count(), 0, "no upi:// intent links (Phase 1)");
     const qrPng = PNG.sync.read(Buffer.from(qrSrc.replace(/^data:image\/png;base64,/, ""), "base64"));
     const decoded = jsQR(new Uint8ClampedArray(qrPng.data), qrPng.width, qrPng.height);
-    assert.equal(decoded?.data, deepLink);
+    assert.ok(decoded?.data.startsWith("upi://pay?pa="), "QR decodes to a static P2P UPI request");
     assert.equal(await attPage.getByText(/Issued Digital QR Passes/i).count(), 0);
 
     const refHeading = await attPage.locator("h2", { hasText: "Reference:" }).textContent();
@@ -167,16 +167,19 @@ async function runOrganizerOsE2E() {
     assert.ok(referenceCode);
 
     await attPage.getByTestId("upi-utr-input").fill(`UTROS${uniq}8899`);
-    await attPage.getByTestId("ive-paid-btn").click();
-    await attPage.getByTestId("upi-claim-message").waitFor({ timeout: 10000 });
+    await attPage.getByTestId("upi-submit-utr-btn").click();
+    await attPage.getByTestId("upi-submit-message").waitFor({ timeout: 10000 });
 
     // 8. Organiser approves UPI payment -> commission accrued & ticket issued
     await orgPage.reload({ waitUntil: "networkidle" });
     await orgPage.getByRole("button", { name: /^payments$/i }).click();
-    await orgPage.getByText(referenceCode).first().waitFor({ timeout: 10000 });
-    const card = orgPage.locator("div.rounded-xl.bg-\\[\\#f6f7fb\\]", { hasText: referenceCode }).first();
-    await card.getByRole("button", { name: /Verify & Approve/i }).click();
-    await orgPage.getByText(new RegExp(`Payment verified for ${referenceCode}`, "i")).first().waitFor({ timeout: 10000 });
+    await orgPage.getByTestId("inbox-search").fill(`UTROS${uniq}8899`);
+    const row = orgPage.locator(`[data-testid="inbox-row"][data-ref="${referenceCode}"]`);
+    await row.waitFor({ timeout: 10000 });
+    await row.getByTestId("inbox-open").click();
+    await orgPage.getByTestId("dialog-bank-confirm").check();
+    await orgPage.getByTestId("dialog-approve").click();
+    await orgPage.getByText(new RegExp(`Verified .* for ${referenceCode}`, "i")).first().waitFor({ timeout: 10000 });
 
     // 9. Verify DEMO_SANDBOX referral booking yields ₹0 extra payable commission
     const beforeDemoPortal = await (await promoPage.request.get(`${BASE_URL}/api/promoter/portal`)).json();

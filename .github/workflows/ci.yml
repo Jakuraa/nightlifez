@@ -53,6 +53,7 @@ jobs:
           node --experimental-strip-types --test implementation/web/tests/organizer-os-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/phase2-11-pg-concurrency.test.ts
           node --experimental-strip-types --test implementation/web/tests/seed-org-backfill-pg.test.ts
+          node --experimental-strip-types --test implementation/web/tests/phase1-direct-upi-pg.test.ts
       - name: Build production Next.js server
         env:
           DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
@@ -102,6 +103,8 @@ jobs:
           node implementation/web/tests/e2e-location-host-qa.mjs
           clear_rate_limits
           node implementation/web/tests/e2e-phase2-11.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-phase1-direct-upi.mjs
           clear_rate_limits
           node implementation/web/tests/e2e-legal-pages.mjs
       - uses: actions/upload-artifact@v4
