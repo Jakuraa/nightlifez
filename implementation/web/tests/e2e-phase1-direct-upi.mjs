@@ -257,6 +257,7 @@ async function main() {
     assert.equal(qr.params.cu, "INR");
     assert.equal("tr" in qr.params, false);
     await assertNoUpiIntentLinks(desk, "event desktop");
+    assert.match(await desk.getByTestId("upi-desktop-manual-fallback").innerText(), /Pay to UPI ID/, "desktop keeps a manual fallback for buyers who cannot scan");
     assert.equal(await desk.getByText(/Issued Digital QR Passes/i).count(), 0, "no tickets before payment");
     await shot(desk, "01-buyer-event-desktop-pending");
     log(`desktop event checkout ${evtD.referenceCode}: large QR decodes to pa=${qr.params.pa} pn="${qr.params.pn}" am=${qr.params.am}; no intent links`);
@@ -309,7 +310,17 @@ async function main() {
     await mob.getByTestId("upi-save-qr-link").waitFor();
     const mobQr = await decodeQrImg(mob.getByTestId("upi-mobile-qr-img"));
     assert.equal(mobQr.params.am, mobAmount);
+    assert.match(await mob.getByTestId("upi-mobile-qr-note").innerText(), /different phone/, "mobile QR says it needs a second device");
     await shot(mob, "04-buyer-event-mobile-qr-expanded");
+    // Landscape phone (wider than the 768px md breakpoint) must keep manual "Pay to UPI ID",
+    // never the desktop "scan the QR on this screen" layout.
+    await mob.setViewportSize({ width: 844, height: 390 });
+    await mob.getByTestId("upi-mobile-layout").waitFor();
+    assert.equal(await mob.getByTestId("upi-desktop-layout").isVisible(), false, "landscape phone must not get the scan-this-screen layout");
+    assert.equal(await mob.getByTestId("upi-mobile-steps").isVisible(), true, "landscape phone keeps the Pay-to-UPI-ID steps");
+    await shot(mob, "04b-buyer-event-mobile-landscape");
+    await mob.setViewportSize({ width: 390, height: 844 });
+    log("landscape phone (844px) keeps the manual Pay-to-UPI-ID layout; QR note says it needs another phone");
     await submitUtr(mob, "upi", utrs.evtMobile);
     log(`mobile event checkout ${evtM.referenceCode}: primary button copies UPI ID then ${mobAmount}; optional save-able QR matches; UTR submitted`);
 

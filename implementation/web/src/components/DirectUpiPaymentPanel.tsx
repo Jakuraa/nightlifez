@@ -267,8 +267,11 @@ export function DirectUpiPaymentPanel({
             ) : null}
           </dl>
 
-          {/* Mobile: copy-first manual payment */}
-          <div className="mt-4 md:hidden" data-testid={t("mobile-layout")}>
+          {/* Phone / touch tablet (any orientation): copy-first manual "Pay to UPI ID" */}
+          <div className="mt-4 pay-desktop:hidden" data-testid={t("mobile-layout")}>
+            <p className="mb-2 text-xs font-extrabold text-[#111319]" data-testid={t("mobile-primary-heading")}>
+              Pay from this phone: use &ldquo;Pay to UPI ID&rdquo; in your UPI app
+            </p>
             <button
               type="button"
               onClick={() => void handlePrimaryCopy()}
@@ -293,7 +296,7 @@ export function DirectUpiPaymentPanel({
               data-testid={t("mobile-qr-toggle")}
               className="mt-3 text-xs font-bold text-[#4328d6] underline"
             >
-              {showMobileQr ? "Hide QR code" : "Prefer a QR code? Show QR to save or share"}
+              {showMobileQr ? "Hide QR code" : "Paying from another phone? Show QR code"}
             </button>
             {showMobileQr ? (
               <div className="mt-2 flex flex-col items-center gap-2 rounded-xl border border-[#e4e6f0] bg-[#f6f7fb] p-3">
@@ -308,25 +311,32 @@ export function DirectUpiPaymentPanel({
                     Save QR image
                   </a>
                 ) : null}
-                <p className="text-center text-[11px] text-[#5e6473]">
-                  Some UPI apps can scan a QR saved in your photo gallery; not all can. If yours can&apos;t, use
-                  &ldquo;Pay to UPI ID&rdquo; with the details above.
+                <p className="text-center text-[11px] text-[#5e6473]" data-testid={t("mobile-qr-note")}>
+                  Scan this QR from a different phone: a phone can&apos;t scan its own screen. Some UPI apps can scan a
+                  QR saved in your photo gallery; not all can. If yours can&apos;t, use &ldquo;Pay to UPI ID&rdquo; with
+                  the details above.
                 </p>
               </div>
             ) : null}
           </div>
 
-          {/* Desktop: large scannable QR + copy controls */}
-          <div className="mt-4 hidden gap-5 md:flex" data-testid={t("desktop-layout")}>
+          {/* Desktop / laptop (wide screen + mouse or trackpad): large QR to scan with a phone, plus copy controls */}
+          <div className="mt-4 hidden gap-5 pay-desktop:flex" data-testid={t("desktop-layout")}>
             <div className="shrink-0 rounded-2xl border border-[#e4e6f0] bg-[#f6f7fb] p-3 text-center">
               {qrImage("h-64 w-64", t("qr-img"))}
               <p className="mt-2 text-[11px] font-semibold text-[#5e6473]">Scan with any UPI app</p>
             </div>
-            <ol className="list-decimal space-y-1.5 pl-5 text-xs text-[#111319]" data-testid={t("desktop-steps")}>
-              {directUpiSteps("desktop", i).map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ol>
+            <div>
+              <ol className="list-decimal space-y-1.5 pl-5 text-xs text-[#111319]" data-testid={t("desktop-steps")}>
+                {directUpiSteps("desktop", i).map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+              <p className="mt-2 text-[11px] text-[#5e6473]" data-testid={t("desktop-manual-fallback")}>
+                Can&apos;t scan? In your UPI app choose &ldquo;Pay to UPI ID&rdquo;, enter the UPI ID above, check the
+                payee name, enter exactly {amount} and add {i.referenceCode} in the note.
+              </p>
+            </div>
           </div>
 
           {i.organiserInstructions ? (
