@@ -1,9 +1,17 @@
 "use client";
 
-import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-import { formatInr, SEED_CITIES, type City, type TripBookingRecord, type TripListing } from "@nightlifez/shared";
+import {
+  formatInr,
+  normalizeTripPaymentStatus,
+  SEED_CITIES,
+  type City,
+  type DirectUpiPaymentInstructions,
+  type TripBookingRecord,
+  type TripListing
+} from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { DirectUpiPaymentPanel } from "@/components/DirectUpiPaymentPanel";
 
 export default function TripsPage() {
   const [trips, setTrips] = useState<TripListing[]>([]);
@@ -17,12 +25,10 @@ export default function TripsPage() {
   const [seats, setSeats] = useState(1);
   const [bookingResult, setBookingResult] = useState<{
     booking: TripBookingRecord;
-    upiUri: string | null;
-    payeeName: string | null;
-    upiId: string | null;
+    paymentInstructions: DirectUpiPaymentInstructions | null;
+    /** Proof of possession for submitting the UTR for this booking. */
+    claimToken: string | null;
   } | null>(null);
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  const [upiTxRef, setUpiTxRef] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,14 +40,6 @@ export default function TripsPage() {
       })
       .finally(() => setLoading(false));
   }, []);
-
-  useEffect(() => {
-    if (!bookingResult?.upiUri) {
-      setQrDataUrl(null);
-      return;
-    }
-    QRCode.toDataURL(bookingResult.upiUri, { width: 220, margin: 1 }).then(setQrDataUrl).catch(() => {});
-  }, [bookingResult?.upiUri]);
 
   async function handleBookTrip(e: React.FormEvent) {
     e.preventDefault();
@@ -63,27 +61,28 @@ export default function TripsPage() {
       setMsg(json?.error ?? "Could not submit trip request");
       return;
     }
-    setBookingResult(json);
+    setBookingResult({
+      booking: json.booking,
+      paymentInstructions: json.paymentInstructions ?? null,
+      claimToken: typeof json.claimToken === "string" ? json.claimToken : null
+    });
   }
 
-  async function handleSubmitUtr(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitTripUtr(utr: string) {
     if (!selectedTrip || !bookingResult) return;
     const res = await fetch(`/api/trips/${encodeURIComponent(selectedTrip.slug)}/book`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         referenceCode: bookingResult.booking.referenceCode,
-        upiTxRef
+        upiTxRef: utr,
+        claimToken: bookingResult.claimToken,
+        travellerPhone
       })
     });
-    const json = await res.json();
-    if (!res.ok) {
-      setMsg(json?.error ?? "Could not submit UTR");
-      return;
-    }
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error ?? "Could not submit the UTR.");
     setBookingResult({ ...bookingResult, booking: json.booking });
-    setMsg("UTR submitted! Organiser will verify your advance payment and confirm your boarding pass.");
   }
 
   return (
@@ -178,19 +177,22 @@ export default function TripsPage() {
                   <div>Advance Due: {formatInr(bookingResult.booking.advanceInr)} · Balance at Trip: {formatInr(bookingResult.booking.totalInr - bookingResult.booking.advanceInr)}</div>
                   <div>Status: {bookingResult.booking.paymentStatus}</div>
                 </div>
-                {bookingResult.upiUri && qrDataUrl ? (
-                  <div className="flex flex-wrap items-center gap-4">
-                    <img src={qrDataUrl} alt="Organiser UPI QR" className="h-44 w-44 rounded-xl border border-[#e4e6f0] p-2" />
-                    <form onSubmit={handleSubmitUtr} className="flex-1 space-y-2">
-                      <div className="text-xs font-bold">Pay {bookingResult.payeeName} ({bookingResult.upiId})</div>
-                      <a href={bookingResult.upiUri} className="inline-block rounded-xl bg-[#111319] px-4 py-2 text-xs font-bold text-white">Open UPI App</a>
-                      <input type="text" required value={upiTxRef} onChange={(e) => setUpiTxRef(e.target.value)} placeholder="Enter 12-digit UTR / Reference" className="w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-sm" />
-                      <button type="submit" className="rounded-xl bg-[#16a34a] px-4 py-2 text-xs font-bold text-white">Submit UTR for Verification</button>
-                    </form>
-                  </div>
-                ) : (
-                  <p className="text-xs text-[#d97706]">Organiser Direct UPI is not yet configured for this brand.</p>
-                )}
+                {bookingResult.paymentInstructions ? (
+                  <DirectUpiPaymentPanel
+                    instructions={bookingResult.paymentInstructions}
+                    status={normalizeTripPaymentStatus(bookingResult.booking)}
+                    productNoun="trip seat confirmation"
+                    submittedUtr={bookingResult.booking.upiTxRef ?? null}
+                    rejectionReason={bookingResult.booking.paymentRejectionReason ?? null}
+                    onSubmitUtr={submitTripUtr}
+                    testIdPrefix="trip-upi"
+                  />
+                ) : bookingResult.booking.advanceInr > 0 ? (
+                  <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800" role="alert" data-testid="trip-upi-config-error">
+                    Payment details for this organiser are unavailable right now. Do not pay yet: contact the organiser
+                    with reference {bookingResult.booking.referenceCode}.
+                  </p>
+                ) : null}
               </div>
             )}
           </section>

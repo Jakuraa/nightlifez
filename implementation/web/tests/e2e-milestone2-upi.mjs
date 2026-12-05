@@ -47,21 +47,22 @@ async function runDesktopFlow(browser) {
   await attPage.getByTestId("checkout-otp-synthetic-otp").click();
   await attPage.getByTestId("checkout-otp-verify-btn").click();
 
-  // 3. Attendee sees genuine QR + deep link + copy buttons, NO issued tickets yet, submits "I've Paid"
+  // 3. Attendee sees the Phase 1 manual Direct UPI panel (copy controls + large QR,
+  //    no upi:// intent link), NO issued tickets yet, submits the UTR.
   await attPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
-  await attPage.getByTestId("copy-upi-id-btn").waitFor({ timeout: 5000 });
-  await attPage.getByTestId("copy-payment-ref-btn").waitFor({ timeout: 5000 });
+  await attPage.getByTestId("upi-copy-vpa-btn").waitFor({ timeout: 5000 });
+  await attPage.getByTestId("upi-copy-amount-btn").waitFor({ timeout: 5000 });
+  await attPage.getByTestId("upi-copy-ref-btn").waitFor({ timeout: 5000 });
   const qrImg = attPage.getByTestId("upi-qr-img");
   await qrImg.waitFor({ timeout: 5000 });
-  const deepLinkHref = await attPage.getByTestId("upi-deep-link").getAttribute("href");
-  assert.ok(deepLinkHref?.startsWith("upi://pay?"), "Expected upi://pay deep link");
+  assert.equal(await attPage.locator('a[href^="upi:"]').count(), 0, "Phase 1: no upi:// intent links in buyer UI");
 
   const qrSrc = await qrImg.getAttribute("src");
   assert.ok(qrSrc?.startsWith("data:image/png;base64,"), "Expected PNG data URL for genuine QR");
   const qrPng = PNG.sync.read(Buffer.from(qrSrc.replace(/^data:image\/png;base64,/, ""), "base64"));
   const decodedQr = jsQR(new Uint8ClampedArray(qrPng.data), qrPng.width, qrPng.height);
   assert.ok(decodedQr, "Expected rendered QR image to be decodable");
-  assert.equal(decodedQr.data, deepLinkHref, "Decoded QR payload must exactly match the UPI deep link URI");
+  assert.ok(decodedQr.data.startsWith("upi://pay?pa=nightlifez.org@okicici"), "QR must pay the organiser's UPI ID");
 
   assert.equal(await attPage.getByText(/Issued Digital QR Passes/i).count(), 0, "Tickets must not exist before verification");
 
@@ -70,20 +71,22 @@ async function runDesktopFlow(browser) {
   assert.ok(referenceCode, "Expected booking reference code");
 
   await attPage.getByTestId("upi-utr-input").fill("UTR412988776655");
-  await attPage.getByTestId("ive-paid-btn").click();
-  await attPage.getByTestId("upi-claim-message").waitFor({ timeout: 10000 });
+  await attPage.getByTestId("upi-submit-utr-btn").click();
+  await attPage.getByTestId("upi-submit-message").waitFor({ timeout: 10000 });
   assert.equal(await attPage.getByText(/Issued Digital QR Passes/i).count(), 0, "UTR claim must not auto-issue passes");
 
-  // 4. Organiser verifies & approves in /organiser -> payments tab
+  // 4. Organiser verifies in the Direct UPI payment inbox (confirmation required)
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("button", { name: /^payments$/i }).click();
-  await page.getByText(referenceCode).waitFor({ timeout: 10000 });
-  await page.getByText("UTR412988776655").first().waitFor({ timeout: 5000 });
-
-  const card = page.locator("div.rounded-xl.bg-\\[\\#f6f7fb\\]", { hasText: referenceCode }).first();
-  await card.getByRole("button", { name: /Verify & Approve/i }).click();
-  await page.getByText(new RegExp(`Payment verified for ${referenceCode}`, "i")).waitFor({ timeout: 10000 });
-  await card.getByText("CONFIRMED", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByTestId("inbox-search").fill("UTR412988776655");
+  const row = page.locator(`[data-testid="inbox-row"][data-ref="${referenceCode}"]`);
+  await row.waitFor({ timeout: 10000 });
+  await row.getByTestId("inbox-open").click();
+  const dialog = page.getByTestId("payment-dialog");
+  assert.equal(await dialog.getByTestId("dialog-approve").isDisabled(), true, "approval needs bank-credit confirmation");
+  await dialog.getByTestId("dialog-bank-confirm").check();
+  await dialog.getByTestId("dialog-approve").click();
+  await page.getByText(new RegExp(`Verified .* for ${referenceCode}`, "i")).waitFor({ timeout: 10000 });
 
   // 5. Unauthenticated ?email=, ?walletToken=, and x-wallet-token header must be rejected (401)
   const unauthRes = await fetch(

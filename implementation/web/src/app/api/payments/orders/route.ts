@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
-import { confirmBookingFromVerifiedPayment, createServerPaymentOrder } from "@/lib/paymentOrderService";
+import {
+  confirmBookingFromVerifiedPayment,
+  createServerPaymentOrder,
+  getPaymentOrderInstructions
+} from "@/lib/paymentOrderService";
 import { listBookings } from "@/lib/repository";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
@@ -26,14 +30,23 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "CREATE_ORDER") {
+      if (booking.status !== "AWAITING_PAYMENT_VERIFICATION" && !isDemoMode()) {
+        return NextResponse.json(
+          { error: `Booking is in state ${booking.status}; no payment is due.` },
+          { status: 409 }
+        );
+      }
+      const organizationId = booking.organizationId ?? "org-nightlifez-originals";
+      // The amount always comes from the server's booking record, never from the request body.
       const order = await createServerPaymentOrder({
         bookingId: booking.id,
-        organizationId: booking.organizationId ?? "org-nightlifez-originals",
+        organizationId,
         referenceCode: booking.referenceCode,
         amountInr: booking.totalInr,
         preferredProvider: isDemoMode() ? "DEMO_SANDBOX" : "DIRECT_UPI"
       });
-      return NextResponse.json({ order }, { status: 201 });
+      const paymentInstructions = await getPaymentOrderInstructions(order, organizationId, booking.referenceCode);
+      return NextResponse.json({ order, paymentInstructions }, { status: 201 });
     }
 
     if (body.action === "SIMULATE_DEMO") {

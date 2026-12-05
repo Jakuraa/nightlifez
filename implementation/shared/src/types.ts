@@ -626,6 +626,11 @@ export interface TripBookingRecord {
   approvalStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
   paymentStatus: "PENDING" | "AWAITING_VERIFICATION" | "ADVANCE_PAID" | "FULLY_PAID" | "REJECTED";
   upiTxRef: string | null;
+  /** When the traveller submitted the UTR claim (Phase 1 direct UPI). */
+  paymentSubmittedAt?: string | null;
+  paymentVerifiedAt?: string | null;
+  paymentVerifiedBy?: string | null;
+  paymentRejectionReason?: string | null;
   boarded: boolean;
   boardedAt: string | null;
   createdAt: string;
@@ -758,6 +763,13 @@ export interface MembershipRecord {
   memberPhone: string;
   status: "PENDING_PAYMENT" | "AWAITING_VERIFICATION" | "ACTIVE" | "EXPIRED" | "REJECTED";
   upiTxRef: string | null;
+  /** When the member submitted the UTR claim (Phase 1 direct UPI). */
+  paymentSubmittedAt?: string | null;
+  paymentVerifiedAt?: string | null;
+  paymentVerifiedBy?: string | null;
+  paymentRejectionReason?: string | null;
+  /** Server-calculated payable amount, captured when the request was created. */
+  amountInr?: number | null;
   startsAt: string | null;
   expiresAt: string | null;
   reminderSentAt: string | null;

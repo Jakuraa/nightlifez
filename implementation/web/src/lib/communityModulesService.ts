@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
-  buildUpiPaymentUri,
+  normalizeUtr,
+  type DirectUpiPaymentInstructions,
   type MembershipPlan,
   type MembershipRecord,
   type TripBookingRecord,
@@ -9,8 +10,60 @@ import {
 } from "@nightlifez/shared";
 import { getPool } from "./db.ts";
 import { getMemoryStore } from "./memoryStore.ts";
-import { getOrganiserPaymentProfile } from "./organiserPaymentService.ts";
+import {
+  buildOrgDirectUpiInstructions,
+  createUpiClaimToken,
+  getOrganiserPaymentProfile,
+  verifyUpiClaimToken
+} from "./organiserPaymentService.ts";
 import { recordAuditLog } from "./authStore.ts";
+import { DUPLICATE_UTR_MESSAGE, findActiveUtrClaim, findActiveUtrClaimInMemory, lockUtrForOrg } from "./utrRegistry.ts";
+
+function isoOrNull(v: unknown): string | null {
+  return v ? new Date(String(v)).toISOString() : null;
+}
+
+/** Last 10 digits of a phone number (Indian mobile), for ownership comparison only. */
+function phoneKey(raw: string | null | undefined): string {
+  return String(raw ?? "").replace(/\D/g, "").slice(-10);
+}
+
+export type CommunityDecisionOutcome = "APPROVED" | "REJECTED" | "ALREADY_CONFIRMED" | "ALREADY_REJECTED";
+
+export interface CommunityPaymentDecisionInput {
+  decision: "APPROVE" | "REJECT";
+  reason?: string;
+  expectedAmountInr?: number;
+  expectedReferenceCode?: string;
+  expectedUtr?: string;
+  organiserUtr?: string;
+}
+
+export interface CommunityDecisionOptions {
+  /** Return the prior result instead of an error when the same decision was already applied. */
+  idempotent?: boolean;
+}
+
+function assertReference(expected: string | undefined, actual: string): void {
+  if (expected !== undefined && expected.trim().toUpperCase() !== actual.trim().toUpperCase()) {
+    throw new Error(`Reference mismatch: you are approving ${expected} but this payment is ${actual}. Reload the inbox.`);
+  }
+}
+
+function assertAmount(expected: number | undefined, actual: number): void {
+  if (expected !== undefined && expected !== actual) {
+    throw new Error(`Payment amount mismatch: expected ₹${actual}, got ₹${expected}.`);
+  }
+}
+
+function assertUtrUnchanged(expected: string | undefined, stored: string): void {
+  if (expected !== undefined && expected.trim() !== "" && normalizeUtr(expected) !== normalizeUtr(stored)) {
+    throw new Error("The buyer's UTR changed since you opened this payment. Reload the inbox and check the credit again.");
+  }
+}
+
+const UTR_REQUIRED_MESSAGE =
+  "Enter the UTR shown in your bank statement for this credit before approving (the buyer has not submitted one).";
 
 function makeRef(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
@@ -77,6 +130,10 @@ function mapTripBookingRow(r: Record<string, unknown>): TripBookingRecord {
     approvalStatus: String(r.approval_status) as TripBookingRecord["approvalStatus"],
     paymentStatus: String(r.payment_status) as TripBookingRecord["paymentStatus"],
     upiTxRef: r.upi_tx_ref ? String(r.upi_tx_ref) : null,
+    paymentSubmittedAt: isoOrNull(r.payment_submitted_at),
+    paymentVerifiedAt: isoOrNull(r.payment_verified_at),
+    paymentVerifiedBy: r.payment_verified_by ? String(r.payment_verified_by) : null,
+    paymentRejectionReason: r.payment_rejection_reason ? String(r.payment_rejection_reason) : null,
     boarded: Boolean(r.boarded),
     boardedAt: r.boarded_at ? new Date(String(r.boarded_at)).toISOString() : null,
     createdAt: new Date(String(r.created_at)).toISOString()
@@ -223,7 +280,14 @@ export async function createTripBookingRequest(input: {
   travellerPhone: string;
   pickupPointId: string;
   seats: number;
-}): Promise<{ booking: TripBookingRecord; upiUri: string | null; payeeName: string | null; upiId: string | null }> {
+}): Promise<{
+  booking: TripBookingRecord;
+  paymentInstructions: DirectUpiPaymentInstructions | null;
+  claimToken: string;
+  upiUri: string | null;
+  payeeName: string | null;
+  upiId: string | null;
+}> {
   const pool = getPool();
   let trip: TripListing | null = null;
   if (!pool) {
@@ -243,18 +307,10 @@ export async function createTripBookingRequest(input: {
   const advanceInr = trip.advanceInr * input.seats;
   const ref = makeRef("TRP");
 
-  // Build (and validate) the UPI request before persisting, so an invalid organiser
-  // UPI configuration never leaves an orphaned pending trip booking behind.
+  // Build (and validate) the Direct UPI instructions before persisting, so an
+  // invalid organiser UPI configuration never leaves an orphaned pending trip booking.
   const profile = await getOrganiserPaymentProfile(trip.organizationId);
-  const upiUri =
-    profile.upiEnabled && profile.upiId && profile.payeeDisplayName && advanceInr > 0
-      ? buildUpiPaymentUri({
-          upiId: profile.upiId,
-          payeeName: profile.payeeDisplayName,
-          amountInr: advanceInr,
-          referenceCode: ref
-        })
-      : null;
+  const paymentInstructions = await buildOrgDirectUpiInstructions(trip.organizationId, advanceInr, ref);
 
   const booking: TripBookingRecord = {
     id: `trpb_${crypto.randomUUID().slice(0, 10)}`,
@@ -275,6 +331,10 @@ export async function createTripBookingRequest(input: {
     approvalStatus: "PENDING_APPROVAL",
     paymentStatus: "PENDING",
     upiTxRef: null,
+    paymentSubmittedAt: null,
+    paymentVerifiedAt: null,
+    paymentVerifiedBy: null,
+    paymentRejectionReason: null,
     boarded: false,
     boardedAt: null,
     createdAt: new Date().toISOString()
@@ -324,38 +384,289 @@ export async function createTripBookingRequest(input: {
 
   return {
     booking,
-    upiUri,
-    payeeName: profile.payeeDisplayName,
-    upiId: profile.upiId
+    paymentInstructions,
+    // Proves possession of this booking for the unauthenticated UTR claim.
+    claimToken: createUpiClaimToken(booking.id, booking.referenceCode),
+    upiUri: paymentInstructions?.qrPayload ?? null,
+    payeeName: paymentInstructions?.payeeName ?? profile.payeeDisplayName,
+    upiId: paymentInstructions?.upiId ?? profile.upiId
   };
 }
 
-export async function submitTripAdvanceUpiClaim(referenceCode: string, upiTxRef: string): Promise<TripBookingRecord> {
-  const ref = upiTxRef.trim();
-  if (!/^[A-Za-z0-9_-]{6,64}$/.test(ref)) throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
+export interface TripClaimAuth {
+  /** HMAC token returned when the trip booking was created. */
+  claimToken?: string | null;
+  /** Traveller phone entered at booking time (fallback when the token is lost). */
+  travellerPhone?: string | null;
+}
+
+function assertTripClaimOwnership(
+  row: { id: string; referenceCode: string; travellerPhone: string },
+  auth: TripClaimAuth | undefined
+): void {
+  const tokenOk = Boolean(auth?.claimToken && verifyUpiClaimToken(auth.claimToken, row.id, row.referenceCode));
+  const phoneOk = Boolean(
+    auth?.travellerPhone &&
+      phoneKey(auth.travellerPhone).length === 10 &&
+      phoneKey(auth.travellerPhone) === phoneKey(row.travellerPhone)
+  );
+  if (!tokenOk && !phoneOk) {
+    throw new Error(
+      "Forbidden: this trip booking's claim token or traveller phone number is required to submit a payment claim."
+    );
+  }
+}
+
+const TRIP_CLAIMABLE_PAYMENT_STATUSES = new Set(["PENDING", "AWAITING_VERIFICATION", "REJECTED"]);
+
+export async function submitTripAdvanceUpiClaim(
+  referenceCode: string,
+  upiTxRef: string,
+  auth?: TripClaimAuth
+): Promise<TripBookingRecord> {
+  const ref = normalizeUtr(upiTxRef);
+  const cleanReference = referenceCode.trim().toUpperCase();
+  const nowIso = new Date().toISOString();
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
-    const b = store.tripBookings.find((x) => x.referenceCode === referenceCode);
+    const b = store.tripBookings.find((x) => x.referenceCode.toUpperCase() === cleanReference);
     if (!b) throw new Error("Trip booking not found.");
-    const dup = store.tripBookings.find((x) => x.id !== b.id && x.upiTxRef?.toLowerCase() === ref.toLowerCase() && x.paymentStatus !== "REJECTED");
-    if (dup) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
+    assertTripClaimOwnership(b, auth);
+    if (b.approvalStatus === "REJECTED" || !TRIP_CLAIMABLE_PAYMENT_STATUSES.has(b.paymentStatus)) {
+      throw new Error(`Trip booking is in state ${b.approvalStatus}/${b.paymentStatus} and cannot accept a UPI claim.`);
+    }
+    if (findActiveUtrClaimInMemory(b.organizationId, ref, { kind: "TRIP_ADVANCE", id: b.id })) {
+      throw new Error(DUPLICATE_UTR_MESSAGE);
+    }
     b.upiTxRef = ref;
     b.paymentStatus = "AWAITING_VERIFICATION";
+    b.paymentSubmittedAt = nowIso;
+    b.paymentRejectionReason = null;
+    await recordAuditLog({
+      actorUserId: null,
+      actorEmail: b.travellerEmail || null,
+      actorRole: "guest",
+      action: "PAYMENT_CLAIM_SUBMITTED",
+      targetType: "trip_booking",
+      targetId: b.id,
+      afterJson: { referenceCode: b.referenceCode, organizationId: b.organizationId, submittedRef: ref, amountInr: b.advanceInr }
+    });
     return b;
   }
-  const dupRes = await pool.query(
-    `SELECT id FROM trip_bookings WHERE reference_code <> $1 AND LOWER(upi_tx_ref) = LOWER($2) AND payment_status <> 'REJECTED' LIMIT 1`,
-    [referenceCode, ref]
-  );
-  if ((dupRes.rowCount ?? 0) > 0) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
-  const res = await pool.query(
-    `UPDATE trip_bookings SET upi_tx_ref = $2, payment_status = 'AWAITING_VERIFICATION'
-     WHERE reference_code = $1 RETURNING *`,
-    [referenceCode, ref]
-  );
-  if (res.rowCount === 0) throw new Error("Trip booking not found.");
-  return mapTripBookingRow(res.rows[0]);
+
+  await ensureSchemaBootstrapped(pool);
+  const client = await pool.connect();
+  let updated: TripBookingRecord;
+  try {
+    await client.query("BEGIN");
+    const res = await client.query("SELECT * FROM trip_bookings WHERE UPPER(reference_code) = $1 FOR UPDATE", [
+      cleanReference
+    ]);
+    if (res.rowCount === 0) throw new Error("Trip booking not found.");
+    const current = mapTripBookingRow(res.rows[0]);
+    assertTripClaimOwnership(current, auth);
+    if (current.approvalStatus === "REJECTED" || !TRIP_CLAIMABLE_PAYMENT_STATUSES.has(current.paymentStatus)) {
+      throw new Error(
+        `Trip booking is in state ${current.approvalStatus}/${current.paymentStatus} and cannot accept a UPI claim.`
+      );
+    }
+    await lockUtrForOrg(client, current.organizationId, ref);
+    if (await findActiveUtrClaim(client, current.organizationId, ref, { kind: "TRIP_ADVANCE", id: current.id })) {
+      throw new Error(DUPLICATE_UTR_MESSAGE);
+    }
+    const upd = await client.query(
+      `UPDATE trip_bookings
+       SET upi_tx_ref = $2, payment_status = 'AWAITING_VERIFICATION', payment_submitted_at = $3, payment_rejection_reason = NULL
+       WHERE id = $1 RETURNING *`,
+      [current.id, ref, nowIso]
+    );
+    updated = mapTripBookingRow(upd.rows[0]);
+    await client.query(
+      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
+       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4)`,
+      [
+        `ntf_${crypto.randomUUID().slice(0, 10)}`,
+        `Trip advance claim submitted: ${current.referenceCode}`,
+        `${current.travellerName} marked ₹${current.advanceInr} as paid (Ref: ${ref}). Verify credit in your bank before approving.`,
+        nowIso
+      ]
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    if ((err as { code?: string } | null)?.code === "23505") throw new Error(DUPLICATE_UTR_MESSAGE);
+    throw err;
+  } finally {
+    client.release();
+  }
+  await recordAuditLog({
+    actorUserId: null,
+    actorEmail: updated.travellerEmail || null,
+    actorRole: "guest",
+    action: "PAYMENT_CLAIM_SUBMITTED",
+    targetType: "trip_booking",
+    targetId: updated.id,
+    afterJson: {
+      referenceCode: updated.referenceCode,
+      organizationId: updated.organizationId,
+      submittedRef: ref,
+      amountInr: updated.advanceInr
+    }
+  });
+  return updated;
+}
+
+/**
+ * Organiser decision on a trip advance. Row-locked, org-scoped, idempotent when
+ * asked, and audited. Approval requires the advance claim (or an organiser-entered
+ * UTR) and marks exactly the advance amount as paid, once.
+ */
+export async function decideTripAdvancePayment(
+  bookingId: string,
+  organizationId: string,
+  input: CommunityPaymentDecisionInput,
+  actor: { id: string; email: string | null; role: string },
+  opts: CommunityDecisionOptions = {}
+): Promise<{ booking: TripBookingRecord; outcome: CommunityDecisionOutcome }> {
+  const nowIso = new Date().toISOString();
+  const pool = getPool();
+
+  const plan = (b: TripBookingRecord): { outcome: CommunityDecisionOutcome; organiserUtr: string | null } => {
+    assertReference(input.expectedReferenceCode, b.referenceCode);
+    const paid = b.paymentStatus === "ADVANCE_PAID" || b.paymentStatus === "FULLY_PAID";
+    if (opts.idempotent && input.decision === "APPROVE" && paid) return { outcome: "ALREADY_CONFIRMED", organiserUtr: null };
+    if (opts.idempotent && input.decision === "REJECT" && b.paymentStatus === "REJECTED") {
+      return { outcome: "ALREADY_REJECTED", organiserUtr: null };
+    }
+    if (b.approvalStatus === "REJECTED") throw new Error("Trip booking was rejected; its advance cannot be verified.");
+    if (b.paymentStatus !== "PENDING" && b.paymentStatus !== "AWAITING_VERIFICATION") {
+      throw new Error(`Trip advance cannot be verified in state ${b.paymentStatus}.`);
+    }
+    if (input.decision === "REJECT") return { outcome: "REJECTED", organiserUtr: null };
+    assertAmount(input.expectedAmountInr, b.advanceInr);
+    if (b.paymentStatus === "AWAITING_VERIFICATION" && b.upiTxRef) {
+      assertUtrUnchanged(input.expectedUtr, b.upiTxRef);
+      return { outcome: "APPROVED", organiserUtr: null };
+    }
+    if (input.organiserUtr && input.organiserUtr.trim()) {
+      return { outcome: "APPROVED", organiserUtr: normalizeUtr(input.organiserUtr) };
+    }
+    if (b.advanceInr > 0) throw new Error(UTR_REQUIRED_MESSAGE);
+    return { outcome: "APPROVED", organiserUtr: null };
+  };
+
+  let result: { booking: TripBookingRecord; outcome: CommunityDecisionOutcome; before: TripBookingRecord };
+  if (!pool) {
+    const store = getMemoryStore();
+    const b = store.tripBookings.find((x) => x.id === bookingId && x.organizationId === organizationId);
+    if (!b) throw new Error("Trip booking not found.");
+    const before = structuredClone(b);
+    const { outcome, organiserUtr } = plan(b);
+    if (outcome === "APPROVED") {
+      if (organiserUtr) {
+        if (findActiveUtrClaimInMemory(b.organizationId, organiserUtr, { kind: "TRIP_ADVANCE", id: b.id })) {
+          throw new Error(DUPLICATE_UTR_MESSAGE);
+        }
+        b.upiTxRef = organiserUtr;
+        b.paymentSubmittedAt = b.paymentSubmittedAt ?? nowIso;
+      }
+      b.approvalStatus = "APPROVED";
+      b.paidInr = b.advanceInr;
+      b.balanceInr = Math.max(0, b.totalInr - b.paidInr);
+      b.paymentStatus = b.balanceInr === 0 ? "FULLY_PAID" : "ADVANCE_PAID";
+      b.paymentVerifiedAt = nowIso;
+      b.paymentVerifiedBy = actor.id;
+    } else if (outcome === "REJECTED") {
+      b.paymentStatus = "REJECTED";
+      b.paymentVerifiedAt = nowIso;
+      b.paymentVerifiedBy = actor.id;
+      b.paymentRejectionReason = input.reason?.trim() || "Advance credit not found by organiser";
+    }
+    result = { booking: b, outcome, before };
+  } else {
+    await ensureSchemaBootstrapped(pool);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const res = await client.query(
+        `SELECT tb.*, t.title AS trip_title FROM trip_bookings tb JOIN trips t ON t.id = tb.trip_id
+         WHERE tb.id = $1 AND tb.organization_id = $2 FOR UPDATE OF tb`,
+        [bookingId, organizationId]
+      );
+      if (res.rowCount === 0) throw new Error("Trip booking not found.");
+      const before = mapTripBookingRow(res.rows[0]);
+      const { outcome, organiserUtr } = plan(before);
+      let after = before;
+      if (outcome === "APPROVED") {
+        if (organiserUtr) {
+          await lockUtrForOrg(client, organizationId, organiserUtr);
+          if (await findActiveUtrClaim(client, organizationId, organiserUtr, { kind: "TRIP_ADVANCE", id: bookingId })) {
+            throw new Error(DUPLICATE_UTR_MESSAGE);
+          }
+        }
+        const upd = await client.query(
+          `UPDATE trip_bookings
+           SET approval_status = 'APPROVED',
+               upi_tx_ref = COALESCE($3, upi_tx_ref),
+               payment_submitted_at = COALESCE(payment_submitted_at, $4),
+               paid_inr = advance_inr,
+               balance_inr = GREATEST(0, total_inr - advance_inr),
+               payment_status = CASE WHEN total_inr - advance_inr <= 0 THEN 'FULLY_PAID' ELSE 'ADVANCE_PAID' END,
+               payment_verified_at = $4,
+               payment_verified_by = $5
+           WHERE id = $1 AND organization_id = $2
+             AND payment_status IN ('PENDING', 'AWAITING_VERIFICATION')
+           RETURNING *`,
+          [bookingId, organizationId, organiserUtr, nowIso, actor.id]
+        );
+        if (upd.rowCount !== 1) throw new Error("Trip advance state changed concurrently; reload and retry.");
+        after = mapTripBookingRow({ ...upd.rows[0], trip_title: res.rows[0].trip_title });
+      } else if (outcome === "REJECTED") {
+        const upd = await client.query(
+          `UPDATE trip_bookings
+           SET payment_status = 'REJECTED', payment_verified_at = $3, payment_verified_by = $4, payment_rejection_reason = $5
+           WHERE id = $1 AND organization_id = $2 RETURNING *`,
+          [bookingId, organizationId, nowIso, actor.id, input.reason?.trim() || "Advance credit not found by organiser"]
+        );
+        after = mapTripBookingRow({ ...upd.rows[0], trip_title: res.rows[0].trip_title });
+      }
+      await client.query("COMMIT");
+      result = { booking: after, outcome, before };
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      if ((err as { code?: string } | null)?.code === "23505") throw new Error(DUPLICATE_UTR_MESSAGE);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  if (result.outcome === "APPROVED" || result.outcome === "REJECTED") {
+    await recordAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: result.outcome === "APPROVED" ? "PAYMENT_VERIFIED_APPROVED" : "PAYMENT_VERIFIED_REJECTED",
+      targetType: "trip_booking",
+      targetId: bookingId,
+      beforeJson: {
+        paymentStatus: result.before.paymentStatus,
+        approvalStatus: result.before.approvalStatus,
+        upiTxRef: result.before.upiTxRef
+      },
+      afterJson: {
+        referenceCode: result.booking.referenceCode,
+        amountInr: result.booking.advanceInr,
+        paymentStatus: result.booking.paymentStatus,
+        upiTxRef: result.booking.upiTxRef,
+        reason: result.outcome === "REJECTED" ? result.booking.paymentRejectionReason : null,
+        verifiedBy: actor.id,
+        verifiedAt: nowIso
+      }
+    });
+  }
+  return { booking: result.booking, outcome: result.outcome };
 }
 
 export async function updateTripBookingByOrganiser(
@@ -364,35 +675,48 @@ export async function updateTripBookingByOrganiser(
     organizationId: string;
     action: "APPROVE_TRAVELLER" | "REJECT_TRAVELLER" | "VERIFY_ADVANCE" | "REJECT_ADVANCE" | "MARK_BOARDED" | "COLLECT_BALANCE";
     amountInr?: number;
+    reason?: string;
+    organiserUtr?: string;
   },
   actor: { id: string; email: string | null; role: string }
 ): Promise<TripBookingRecord> {
+  // Payment actions go through the single guarded decision path.
+  if (input.action === "VERIFY_ADVANCE" || input.action === "REJECT_ADVANCE") {
+    const { booking } = await decideTripAdvancePayment(
+      input.bookingId,
+      input.organizationId,
+      input.action === "VERIFY_ADVANCE"
+        ? { decision: "APPROVE", organiserUtr: input.organiserUtr }
+        : { decision: "REJECT", reason: input.reason },
+      actor,
+      { idempotent: true }
+    );
+    return booking;
+  }
+  if (input.action === "COLLECT_BALANCE" && input.amountInr !== undefined) {
+    if (!Number.isInteger(input.amountInr) || input.amountInr <= 0) {
+      throw new Error("Balance amount must be a positive whole number of rupees.");
+    }
+  }
+
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
     const b = store.tripBookings.find((x) => x.id === input.bookingId && x.organizationId === input.organizationId);
     if (!b) throw new Error("Trip booking not found.");
     if (input.action === "APPROVE_TRAVELLER") b.approvalStatus = "APPROVED";
-    if (input.action === "REJECT_TRAVELLER") {
+    if (input.action === "REJECT_TRAVELLER" && b.approvalStatus !== "REJECTED") {
       b.approvalStatus = "REJECTED";
       b.paymentStatus = "REJECTED";
       const t = store.trips.find((x) => x.id === b.tripId);
       if (t) t.remainingSeats += b.seats;
-    }
-    if (input.action === "VERIFY_ADVANCE") {
-      b.approvalStatus = "APPROVED";
-      b.paidInr = b.advanceInr;
-      b.balanceInr = Math.max(0, b.totalInr - b.paidInr);
-      b.paymentStatus = b.balanceInr === 0 ? "FULLY_PAID" : "ADVANCE_PAID";
-    }
-    if (input.action === "REJECT_ADVANCE") {
-      b.paymentStatus = "REJECTED";
     }
     if (input.action === "MARK_BOARDED") {
       b.boarded = true;
       b.boardedAt = new Date().toISOString();
     }
     if (input.action === "COLLECT_BALANCE") {
+      if (b.paymentStatus !== "ADVANCE_PAID") throw new Error("Verify the advance before collecting the balance.");
       const add = input.amountInr ?? b.balanceInr;
       b.paidInr = Math.min(b.totalInr, b.paidInr + add);
       b.balanceInr = Math.max(0, b.totalInr - b.paidInr);
@@ -409,7 +733,8 @@ export async function updateTripBookingByOrganiser(
     );
   } else if (input.action === "REJECT_TRAVELLER") {
     res = await pool.query(
-      `UPDATE trip_bookings SET approval_status = 'REJECTED', payment_status = 'REJECTED' WHERE id = $1 AND organization_id = $2 RETURNING *`,
+      `UPDATE trip_bookings SET approval_status = 'REJECTED', payment_status = 'REJECTED'
+       WHERE id = $1 AND organization_id = $2 AND approval_status <> 'REJECTED' RETURNING *`,
       [input.bookingId, input.organizationId]
     );
     if (res.rowCount && res.rowCount > 0) {
@@ -418,21 +743,6 @@ export async function updateTripBookingByOrganiser(
         res.rows[0].seats
       ]);
     }
-  } else if (input.action === "VERIFY_ADVANCE") {
-    res = await pool.query(
-      `UPDATE trip_bookings
-       SET approval_status = 'APPROVED',
-           paid_inr = advance_inr,
-           balance_inr = GREATEST(0, total_inr - advance_inr),
-           payment_status = CASE WHEN total_inr - advance_inr <= 0 THEN 'FULLY_PAID' ELSE 'ADVANCE_PAID' END
-       WHERE id = $1 AND organization_id = $2 RETURNING *`,
-      [input.bookingId, input.organizationId]
-    );
-  } else if (input.action === "REJECT_ADVANCE") {
-    res = await pool.query(
-      `UPDATE trip_bookings SET payment_status = 'REJECTED' WHERE id = $1 AND organization_id = $2 RETURNING *`,
-      [input.bookingId, input.organizationId]
-    );
   } else if (input.action === "MARK_BOARDED") {
     res = await pool.query(
       `UPDATE trip_bookings SET boarded = TRUE, boarded_at = NOW() WHERE id = $1 AND organization_id = $2 RETURNING *`,
@@ -444,18 +754,19 @@ export async function updateTripBookingByOrganiser(
        SET paid_inr = LEAST(total_inr, paid_inr + COALESCE($3, balance_inr)),
            balance_inr = GREATEST(0, total_inr - LEAST(total_inr, paid_inr + COALESCE($3, balance_inr))),
            payment_status = CASE WHEN total_inr - LEAST(total_inr, paid_inr + COALESCE($3, balance_inr)) <= 0 THEN 'FULLY_PAID' ELSE 'ADVANCE_PAID' END
-       WHERE id = $1 AND organization_id = $2 RETURNING *`,
+       WHERE id = $1 AND organization_id = $2 AND payment_status = 'ADVANCE_PAID' RETURNING *`,
       [input.bookingId, input.organizationId, input.amountInr ?? null]
     );
   }
-  if (!res || res.rowCount === 0) throw new Error("Trip booking not found.");
+  if (!res || res.rowCount === 0) throw new Error("Trip booking not found or not in a valid state for this action.");
   await recordAuditLog({
     actorUserId: actor.id,
     actorEmail: actor.email,
     actorRole: actor.role,
     action: `TRIP_${input.action}`,
     targetType: "trip_booking",
-    targetId: input.bookingId
+    targetId: input.bookingId,
+    afterJson: input.action === "COLLECT_BALANCE" ? { amountInr: input.amountInr ?? null } : undefined
   });
   return mapTripBookingRow(res.rows[0]);
 }
@@ -548,6 +859,11 @@ function mapMembershipRow(
     memberPhone: String(r.member_phone),
     status: effectiveStatus,
     upiTxRef: r.upi_tx_ref ? String(r.upi_tx_ref) : null,
+    paymentSubmittedAt: isoOrNull(r.payment_submitted_at),
+    paymentVerifiedAt: isoOrNull(r.payment_verified_at),
+    paymentVerifiedBy: r.payment_verified_by ? String(r.payment_verified_by) : null,
+    paymentRejectionReason: r.payment_rejection_reason ? String(r.payment_rejection_reason) : null,
+    amountInr: r.amount_inr !== null && r.amount_inr !== undefined ? Number(r.amount_inr) : null,
     startsAt: r.starts_at ? new Date(String(r.starts_at)).toISOString() : null,
     expiresAt,
     reminderSentAt: r.reminder_sent_at ? new Date(String(r.reminder_sent_at)).toISOString() : null,
@@ -988,6 +1304,7 @@ export async function createMembershipRequest(input: {
   simulateDemoSuccess?: boolean;
 }): Promise<{
   membership: MembershipRecord;
+  paymentInstructions: DirectUpiPaymentInstructions | null;
   upiUri: string | null;
   payeeName: string | null;
   upiId: string | null;
@@ -1060,6 +1377,11 @@ export async function createMembershipRequest(input: {
     memberPhone: cleanPhone,
     status: demoConfirm ? "ACTIVE" : "PENDING_PAYMENT",
     upiTxRef: demoConfirm ? `DEMO-MEM-${Date.now()}` : null,
+    amountInr: plan.priceInr,
+    paymentSubmittedAt: null,
+    paymentVerifiedAt: null,
+    paymentVerifiedBy: null,
+    paymentRejectionReason: null,
     startsAt: demoConfirm ? nowIso : null,
     expiresAt: expIso,
     reminderSentAt: null,
@@ -1087,16 +1409,13 @@ export async function createMembershipRequest(input: {
     });
     throw new Error("Organiser Direct UPI is not configured for this Exclusive Access circle yet.");
   }
-  // Build (and validate) the UPI request before persisting the membership.
-  const upiUri =
-    !isDemoMode() && profile.upiEnabled && profile.upiId && profile.payeeDisplayName && plan.priceInr > 0
-      ? buildUpiPaymentUri({
-          upiId: profile.upiId,
-          payeeName: profile.payeeDisplayName,
-          amountInr: plan.priceInr,
-          referenceCode: ref
-        })
-      : null;
+  // Build (and validate) the Direct UPI instructions before persisting the membership.
+  const paymentInstructions = !isDemoMode()
+    ? await buildOrgDirectUpiInstructions(plan.organizationId, plan.priceInr, ref)
+    : null;
+  if (isProductionRuntime() && !demoConfirm && plan.priceInr > 0 && !paymentInstructions) {
+    throw new Error("Organiser Direct UPI is not configured for this Exclusive Access circle yet.");
+  }
 
   if (!pool) {
     getMemoryStore().memberships.unshift(membership);
@@ -1104,8 +1423,8 @@ export async function createMembershipRequest(input: {
     await pool.query(
       `INSERT INTO memberships (
          id, plan_id, organization_id, user_id, reference_code, pass_code,
-         member_name, member_email, member_phone, status, upi_tx_ref, starts_at, expires_at, created_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+         member_name, member_email, member_phone, status, upi_tx_ref, starts_at, expires_at, created_at, amount_inr
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [
         membership.id,
         membership.planId,
@@ -1120,16 +1439,18 @@ export async function createMembershipRequest(input: {
         membership.upiTxRef,
         membership.startsAt,
         membership.expiresAt,
-        membership.createdAt
+        membership.createdAt,
+        plan.priceInr
       ]
     );
   }
 
   return {
     membership,
-    upiUri,
-    payeeName: profile.payeeDisplayName,
-    upiId: profile.upiId,
+    paymentInstructions,
+    upiUri: paymentInstructions?.qrPayload ?? null,
+    payeeName: paymentInstructions?.payeeName ?? profile.payeeDisplayName,
+    upiId: paymentInstructions?.upiId ?? profile.upiId,
     demoMode: isDemoMode()
   };
 }
@@ -1184,53 +1505,359 @@ export async function listUserMemberships(params: {
   return memRes.rows.map((r) => mapMembershipRow(r, true, linksByPlan.get(String(r.plan_id)) ?? []));
 }
 
+const MEMBERSHIP_CLAIMABLE_STATUSES = new Set(["PENDING_PAYMENT", "AWAITING_VERIFICATION"]);
+
+function assertMembershipOwner(
+  m: { userId?: string | null; memberPhone: string },
+  actor: { userId?: string | null; phone?: string | null }
+): void {
+  const ownsByUser = Boolean(actor.userId && m.userId && m.userId === actor.userId);
+  const ownsByPhone = Boolean(
+    actor.phone && m.memberPhone && phoneKey(actor.phone).length === 10 && phoneKey(m.memberPhone) === phoneKey(actor.phone)
+  );
+  if (!ownsByUser && !ownsByPhone) {
+    throw new Error("Forbidden: cannot submit payment claim for another user's Exclusive Access pass.");
+  }
+}
+
+/**
+ * Member submits the UTR for an Exclusive Access payment. Requires the signed-in
+ * owner, a claimable state (never downgrades an ACTIVE pass), and a UTR that is
+ * not already backing another active claim in any module of the organisation.
+ */
 export async function submitMembershipUpiClaim(
   referenceCode: string,
   upiTxRef: string,
-  actor?: { userId?: string | null; phone?: string | null }
+  actor: { userId?: string | null; phone?: string | null }
 ): Promise<MembershipRecord> {
-  const ref = upiTxRef.trim();
-  if (!/^[A-Za-z0-9_-]{6,64}$/.test(ref)) throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
+  const ref = normalizeUtr(upiTxRef);
+  const cleanReference = referenceCode.trim().toUpperCase();
+  const nowIso = new Date().toISOString();
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
-    const m = store.memberships.find((x) => x.referenceCode === referenceCode);
+    const m = store.memberships.find((x) => x.referenceCode.toUpperCase() === cleanReference);
     if (!m) throw new Error("Membership request not found.");
-    if (actor) {
-      const ownsByUser = Boolean(actor.userId && m.userId && m.userId === actor.userId);
-      const ownsByPhone = Boolean(actor.phone && m.memberPhone && m.memberPhone === actor.phone);
-      if (!ownsByUser && !ownsByPhone) {
-        throw new Error("Forbidden: cannot submit payment claim for another user's Exclusive Access pass.");
-      }
+    assertMembershipOwner(m, actor);
+    if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(m.status) || m.revokedAt) {
+      throw new Error(`Exclusive Access pass is in state ${m.status} and cannot accept a UPI claim.`);
     }
-    const dup = store.memberships.find((x) => x.id !== m.id && x.upiTxRef?.toLowerCase() === ref.toLowerCase() && x.status !== "REJECTED");
-    if (dup) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
+    if (findActiveUtrClaimInMemory(m.organizationId, ref, { kind: "EXCLUSIVE_ACCESS", id: m.id })) {
+      throw new Error(DUPLICATE_UTR_MESSAGE);
+    }
     m.upiTxRef = ref;
     m.status = "AWAITING_VERIFICATION";
+    m.paymentSubmittedAt = nowIso;
+    await recordAuditLog({
+      actorUserId: actor.userId ?? null,
+      actorEmail: m.memberEmail || null,
+      actorRole: "attendee",
+      action: "PAYMENT_CLAIM_SUBMITTED",
+      targetType: "membership",
+      targetId: m.id,
+      afterJson: {
+        referenceCode: m.referenceCode,
+        organizationId: m.organizationId,
+        submittedRef: ref,
+        amountInr: m.amountInr ?? null
+      }
+    });
     return m;
   }
+
   await ensureSchemaBootstrapped(pool);
-  const targetRes = await pool.query("SELECT * FROM memberships WHERE reference_code = $1 LIMIT 1", [referenceCode]);
-  if (targetRes.rowCount === 0) throw new Error("Membership request not found.");
-  const target = targetRes.rows[0];
-  if (actor) {
-    const ownsByUser = Boolean(actor.userId && target.user_id && String(target.user_id) === actor.userId);
-    const ownsByPhone = Boolean(actor.phone && target.member_phone && String(target.member_phone) === actor.phone);
-    if (!ownsByUser && !ownsByPhone) {
-      throw new Error("Forbidden: cannot submit payment claim for another user's Exclusive Access pass.");
+  const client = await pool.connect();
+  let updated: MembershipRecord;
+  try {
+    await client.query("BEGIN");
+    const res = await client.query(
+      `SELECT m.*, mp.price_inr AS plan_price_inr, mp.name AS plan_name FROM memberships m
+       JOIN membership_plans mp ON mp.id = m.plan_id
+       WHERE UPPER(m.reference_code) = $1 FOR UPDATE OF m`,
+      [cleanReference]
+    );
+    if (res.rowCount === 0) throw new Error("Membership request not found.");
+    const row = res.rows[0];
+    const current = mapMembershipRow(row, false);
+    assertMembershipOwner(current, actor);
+    // Raw stored status (mapMembershipRow derives EXPIRED/REJECTED for display).
+    if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(String(row.status)) || row.revoked_at) {
+      throw new Error(`Exclusive Access pass is in state ${current.status} and cannot accept a UPI claim.`);
+    }
+    await lockUtrForOrg(client, current.organizationId, ref);
+    if (await findActiveUtrClaim(client, current.organizationId, ref, { kind: "EXCLUSIVE_ACCESS", id: current.id })) {
+      throw new Error(DUPLICATE_UTR_MESSAGE);
+    }
+    const upd = await client.query(
+      `UPDATE memberships
+       SET upi_tx_ref = $2, status = 'AWAITING_VERIFICATION', payment_submitted_at = $3,
+           amount_inr = COALESCE(amount_inr, $4)
+       WHERE id = $1 RETURNING *`,
+      [current.id, ref, nowIso, Number(row.plan_price_inr)]
+    );
+    updated = mapMembershipRow({ ...upd.rows[0], plan_name: row.plan_name }, false);
+    await client.query(
+      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
+       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4)`,
+      [
+        `ntf_${crypto.randomUUID().slice(0, 10)}`,
+        `Exclusive Access claim submitted: ${current.referenceCode}`,
+        `${current.memberName} marked ₹${updated.amountInr ?? Number(row.plan_price_inr)} as paid (Ref: ${ref}). Verify credit in your bank before approving.`,
+        nowIso
+      ]
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    if ((err as { code?: string } | null)?.code === "23505") throw new Error(DUPLICATE_UTR_MESSAGE);
+    throw err;
+  } finally {
+    client.release();
+  }
+  await recordAuditLog({
+    actorUserId: actor.userId ?? null,
+    actorEmail: updated.memberEmail || null,
+    actorRole: "attendee",
+    action: "PAYMENT_CLAIM_SUBMITTED",
+    targetType: "membership",
+    targetId: updated.id,
+    afterJson: {
+      referenceCode: updated.referenceCode,
+      organizationId: updated.organizationId,
+      submittedRef: ref,
+      amountInr: updated.amountInr ?? null
+    }
+  });
+  return updated;
+}
+
+/**
+ * Organiser decision on an Exclusive Access payment. Row-locked, org-scoped,
+ * idempotent when asked, audited. Approval activates the pass exactly once (a
+ * repeat never re-extends the term); rejection closes the request.
+ */
+export async function decideMembershipPayment(
+  membershipId: string,
+  organizationId: string,
+  input: CommunityPaymentDecisionInput,
+  actor: { id: string; email: string | null; role: string },
+  opts: CommunityDecisionOptions = {}
+): Promise<{ membership: MembershipRecord; outcome: CommunityDecisionOutcome }> {
+  const nowIso = new Date().toISOString();
+  const pool = getPool();
+
+  const plan = (
+    m: { status: string; referenceCode: string; upiTxRef: string | null; revoked: boolean },
+    amountInr: number
+  ): { outcome: CommunityDecisionOutcome; organiserUtr: string | null } => {
+    assertReference(input.expectedReferenceCode, m.referenceCode);
+    if (opts.idempotent && input.decision === "APPROVE" && m.status === "ACTIVE" && !m.revoked) {
+      return { outcome: "ALREADY_CONFIRMED", organiserUtr: null };
+    }
+    if (opts.idempotent && input.decision === "REJECT" && m.status === "REJECTED") {
+      return { outcome: "ALREADY_REJECTED", organiserUtr: null };
+    }
+    if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(m.status) || m.revoked) {
+      throw new Error(
+        input.decision === "REJECT" && m.status === "ACTIVE"
+          ? "This pass is already active. Use Revoke to remove access."
+          : `Exclusive Access payment cannot be verified in state ${m.status}.`
+      );
+    }
+    if (input.decision === "REJECT") return { outcome: "REJECTED", organiserUtr: null };
+    assertAmount(input.expectedAmountInr, amountInr);
+    if (m.status === "AWAITING_VERIFICATION" && m.upiTxRef) {
+      assertUtrUnchanged(input.expectedUtr, m.upiTxRef);
+      return { outcome: "APPROVED", organiserUtr: null };
+    }
+    if (input.organiserUtr && input.organiserUtr.trim()) {
+      return { outcome: "APPROVED", organiserUtr: normalizeUtr(input.organiserUtr) };
+    }
+    if (amountInr > 0) throw new Error(UTR_REQUIRED_MESSAGE);
+    return { outcome: "APPROVED", organiserUtr: null };
+  };
+
+  let result: {
+    membership: MembershipRecord;
+    outcome: CommunityDecisionOutcome;
+    before: { status: string; upiTxRef: string | null };
+    amountInr: number;
+  };
+
+  if (!pool) {
+    const store = getMemoryStore();
+    const m = store.memberships.find((x) => x.id === membershipId && x.organizationId === organizationId);
+    if (!m) throw new Error("Membership not found.");
+    const planRow = store.membershipPlans.find((p) => p.id === m.planId);
+    const amountInr = m.amountInr ?? planRow?.priceInr ?? 0;
+    const before = { status: m.status, upiTxRef: m.upiTxRef };
+    const { outcome, organiserUtr } = plan(
+      { status: m.status, referenceCode: m.referenceCode, upiTxRef: m.upiTxRef, revoked: Boolean(m.revokedAt) },
+      amountInr
+    );
+    if (outcome === "APPROVED") {
+      if (organiserUtr) {
+        if (findActiveUtrClaimInMemory(m.organizationId, organiserUtr, { kind: "EXCLUSIVE_ACCESS", id: m.id })) {
+          throw new Error(DUPLICATE_UTR_MESSAGE);
+        }
+        m.upiTxRef = organiserUtr;
+        m.paymentSubmittedAt = m.paymentSubmittedAt ?? nowIso;
+      }
+      const now = new Date();
+      m.status = "ACTIVE";
+      m.startsAt = now.toISOString();
+      m.expiresAt = new Date(now.getTime() + (planRow?.durationDays ?? 30) * 86_400_000).toISOString();
+      m.revokedAt = null;
+      m.revokedReason = null;
+      m.amountInr = amountInr;
+      m.paymentVerifiedAt = nowIso;
+      m.paymentVerifiedBy = actor.id;
+    } else if (outcome === "REJECTED") {
+      m.status = "REJECTED";
+      m.revokedAt = nowIso;
+      m.revokedReason = input.reason?.trim() || "Payment not received by organiser";
+      m.paymentRejectionReason = m.revokedReason;
+      m.paymentVerifiedAt = nowIso;
+      m.paymentVerifiedBy = actor.id;
+    }
+    const links = store.membershipAccessLinks.filter((l) => l.planId === m.planId && l.isActive);
+    result = {
+      membership: {
+        ...m,
+        accessLinks: m.status === "ACTIVE" ? links : [],
+        privateInviteUrl: m.status === "ACTIVE" ? links[0]?.inviteUrl ?? planRow?.privateInviteUrl ?? null : null
+      },
+      outcome,
+      before,
+      amountInr
+    };
+  } else {
+    await ensureSchemaBootstrapped(pool);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const res = await client.query(
+        `SELECT m.*, mp.name AS plan_name, mp.price_inr AS plan_price_inr, mp.duration_days, mp.private_invite_url
+         FROM memberships m JOIN membership_plans mp ON mp.id = m.plan_id
+         WHERE m.id = $1 AND m.organization_id = $2 FOR UPDATE OF m`,
+        [membershipId, organizationId]
+      );
+      if (res.rowCount === 0) throw new Error("Membership not found.");
+      const row = res.rows[0];
+      const amountInr =
+        row.amount_inr !== null && row.amount_inr !== undefined ? Number(row.amount_inr) : Number(row.plan_price_inr);
+      const before = { status: String(row.status), upiTxRef: row.upi_tx_ref ? String(row.upi_tx_ref) : null };
+      const { outcome, organiserUtr } = plan(
+        {
+          status: String(row.status),
+          referenceCode: String(row.reference_code),
+          upiTxRef: before.upiTxRef,
+          revoked: Boolean(row.revoked_at)
+        },
+        amountInr
+      );
+      let afterRow: Record<string, unknown> = row;
+      if (outcome === "APPROVED") {
+        if (organiserUtr) {
+          await lockUtrForOrg(client, organizationId, organiserUtr);
+          if (
+            await findActiveUtrClaim(client, organizationId, organiserUtr, { kind: "EXCLUSIVE_ACCESS", id: membershipId })
+          ) {
+            throw new Error(DUPLICATE_UTR_MESSAGE);
+          }
+        }
+        const upd = await client.query(
+          `UPDATE memberships
+           SET status = 'ACTIVE',
+               starts_at = NOW(),
+               expires_at = NOW() + ($3::int * INTERVAL '1 day'),
+               revoked_at = NULL,
+               revoked_reason = NULL,
+               upi_tx_ref = COALESCE($4, upi_tx_ref),
+               payment_submitted_at = COALESCE(payment_submitted_at, $5),
+               amount_inr = $6,
+               payment_verified_at = $5,
+               payment_verified_by = $7
+           WHERE id = $1 AND organization_id = $2 AND status IN ('PENDING_PAYMENT', 'AWAITING_VERIFICATION')
+           RETURNING *`,
+          [membershipId, organizationId, Number(row.duration_days), organiserUtr, nowIso, amountInr, actor.id]
+        );
+        if (upd.rowCount !== 1) throw new Error("Exclusive Access state changed concurrently; reload and retry.");
+        afterRow = { ...upd.rows[0], plan_name: row.plan_name, private_invite_url: row.private_invite_url };
+        await client.query(
+          `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
+           VALUES ($1,$2,'USER',$3,$4,'BOOKING',FALSE,$5)`,
+          [
+            `ntf_${crypto.randomUUID().slice(0, 10)}`,
+            row.user_id ? String(row.user_id) : null,
+            `Payment verified: ${String(row.plan_name)}`,
+            `Organiser confirmed your direct UPI payment for ${String(row.reference_code)}. Your Exclusive Access pass is active.`,
+            nowIso
+          ]
+        );
+      } else if (outcome === "REJECTED") {
+        const reason = input.reason?.trim() || "Payment not received by organiser";
+        const upd = await client.query(
+          `UPDATE memberships
+           SET status = 'REJECTED', revoked_at = $3, revoked_reason = $4, payment_rejection_reason = $4,
+               payment_verified_at = $3, payment_verified_by = $5
+           WHERE id = $1 AND organization_id = $2 RETURNING *`,
+          [membershipId, organizationId, nowIso, reason, actor.id]
+        );
+        afterRow = { ...upd.rows[0], plan_name: row.plan_name };
+        await client.query(
+          `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
+           VALUES ($1,$2,'USER',$3,$4,'BOOKING',FALSE,$5)`,
+          [
+            `ntf_${crypto.randomUUID().slice(0, 10)}`,
+            row.user_id ? String(row.user_id) : null,
+            `Payment not verified: ${String(row.plan_name)}`,
+            `Organiser rejected payment verification for ${String(row.reference_code)}: ${reason}.`,
+            nowIso
+          ]
+        );
+      }
+      await client.query("COMMIT");
+      const linksRes = await pool.query(
+        "SELECT * FROM membership_access_links WHERE plan_id = $1 AND is_active = TRUE ORDER BY created_at ASC",
+        [String(row.plan_id)]
+      );
+      result = {
+        membership: mapMembershipRow(afterRow, true, linksRes.rows.map(mapAccessLinkRow)),
+        outcome,
+        before,
+        amountInr
+      };
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      if ((err as { code?: string } | null)?.code === "23505") throw new Error(DUPLICATE_UTR_MESSAGE);
+      throw err;
+    } finally {
+      client.release();
     }
   }
-  const dupRes = await pool.query(
-    `SELECT id FROM memberships WHERE reference_code <> $1 AND LOWER(upi_tx_ref) = LOWER($2) AND status <> 'REJECTED' LIMIT 1`,
-    [referenceCode, ref]
-  );
-  if ((dupRes.rowCount ?? 0) > 0) throw new Error("Duplicate UTR: this UPI transaction reference is already used.");
-  const res = await pool.query(
-    `UPDATE memberships SET upi_tx_ref = $2, status = 'AWAITING_VERIFICATION' WHERE reference_code = $1 RETURNING *`,
-    [referenceCode, ref]
-  );
-  if (res.rowCount === 0) throw new Error("Membership request not found.");
-  return mapMembershipRow(res.rows[0], false);
+
+  if (result.outcome === "APPROVED" || result.outcome === "REJECTED") {
+    await recordAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: result.outcome === "APPROVED" ? "PAYMENT_VERIFIED_APPROVED" : "PAYMENT_VERIFIED_REJECTED",
+      targetType: "membership",
+      targetId: membershipId,
+      beforeJson: result.before,
+      afterJson: {
+        referenceCode: result.membership.referenceCode,
+        amountInr: result.amountInr,
+        status: result.membership.status,
+        upiTxRef: result.membership.upiTxRef,
+        reason: result.outcome === "REJECTED" ? result.membership.paymentRejectionReason ?? null : null,
+        verifiedBy: actor.id,
+        verifiedAt: nowIso
+      }
+    });
+  }
+  return { membership: result.membership, outcome: result.outcome };
 }
 
 export async function lookupMembershipAccess(referenceCode: string, identifier: string): Promise<MembershipRecord | null> {
@@ -1285,9 +1912,23 @@ export async function updateMembershipByOrganiser(
     organizationId: string;
     action: "ACTIVATE" | "REJECT" | "SEND_REMINDER" | "EXPIRE" | "REVOKE";
     reason?: string;
+    organiserUtr?: string;
   },
   actor: { id: string; email: string | null; role: string }
 ): Promise<MembershipRecord> {
+  // Payment decisions go through the single guarded, idempotent path.
+  if (input.action === "ACTIVATE" || input.action === "REJECT") {
+    const { membership } = await decideMembershipPayment(
+      input.membershipId,
+      input.organizationId,
+      input.action === "ACTIVATE"
+        ? { decision: "APPROVE", organiserUtr: input.organiserUtr }
+        : { decision: "REJECT", reason: input.reason },
+      actor,
+      { idempotent: true }
+    );
+    return membership;
+  }
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
@@ -1295,15 +1936,7 @@ export async function updateMembershipByOrganiser(
     if (!m) throw new Error("Membership not found.");
     const plan = store.membershipPlans.find((p) => p.id === m.planId);
     const links = store.membershipAccessLinks.filter((l) => l.planId === m.planId && l.isActive);
-    if (input.action === "ACTIVATE") {
-      const now = new Date();
-      const exp = new Date(now.getTime() + (plan?.durationDays ?? 30) * 86_400_000);
-      m.status = "ACTIVE";
-      m.startsAt = now.toISOString();
-      m.expiresAt = exp.toISOString();
-      m.revokedAt = null;
-      m.revokedReason = null;
-    } else if (input.action === "REJECT" || input.action === "REVOKE") {
+    if (input.action === "REVOKE") {
       m.status = "REJECTED";
       m.revokedAt = new Date().toISOString();
       m.revokedReason = input.reason ?? "Access revoked by organiser";
@@ -1321,20 +1954,7 @@ export async function updateMembershipByOrganiser(
 
   await ensureSchemaBootstrapped(pool);
   let res;
-  if (input.action === "ACTIVATE") {
-    res = await pool.query(
-      `UPDATE memberships m
-       SET status = 'ACTIVE',
-           starts_at = NOW(),
-           expires_at = NOW() + (mp.duration_days || ' days')::interval,
-           revoked_at = NULL,
-           revoked_reason = NULL
-       FROM membership_plans mp
-       WHERE m.id = $1 AND m.organization_id = $2 AND mp.id = m.plan_id
-       RETURNING m.*, mp.name AS plan_name, mp.private_invite_url`,
-      [input.membershipId, input.organizationId]
-    );
-  } else if (input.action === "REJECT" || input.action === "REVOKE") {
+  if (input.action === "REVOKE") {
     res = await pool.query(
       `UPDATE memberships
        SET status = 'REJECTED', revoked_at = NOW(), revoked_reason = $3

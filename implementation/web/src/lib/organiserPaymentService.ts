@@ -1,15 +1,18 @@
 import crypto from "node:crypto";
 import {
   ROLE_PERMISSIONS,
+  buildDirectUpiPaymentInstructions,
   buildUpiPaymentUri,
   canTransitionBookingStatus,
   hasPermission,
   isValidUpiVpa,
+  normalizeUtr,
   submitUpiPaymentClaimSchema,
   upsertOrganiserPaymentProfileSchema,
   verifyOrganiserPaymentSchema,
   type AppRole,
   type BookingRecord,
+  type DirectUpiPaymentInstructions,
   type OrganiserPaymentProfile,
   type PublicOrganiserPaymentInfo,
   type RoleAssignmentRecord,
@@ -23,6 +26,7 @@ import { evaluateCommissionForBookingTx, reverseCommissionForBookingTx } from ".
 import { getMemoryStore } from "./memoryStore.ts";
 import { listBookings } from "./repository.ts";
 import { getDemoAuthSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+import { DUPLICATE_UTR_MESSAGE, findActiveUtrClaim, findActiveUtrClaimInMemory, lockUtrForOrg } from "./utrRegistry.ts";
 
 export async function getOrganiserPaymentProfile(organizationId: string): Promise<OrganiserPaymentProfile> {
   const pool = getPool();
@@ -90,6 +94,33 @@ export async function getPublicOrganiserPaymentInfo(organizationId: string): Pro
     payeeDisplayName: profile.payeeDisplayName,
     paymentInstructions: profile.paymentInstructions
   };
+}
+
+/**
+ * Server-side Direct UPI instructions for one payment. The amount and reference
+ * come from the server's own record (never from the browser), and the VPA and payee
+ * name come from the payment's own organisation, so another organiser's details
+ * can never be shown. Returns null when nothing is payable (₹0) or Direct UPI is
+ * not configured. Throws `UpiPaymentRequestError` if the configuration or amount is
+ * invalid, so callers fail closed.
+ */
+export async function buildOrgDirectUpiInstructions(
+  organizationId: string,
+  amountInr: number,
+  referenceCode: string,
+  payByIso: string | null = null
+): Promise<DirectUpiPaymentInstructions | null> {
+  if (!(amountInr > 0)) return null;
+  const info = await getPublicOrganiserPaymentInfo(organizationId);
+  if (!info.upiEnabled || !info.upiId || !info.payeeDisplayName) return null;
+  return buildDirectUpiPaymentInstructions({
+    upiId: info.upiId,
+    payeeName: info.payeeDisplayName,
+    amountInr,
+    referenceCode,
+    organiserInstructions: info.paymentInstructions,
+    payByIso
+  });
 }
 
 export async function upsertOrganiserPaymentProfile(
@@ -172,6 +203,9 @@ export async function expireStaleUpiBookings(): Promise<number> {
     for (const b of store.bookings) {
       if (
         b.status === "AWAITING_PAYMENT_VERIFICATION" &&
+        // A booking whose buyer already submitted a UTR is waiting on the organiser,
+        // not on the buyer: it must never expire out of the verification queue.
+        !b.paymentSubmittedAt &&
         b.paymentExpiresAt &&
         new Date(b.paymentExpiresAt).getTime() <= nowMs
       ) {
@@ -197,6 +231,7 @@ export async function expireStaleUpiBookings(): Promise<number> {
     const expiredRes = await client.query(
       `UPDATE bookings SET status = 'EXPIRED', payment_status = 'CANCELLED'
        WHERE status = 'AWAITING_PAYMENT_VERIFICATION'
+         AND payment_submitted_at IS NULL
          AND payment_expires_at IS NOT NULL
          AND payment_expires_at <= NOW()
        RETURNING id`
@@ -370,14 +405,9 @@ export function verifyWalletAccessToken(
   }
 }
 
-const UTR_FORMAT_REGEX = /^[A-Z0-9_-]{6,64}$/;
-
+/** Single UTR rule shared by every module (see `normalizeUtr` in @nightlifez/shared). */
 export function normalizeUtrReference(raw: string): string {
-  const normalized = raw.trim().replace(/\s+/g, "").toUpperCase();
-  if (!UTR_FORMAT_REGEX.test(normalized)) {
-    throw new Error("Enter a valid 6–64 character alphanumeric UPI transaction reference / UTR.");
-  }
-  return normalized;
+  return normalizeUtr(raw);
 }
 
 export interface PaymentVerificationActor {
@@ -433,19 +463,8 @@ export async function submitAttendeeUpiClaim(
       throw new Error(`Amount mismatch: expected ₹${booking.totalInr}, got ₹${input.expectedAmountInr}.`);
     }
     const cleanRef = normalizeUtrReference(input.transactionRef ?? "");
-    const targetOrgKey = booking.organizationId ?? "";
-    const duplicate = store.bookings.find(
-      (b) =>
-        b.id !== booking.id &&
-        (b.organizationId ?? "") === targetOrgKey &&
-        b.paymentSubmittedRef &&
-        b.paymentSubmittedRef.trim().toUpperCase() === cleanRef &&
-        b.status !== "REJECTED" &&
-        b.status !== "EXPIRED" &&
-        b.status !== "CANCELLED"
-    );
-    if (duplicate) {
-      throw new Error("Duplicate UTR: this UPI transaction reference has already been submitted for another booking.");
+    if (findActiveUtrClaimInMemory(booking.organizationId, cleanRef, { kind: "EVENT_TICKET", id: booking.id })) {
+      throw new Error(DUPLICATE_UTR_MESSAGE);
     }
     booking.paymentSubmittedAt = nowIso;
     booking.paymentSubmittedRef = cleanRef;
@@ -515,21 +534,10 @@ export async function submitAttendeeUpiClaim(
     }
 
     const orgId = row.organization_id ? String(row.organization_id) : "";
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-      `utr:${orgId}:${submittedRef.toLowerCase()}`
-    ]);
-
-    const dupRes = await client.query(
-      `SELECT id FROM bookings
-       WHERE id <> $1
-         AND COALESCE(organization_id, '') = $2
-         AND LOWER(BTRIM(payment_submitted_ref)) = LOWER($3)
-         AND status NOT IN ('REJECTED', 'EXPIRED', 'CANCELLED')
-       LIMIT 1`,
-      [bookingId, orgId, submittedRef]
-    );
-    if ((dupRes.rowCount ?? 0) > 0) {
-      throw new Error("Duplicate UTR: this UPI transaction reference has already been submitted for another booking.");
+    // Cross-module: the same UTR may not back an event booking AND a membership/trip claim.
+    await lockUtrForOrg(client, orgId, submittedRef);
+    if (await findActiveUtrClaim(client, orgId, submittedRef, { kind: "EVENT_TICKET", id: bookingId })) {
+      throw new Error(DUPLICATE_UTR_MESSAGE);
     }
 
     await client.query(
@@ -560,7 +568,7 @@ export async function submitAttendeeUpiClaim(
     await client.query("ROLLBACK").catch(() => {});
     const pgCode = (err as { code?: string } | null)?.code;
     if (pgCode === "23505") {
-      throw new Error("Duplicate UTR: this UPI transaction reference has already been submitted for another booking.");
+      throw new Error(DUPLICATE_UTR_MESSAGE);
     }
     throw err;
   } finally {
@@ -588,11 +596,44 @@ export async function submitAttendeeUpiClaim(
   return all.find((b) => b.id === bookingId)!;
 }
 
+export type VerifyPaymentOutcome = "APPROVED" | "REJECTED" | "ALREADY_CONFIRMED" | "ALREADY_REJECTED";
+
+export interface VerifyPaymentOptions {
+  /** Return the existing result instead of an error when the same decision was already applied. */
+  idempotent?: boolean;
+  /** Refuse APPROVE unless a UTR is on record (buyer claim) or supplied by the organiser. */
+  requireUtr?: boolean;
+}
+
+function assertExpectedReference(expected: string | undefined, actual: string): void {
+  if (expected !== undefined && expected.trim().toUpperCase() !== actual.trim().toUpperCase()) {
+    throw new Error(`Reference mismatch: you are approving ${expected} but this payment is ${actual}. Reload the inbox.`);
+  }
+}
+
+const UTR_REQUIRED_MESSAGE =
+  "Enter the UTR shown in your bank statement for this credit before approving (the buyer has not submitted one).";
+
+function assertExpectedUtr(expected: string | undefined, stored: string): void {
+  if (expected !== undefined && expected.trim() !== "" && normalizeUtrReference(expected) !== stored) {
+    throw new Error("The buyer's UTR changed since you opened this payment. Reload the inbox and check the credit again.");
+  }
+}
+
 export async function verifyOrganiserUpiPayment(
   bookingId: string,
   rawInput: unknown,
   actor: PaymentVerificationActor
 ): Promise<BookingRecord> {
+  return (await verifyOrganiserUpiPaymentDetailed(bookingId, rawInput, actor)).booking;
+}
+
+export async function verifyOrganiserUpiPaymentDetailed(
+  bookingId: string,
+  rawInput: unknown,
+  actor: PaymentVerificationActor,
+  opts: VerifyPaymentOptions = {}
+): Promise<{ booking: BookingRecord; outcome: VerifyPaymentOutcome }> {
   await expireStaleUpiBookings();
   const input = verifyOrganiserPaymentSchema.parse(rawInput);
   const nowIso = new Date().toISOString();
@@ -603,6 +644,20 @@ export async function verifyOrganiserUpiPayment(
     const booking = store.bookings.find((b) => b.id === bookingId);
     if (!booking) throw new Error("Booking not found.");
     assertPaymentManagePermission(actor, booking.organizationId);
+    assertExpectedReference(input.expectedReferenceCode, booking.referenceCode);
+    if (opts.idempotent && input.decision === "APPROVE" && booking.status === "CONFIRMED") {
+      return {
+        booking: {
+          ...booking,
+          attendees: store.bookingAttendees.filter((a) => a.bookingId === booking.id),
+          tickets: store.tickets.filter((t) => t.bookingId === booking.id)
+        },
+        outcome: "ALREADY_CONFIRMED"
+      };
+    }
+    if (opts.idempotent && input.decision === "REJECT" && booking.status === "REJECTED") {
+      return { booking, outcome: "ALREADY_REJECTED" };
+    }
     if (booking.status !== "AWAITING_PAYMENT_VERIFICATION") {
       throw new Error(`Booking cannot be verified in state ${booking.status}.`);
     }
@@ -611,6 +666,18 @@ export async function verifyOrganiserUpiPayment(
     }
 
     if (input.decision === "APPROVE") {
+      if (booking.paymentSubmittedRef) {
+        assertExpectedUtr(input.expectedUtr, normalizeUtrReference(booking.paymentSubmittedRef));
+      } else if (input.organiserUtr && input.organiserUtr.trim()) {
+        const organiserUtr = normalizeUtrReference(input.organiserUtr);
+        if (findActiveUtrClaimInMemory(booking.organizationId, organiserUtr, { kind: "EVENT_TICKET", id: booking.id })) {
+          throw new Error(DUPLICATE_UTR_MESSAGE);
+        }
+        booking.paymentSubmittedRef = organiserUtr;
+        booking.paymentSubmittedAt = booking.paymentSubmittedAt ?? nowIso;
+      } else if (opts.requireUtr && booking.totalInr > 0) {
+        throw new Error(UTR_REQUIRED_MESSAGE);
+      }
       if (!canTransitionBookingStatus(booking.status, "CONFIRMED")) {
         throw new Error("Invalid booking state transition.");
       }
@@ -732,7 +799,7 @@ export async function verifyOrganiserUpiPayment(
         }
       });
 
-      return { ...booking, attendees, tickets };
+      return { booking: { ...booking, attendees, tickets }, outcome: "APPROVED" };
     }
 
     // REJECT -> release inventory once
@@ -775,7 +842,7 @@ export async function verifyOrganiserUpiPayment(
       }
     });
 
-    return booking;
+    return { booking, outcome: "REJECTED" };
   }
 
   await ensureSchemaBootstrapped(pool);
@@ -786,13 +853,45 @@ export async function verifyOrganiserUpiPayment(
     if (bRes.rowCount === 0) throw new Error("Booking not found.");
     const row = bRes.rows[0];
     assertPaymentManagePermission(actor, row.organization_id ? String(row.organization_id) : null);
+    assertExpectedReference(input.expectedReferenceCode, String(row.reference_code));
     const currentStatus = String(row.status);
+    if (
+      opts.idempotent &&
+      ((input.decision === "APPROVE" && currentStatus === "CONFIRMED") ||
+        (input.decision === "REJECT" && currentStatus === "REJECTED"))
+    ) {
+      await client.query("COMMIT");
+      const existing = (await listBookings({ eventId: String(row.event_id) })).find((b) => b.id === bookingId)!;
+      return { booking: existing, outcome: currentStatus === "CONFIRMED" ? "ALREADY_CONFIRMED" : "ALREADY_REJECTED" };
+    }
     if (currentStatus !== "AWAITING_PAYMENT_VERIFICATION") {
       throw new Error(`Booking cannot be verified in state ${currentStatus}.`);
     }
     const totalInr = Number(row.total_inr);
     if (input.expectedAmountInr !== undefined && input.expectedAmountInr !== totalInr) {
       throw new Error(`Payment amount mismatch: expected ₹${totalInr}, got ₹${input.expectedAmountInr}.`);
+    }
+    const pgOrgId = row.organization_id ? String(row.organization_id) : "";
+    let resolvedUtr: string | null = row.payment_submitted_ref
+      ? normalizeUtrReference(String(row.payment_submitted_ref))
+      : null;
+    if (input.decision === "APPROVE") {
+      if (resolvedUtr) {
+        assertExpectedUtr(input.expectedUtr, resolvedUtr);
+      } else if (input.organiserUtr && input.organiserUtr.trim()) {
+        const organiserUtr = normalizeUtrReference(input.organiserUtr);
+        await lockUtrForOrg(client, pgOrgId, organiserUtr);
+        if (await findActiveUtrClaim(client, pgOrgId, organiserUtr, { kind: "EVENT_TICKET", id: bookingId })) {
+          throw new Error(DUPLICATE_UTR_MESSAGE);
+        }
+        await client.query(
+          "UPDATE bookings SET payment_submitted_ref = $2, payment_submitted_at = COALESCE(payment_submitted_at, $3) WHERE id = $1",
+          [bookingId, organiserUtr, nowIso]
+        );
+        resolvedUtr = organiserUtr;
+      } else if (opts.requireUtr && totalInr > 0) {
+        throw new Error(UTR_REQUIRED_MESSAGE);
+      }
     }
 
     const itemRes = await client.query("SELECT * FROM booking_items WHERE booking_id = $1", [bookingId]);
@@ -841,9 +940,7 @@ export async function verifyOrganiserUpiPayment(
         }
       }
 
-      const paymentRef = row.payment_submitted_ref
-        ? normalizeUtrReference(String(row.payment_submitted_ref))
-        : `DIRECT-UPI-${Date.now()}`;
+      const paymentRef = resolvedUtr ?? `DIRECT-UPI-${Date.now()}`;
       await client.query(
         `UPDATE bookings SET
            status = 'CONFIRMED',
@@ -961,9 +1058,15 @@ export async function verifyOrganiserUpiPayment(
     });
 
     const all = await listBookings({ eventId: String(row.event_id) });
-    return all.find((b) => b.id === bookingId)!;
+    return {
+      booking: all.find((b) => b.id === bookingId)!,
+      outcome: input.decision === "APPROVE" ? "APPROVED" : "REJECTED"
+    };
   } catch (err) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => {});
+    if ((err as { code?: string } | null)?.code === "23505") {
+      throw new Error(DUPLICATE_UTR_MESSAGE);
+    }
     throw err;
   } finally {
     client.release();

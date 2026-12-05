@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import {
-  buildUpiAppDeepLink,
-  buildUpiPaymentRequest,
   calculatePriceBreakdown,
+  normalizeEventBookingPaymentStatus,
   formatInr,
   getTierAvailability,
   type BookingQuestion,
@@ -15,11 +13,12 @@ import {
   type PaymentState,
   type PublicOrganiserPaymentInfo,
   type PulseEvent,
-  type UpiPaymentRequest,
+  type DirectUpiPaymentInstructions,
   type Venue
 } from "@nightlifez/shared";
 import { VenueSectionMap } from "./VenueSectionMap";
 import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "./InlinePhoneOtpGate";
+import { DirectUpiPaymentPanel } from "./DirectUpiPaymentPanel";
 
 interface BookingFlowProps {
   event: PulseEvent;
@@ -66,29 +65,18 @@ export function BookingFlow({
   const [selectedPaymentChannel, setSelectedPaymentChannel] = useState<"DEMO_SANDBOX" | "ORGANISER_UPI">(
     productionMode ? "ORGANISER_UPI" : "DEMO_SANDBOX"
   );
-  const [upiTxRef, setUpiTxRef] = useState("");
   const [upiClaimToken, setUpiClaimToken] = useState<string | null>(null);
   const [walletToken, setWalletToken] = useState<string | null>(null);
-  const [upiQrDataUrl, setUpiQrDataUrl] = useState<string | null>(null);
-  const [upiClaimSaving, setUpiClaimSaving] = useState(false);
-  const [upiClaimMessage, setUpiClaimMessage] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<"upi" | "ref" | null>(null);
+  // Server-built manual Direct UPI instructions (amount, payee, reference, QR payload).
+  const [paymentInstructions, setPaymentInstructions] = useState<DirectUpiPaymentInstructions | null>(null);
   const [verifiedUser, setVerifiedUser] = useState<VerifiedPhoneUser | null>(null);
   const [showPhoneOtpGate, setShowPhoneOtpGate] = useState(false);
-  const [isAndroidMobile, setIsAndroidMobile] = useState(false);
-  const [isIosMobile, setIsIosMobile] = useState(false);
-  const [upiIntentPending, setUpiIntentPending] = useState(false);
-  const [returnedFromUpiApp, setReturnedFromUpiApp] = useState(false);
-  const [showUpiFallback, setShowUpiFallback] = useState(false);
   const [attendeeDrafts, setAttendeeDrafts] = useState<
     Record<number, { fullName?: string; email?: string; phone?: string; answers: Record<string, string | number | boolean | string[]> }>
   >({});
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const ua = window.navigator.userAgent || "";
-      setIsAndroidMobile(/Android/i.test(ua));
-      setIsIosMobile(/iPhone|iPad|iPod/i.test(ua));
       const sp = new URLSearchParams(window.location.search);
       const urlRef = sp.get("ref")?.trim();
       const cookieMatch = document.cookie.match(/(?:^|;\s*)nlz_ref_code=([^;]+)/);
@@ -148,31 +136,6 @@ export function BookingFlow({
       })
       .catch(() => {});
   }, [event.slug]);
-
-  useEffect(() => {
-    if (!upiIntentPending || typeof window === "undefined") return;
-    const markReturned = () => {
-      if (document.visibilityState === "visible") {
-        setReturnedFromUpiApp(true);
-      }
-    };
-    window.addEventListener("focus", markReturned);
-    document.addEventListener("visibilitychange", markReturned);
-    return () => {
-      window.removeEventListener("focus", markReturned);
-      document.removeEventListener("visibilitychange", markReturned);
-    };
-  }, [upiIntentPending]);
-
-  async function copyUpiField(value: string, field: "upi" | "ref") {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedField(field);
-      setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 2500);
-    } catch {
-      // Clipboard API unavailable in restricted headless contexts
-    }
-  }
 
   useEffect(() => {
     if (!activeHold) return;
@@ -402,6 +365,7 @@ export function BookingFlow({
       if (typeof json.claimToken === "string") {
         setUpiClaimToken(json.claimToken);
       }
+      setPaymentInstructions(json.paymentInstructions ?? null);
     } catch (err) {
       setPaymentState("FAILED");
       setSubmitError(err instanceof Error ? err.message : "Could not complete reservation");
@@ -415,86 +379,31 @@ export function BookingFlow({
     await executeBookingSubmission();
   }
 
-  async function handleSubmitUpiClaim(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitEventUtr(utr: string) {
     if (!confirmedBooking) return;
-    setUpiClaimSaving(true);
-    setUpiClaimMessage(null);
-    try {
-      const res = await fetch(`/api/bookings/${encodeURIComponent(confirmedBooking.id)}/upi-claim`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          claimedPaid: true,
-          transactionRef: upiTxRef.trim() || null,
-          expectedAmountInr: confirmedBooking.totalInr,
-          ...(upiClaimToken ? { claimToken: upiClaimToken } : {})
-        })
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error ?? "Could not submit UPI reference");
-      setConfirmedBooking(json.booking);
-      setUpiClaimMessage("Submitted for organiser verification. QR passes will issue once organiser confirms receipt.");
-    } catch (err) {
-      setUpiClaimMessage(err instanceof Error ? err.message : "Submission failed");
-    } finally {
-      setUpiClaimSaving(false);
-    }
-  }
-
-  // One validated UPI request per payment attempt: the QR payload, the Android
-  // `upi://pay` deep link and the iOS app-specific links are all derived from it,
-  // so they can never carry different parameters.
-  const upiRequest = useMemo<{ request: UpiPaymentRequest | null; error: string | null }>(() => {
-    if (
-      confirmedBooking?.status !== "AWAITING_PAYMENT_VERIFICATION" ||
-      !directUpiInfo?.upiId ||
-      !directUpiInfo?.payeeDisplayName
-    ) {
-      return { request: null, error: null };
-    }
-    try {
-      return {
-        request: buildUpiPaymentRequest({
-          upiId: directUpiInfo.upiId,
-          payeeName: directUpiInfo.payeeDisplayName,
-          amountInr: confirmedBooking.totalInr,
-          referenceCode: confirmedBooking.referenceCode
-        }),
-        error: null
-      };
-    } catch (err) {
-      return { request: null, error: err instanceof Error ? err.message : "UPI payment request is invalid." };
-    }
-  }, [confirmedBooking, directUpiInfo]);
-
-  useEffect(() => {
-    const uri = upiRequest.request?.uri;
-    if (!uri) {
-      setUpiQrDataUrl(null);
-      return;
-    }
-    let cancelled = false;
-    QRCode.toDataURL(uri, { width: 224, margin: 2, errorCorrectionLevel: "M" })
-      .then((url) => {
-        if (!cancelled) setUpiQrDataUrl(url);
+    const res = await fetch(`/api/bookings/${encodeURIComponent(confirmedBooking.id)}/upi-claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        claimedPaid: true,
+        transactionRef: utr,
+        // Consistency check only: the server compares this with its own booking total.
+        expectedAmountInr: confirmedBooking.totalInr,
+        ...(upiClaimToken ? { claimToken: upiClaimToken } : {})
       })
-      .catch(() => {
-        if (!cancelled) setUpiQrDataUrl(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [upiRequest]);
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error ?? "Could not submit the UTR.");
+    setConfirmedBooking(json.booking);
+  }
 
   if (confirmedBooking) {
     const isPendingApproval = confirmedBooking.status === "PENDING_APPROVAL";
     const isAwaitingUpi = confirmedBooking.status === "AWAITING_PAYMENT_VERIFICATION";
-    const isMobileUpiDevice = isAndroidMobile || isIosMobile;
+    const upiStatus = normalizeEventBookingPaymentStatus(confirmedBooking);
     const upiVerificationStepLabel = confirmedBooking.paymentSubmittedAt
-      ? "PAYMENT_CLAIMED · AWAITING_ORGANISER_VERIFICATION"
-      : "PENDING_PAYMENT · AWAITING UPI TRANSFER";
-    const upiUri = isAwaitingUpi ? upiRequest.request?.uri ?? null : null;
+      ? "PAYMENT SUBMITTED · AWAITING ORGANISER VERIFICATION"
+      : "AWAITING YOUR UPI PAYMENT";
 
     return (
       <div className={`mx-auto max-w-2xl rounded-3xl border bg-white p-6 shadow-sm sm:p-8 ${isPendingApproval || isAwaitingUpi ? "border-[#d97706]" : "border-[#16a34a]"}`}>
@@ -540,210 +449,26 @@ export function BookingFlow({
           </div>
         </div>
 
-        {isAwaitingUpi && directUpiInfo?.upiId ? (
-          <div className="mt-4 rounded-2xl border border-[#fde68a] bg-[#fffbeb] p-4" data-testid="direct-upi-panel">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#92400e]">
-                Direct-to-Organiser UPI Payment
-              </h3>
-              <span
-                className="rounded-full border border-amber-300 bg-white px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#92400e]"
-                data-testid="upi-verification-status"
-              >
-                {confirmedBooking.paymentSubmittedAt
-                  ? "PAYMENT_CLAIMED -> AWAITING_ORGANISER_VERIFICATION"
-                  : "PENDING_PAYMENT"}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-[#78350f]">
-              Your payment goes directly to the organiser&apos;s UPI account. nightlifez does not collect, hold, or route these funds.
-              Manual verification is required: passes issue only after the organiser confirms receipt in their bank/UPI app.
-            </p>
-            <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
-              {!isMobileUpiDevice ? (
-                <div className="shrink-0 rounded-xl border border-[#e4e6f0] bg-white p-2" data-testid="upi-qr-container">
-                  {upiQrDataUrl ? (
-                    <img
-                      src={upiQrDataUrl}
-                      alt={`UPI QR code for ${directUpiInfo.upiId}`}
-                      data-testid="upi-qr-img"
-                      className="h-32 w-32 rounded-lg"
-                    />
-                  ) : (
-                    <div className="flex h-32 w-32 items-center justify-center text-[11px] text-[#5e6473]">
-                      Generating QR...
-                    </div>
-                  )}
-                </div>
-              ) : null}
-              <div className="min-w-0 flex-1 space-y-2 text-xs text-[#111319]">
-                <p>
-                  <span className="font-semibold text-[#5e6473]">Payee:</span>{" "}
-                  <span className="font-bold">{directUpiInfo.payeeDisplayName}</span>
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[#5e6473]">UPI ID (VPA):</span>{" "}
-                  <span className="font-mono font-bold" data-testid="upi-vpa-display">{directUpiInfo.upiId}</span>
-                  <button
-                    type="button"
-                    onClick={() => void copyUpiField(directUpiInfo.upiId!, "upi")}
-                    data-testid="copy-upi-id-btn"
-                    className="rounded-lg border border-[#d97706]/40 bg-white px-2 py-0.5 text-[11px] font-bold text-[#92400e] hover:bg-[#fef3c7]"
-                  >
-                    {copiedField === "upi" ? "Copied UPI ID!" : "Copy UPI ID"}
-                  </button>
-                </div>
-                <p>
-                  <span className="font-semibold text-[#5e6473]">Amount:</span>{" "}
-                  <span className="font-bold">{formatInr(confirmedBooking.totalInr)}</span>
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[#5e6473]">Booking Ref:</span>{" "}
-                  <span className="font-mono font-bold" data-testid="upi-ref-display">{confirmedBooking.referenceCode}</span>
-                  <button
-                    type="button"
-                    onClick={() => void copyUpiField(confirmedBooking.referenceCode, "ref")}
-                    data-testid="copy-payment-ref-btn"
-                    className="rounded-lg border border-[#d97706]/40 bg-white px-2 py-0.5 text-[11px] font-bold text-[#92400e] hover:bg-[#fef3c7]"
-                  >
-                    {copiedField === "ref" ? "Copied Ref!" : "Copy Payment Reference"}
-                  </button>
-                </div>
-                {directUpiInfo.paymentInstructions ? (
-                  <p className="text-[#5e6473]">{directUpiInfo.paymentInstructions}</p>
-                ) : null}
-                {upiRequest.error ? (
-                  <p
-                    className="rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] font-semibold text-red-800"
-                    data-testid="upi-request-error"
-                    role="alert"
-                  >
-                    UPI payment link unavailable: {upiRequest.error} Contact the organiser before paying.
-                  </p>
-                ) : null}
-                {upiUri ? (
-                  <div className="space-y-2 pt-1">
-                    <a
-                      href={upiUri}
-                      data-testid="upi-deep-link"
-                      onClick={() => setUpiIntentPending(true)}
-                      className={`inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-xs font-bold text-white transition ${
-                        isMobileUpiDevice
-                          ? "w-full bg-[#5b3df5] text-sm shadow-sm hover:bg-[#4b2fe0]"
-                          : "bg-[#111319] hover:bg-[#2a2e39]"
-                      }`}
-                    >
-                      {isMobileUpiDevice
-                        ? upiIntentPending
-                          ? `Retry Pay with UPI (${formatInr(confirmedBooking.totalInr)})`
-                          : `Pay with UPI (${formatInr(confirmedBooking.totalInr)})`
-                        : `Open UPI App (${formatInr(confirmedBooking.totalInr)})`}
-                    </a>
-                    {isIosMobile && upiRequest.request ? (
-                      <div className="flex flex-wrap gap-1.5" data-testid="ios-upi-apps">
-                        <a
-                          href={buildUpiAppDeepLink(upiRequest.request, "GOOGLE_PAY")}
-                          onClick={() => setUpiIntentPending(true)}
-                          className="rounded-lg border border-[#e4e6f0] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111319]"
-                        >
-                          Google Pay
-                        </a>
-                        <a
-                          href={buildUpiAppDeepLink(upiRequest.request, "PHONEPE")}
-                          onClick={() => setUpiIntentPending(true)}
-                          className="rounded-lg border border-[#e4e6f0] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111319]"
-                        >
-                          PhonePe
-                        </a>
-                        <a
-                          href={buildUpiAppDeepLink(upiRequest.request, "PAYTM")}
-                          onClick={() => setUpiIntentPending(true)}
-                          className="rounded-lg border border-[#e4e6f0] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111319]"
-                        >
-                          Paytm
-                        </a>
-                      </div>
-                    ) : null}
-                    {upiIntentPending ? (
-                      <div
-                        className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs text-indigo-950"
-                        data-testid="upi-intent-pending"
-                      >
-                        <p className="font-semibold">
-                          {returnedFromUpiApp
-                            ? "Returned from UPI App — Payment is still PENDING Verification (does not auto-confirm tickets)."
-                            : "Pending Manual Verification — Returning from UPI app does not auto-confirm tickets."}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-600">
-                          {isMobileUpiDevice
-                            ? "If you completed payment in your UPI app, submit your 12-digit UTR reference below for organiser review. If no UPI app opened, or the app declined the payment (for example a \"bank limit\" message, with no money debited), copy the organiser UPI ID above and pay the exact amount manually."
-                            : "After paying in your UPI app, submit your 12-digit UTR reference below so the organiser can verify credit and issue your passes."}
-                        </p>
-                      </div>
-                    ) : null}
-                    {isMobileUpiDevice ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowUpiFallback((v) => !v)}
-                        data-testid="upi-fallback-toggle"
-                        className="text-[11px] font-semibold text-[#5b3df5] underline"
-                      >
-                        {showUpiFallback ? "Hide alternate UPI payment instructions" : "No UPI app opened? Show manual UPI ID & instructions"}
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-
-            {isMobileUpiDevice && showUpiFallback ? (
-              <div className="mt-3 rounded-xl border border-[#e4e6f0] bg-white p-3 text-xs text-slate-700" data-testid="upi-fallback-panel">
-                <p className="font-semibold text-[#111322]">Manual UPI Transfer Fallback</p>
-                <p className="mt-1">
-                  Open GPay, PhonePe, Paytm, or BHIM manually, pay <strong>{formatInr(confirmedBooking.totalInr)}</strong> to{" "}
-                  <span className="font-mono font-bold">{directUpiInfo.upiId}</span> with note{" "}
-                  <span className="font-mono">{confirmedBooking.referenceCode}</span>, then submit your 12-digit UTR below.
-                </p>
-              </div>
-            ) : null}
-
-            <form onSubmit={handleSubmitUpiClaim} className="mt-4 space-y-2 border-t border-[#fde68a] pt-3">
-              <label className="block text-xs font-bold text-[#111319]">
-                UPI Transaction / UTR Reference (6+ alphanumeric characters)
-                <input
-                  type="text"
-                  required
-                  minLength={6}
-                  value={upiTxRef}
-                  onChange={(e) => setUpiTxRef(e.target.value)}
-                  placeholder="e.g. UTR412983746512"
-                  maxLength={64}
-                  data-testid="upi-utr-input"
-                  className="mt-1 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-xs font-mono text-[#111319]"
-                />
-              </label>
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={upiClaimSaving}
-                  data-testid="ive-paid-btn"
-                  className="rounded-xl bg-[#d97706] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#b45309] disabled:opacity-60"
-                >
-                  {upiClaimSaving ? "Submitting..." : "I've Paid — Notify Organiser"}
-                </button>
-                {confirmedBooking.paymentSubmittedAt ? (
-                  <span className="text-xs font-semibold text-[#92400e]">
-                    Claim submitted {confirmedBooking.paymentSubmittedRef ? `(Ref: ${confirmedBooking.paymentSubmittedRef})` : ""} · Pending organiser check
-                  </span>
-                ) : null}
-              </div>
-              {upiClaimMessage ? (
-                <p className="text-xs font-semibold text-[#92400e]" data-testid="upi-claim-message">
-                  {upiClaimMessage}
-                </p>
-              ) : null}
-            </form>
+        {isAwaitingUpi && paymentInstructions ? (
+          <div data-testid="direct-upi-panel">
+            <DirectUpiPaymentPanel
+              instructions={paymentInstructions}
+              status={upiStatus}
+              productNoun="tickets"
+              submittedUtr={confirmedBooking.paymentSubmittedRef ?? null}
+              onSubmitUtr={submitEventUtr}
+              testIdPrefix="upi"
+            />
           </div>
+        ) : isAwaitingUpi ? (
+          <p
+            className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800"
+            role="alert"
+            data-testid="upi-config-error"
+          >
+            Payment details for this organiser are unavailable right now. Do not pay yet: contact the organiser
+            with booking reference {confirmedBooking.referenceCode}.
+          </p>
         ) : null}
 
         {confirmedBooking.tickets && confirmedBooking.tickets.length > 0 ? (

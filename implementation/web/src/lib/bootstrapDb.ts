@@ -1044,13 +1044,42 @@ CREATE TABLE IF NOT EXISTS ops_events (
 );
 CREATE INDEX IF NOT EXISTS idx_ops_events_category ON ops_events (category, created_at DESC);
 
+-- Phase 1 direct organiser UPI (2026-12-05): claim/verification audit columns for
+-- memberships and trip advances, the payable amount captured at request time, and
+-- indexes for the unified organiser payment inbox. Additive and idempotent only.
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS amount_inr INTEGER;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS payment_submitted_at TIMESTAMPTZ;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS payment_verified_at TIMESTAMPTZ;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS payment_verified_by TEXT;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS payment_rejection_reason TEXT;
+ALTER TABLE trip_bookings ADD COLUMN IF NOT EXISTS payment_submitted_at TIMESTAMPTZ;
+ALTER TABLE trip_bookings ADD COLUMN IF NOT EXISTS payment_verified_at TIMESTAMPTZ;
+ALTER TABLE trip_bookings ADD COLUMN IF NOT EXISTS payment_verified_by TEXT;
+ALTER TABLE trip_bookings ADD COLUMN IF NOT EXISTS payment_rejection_reason TEXT;
+CREATE INDEX IF NOT EXISTS idx_bookings_upi_inbox
+  ON bookings (organization_id, status, payment_submitted_at DESC)
+  WHERE payment_channel = 'ORGANISER_UPI';
+CREATE INDEX IF NOT EXISTS idx_bookings_org_utr_lookup
+  ON bookings (organization_id, LOWER(BTRIM(payment_submitted_ref)))
+  WHERE payment_submitted_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_memberships_upi_inbox
+  ON memberships (organization_id, status, payment_submitted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memberships_org_utr_lookup
+  ON memberships (organization_id, LOWER(BTRIM(upi_tx_ref)))
+  WHERE upi_tx_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_trip_bookings_upi_inbox
+  ON trip_bookings (organization_id, payment_status, payment_submitted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_trip_bookings_org_utr_lookup
+  ON trip_bookings (organization_id, LOWER(BTRIM(upi_tx_ref)))
+  WHERE upi_tx_ref IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-04-p0-v4";
+export const SCHEMA_VERSION = "nlz-2026-12-05-phase1-direct-upi-v1";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;

@@ -3,13 +3,15 @@
 import QRCode from "qrcode";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  buildUpiAppDeepLink,
   formatInr,
+  normalizeMembershipPaymentStatus,
   SEED_CITIES,
+  type DirectUpiPaymentInstructions,
   type MembershipPlan,
   type MembershipRecord
 } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { DirectUpiPaymentPanel } from "@/components/DirectUpiPaymentPanel";
 import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "@/components/InlinePhoneOtpGate";
 
 function DownloadableAccessPass({ m }: { m: MembershipRecord }) {
@@ -63,16 +65,9 @@ export default function ExclusiveAccessPage() {
   const [checkoutPlan, setCheckoutPlan] = useState<MembershipPlan | null>(null);
   const [createdOrder, setCreatedOrder] = useState<{
     membership: MembershipRecord;
-    upiUri: string | null;
-    payeeName?: string | null;
-    upiId?: string | null;
+    /** Server-built manual Direct UPI instructions; null for free or demo passes. */
+    paymentInstructions: DirectUpiPaymentInstructions | null;
   } | null>(null);
-  const [upiQrUrl, setUpiQrUrl] = useState<string | null>(null);
-  const [isAndroidMobile, setIsAndroidMobile] = useState(false);
-  const [isIosMobile, setIsIosMobile] = useState(false);
-  const [upiIntentPending, setUpiIntentPending] = useState(false);
-  const [copiedField, setCopiedField] = useState<"upi" | "ref" | null>(null);
-  const [upiTxRef, setUpiTxRef] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,11 +90,6 @@ export default function ExclusiveAccessPage() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const ua = window.navigator.userAgent || "";
-      setIsAndroidMobile(/Android/i.test(ua));
-      setIsIosMobile(/iPhone|iPad|iPod/i.test(ua));
-    }
     void loadData();
     fetch("/api/auth/me", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -116,16 +106,6 @@ export default function ExclusiveAccessPage() {
       })
       .catch(() => {});
   }, [loadData]);
-
-  useEffect(() => {
-    if (!createdOrder?.upiUri) {
-      setUpiQrUrl(null);
-      return;
-    }
-    QRCode.toDataURL(createdOrder.upiUri, { width: 200, margin: 1 })
-      .then((u) => setUpiQrUrl(u))
-      .catch(() => setUpiQrUrl(null));
-  }, [createdOrder?.upiUri]);
 
   const categories = useMemo(() => {
     return Array.from(new Set(plans.map((p) => p.category || "Nightlife & Social")));
@@ -165,7 +145,7 @@ export default function ExclusiveAccessPage() {
           }
           throw new Error(data.error ?? "Unable to join Exclusive Access.");
         }
-        setCreatedOrder(data);
+        setCreatedOrder({ membership: data.membership, paymentInstructions: data.paymentInstructions ?? null });
         setPendingPlanId(null);
         setNotice(
           data.membership?.status === "ACTIVE"
@@ -182,30 +162,17 @@ export default function ExclusiveAccessPage() {
     [loadData]
   );
 
-  async function submitUpiClaim(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitMembershipUtr(utr: string) {
     if (!createdOrder?.membership?.referenceCode) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/exclusive-access", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          referenceCode: createdOrder.membership.referenceCode,
-          upiTxRef
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not submit UPI claim.");
-      setNotice("UTR submitted. Organiser verification will unlock your private community links.");
-      setUpiTxRef("");
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "UTR submission failed.");
-    } finally {
-      setBusy(false);
-    }
+    const res = await fetch("/api/exclusive-access", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ referenceCode: createdOrder.membership.referenceCode, upiTxRef: utr })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? "Could not submit the UTR.");
+    if (data.membership) setCreatedOrder({ ...createdOrder, membership: data.membership });
+    await loadData();
   }
 
   return (
@@ -352,126 +319,16 @@ export default function ExclusiveAccessPage() {
                   ))}
                 </div>
               </div>
-            ) : createdOrder.upiUri ? (
-              <div className="mt-4 space-y-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                  {!isAndroidMobile && !isIosMobile && upiQrUrl ? (
-                    <img
-                      src={upiQrUrl}
-                      alt="UPI Payment QR"
-                      data-testid="exclusive-upi-qr"
-                      className="h-32 w-32 rounded-xl border border-slate-200 bg-white p-2"
-                    />
-                  ) : null}
-                  <div className="space-y-2 text-xs text-slate-800">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span>
-                        <strong>Payee:</strong> {createdOrder.payeeName} (
-                        <span className="font-mono font-bold">{createdOrder.upiId}</span>)
-                      </span>
-                      {createdOrder.upiId ? (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(createdOrder.upiId!);
-                              setCopiedField("upi");
-                              setTimeout(() => setCopiedField(null), 2000);
-                            } catch {}
-                          }}
-                          className="rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-bold text-amber-900"
-                        >
-                          {copiedField === "upi" ? "Copied UPI ID!" : "Copy UPI ID"}
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span>
-                        <strong>Reference:</strong>{" "}
-                        <span className="font-mono font-bold">{createdOrder.membership.referenceCode}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(createdOrder.membership.referenceCode);
-                            setCopiedField("ref");
-                            setTimeout(() => setCopiedField(null), 2000);
-                          } catch {}
-                        }}
-                        className="rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-bold text-amber-900"
-                      >
-                        {copiedField === "ref" ? "Copied Ref!" : "Copy Payment Reference"}
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <a
-                        href={createdOrder.upiUri}
-                        onClick={() => setUpiIntentPending(true)}
-                        data-testid="exclusive-upi-intent"
-                        className="inline-block rounded-xl bg-[#5b3df5] px-4 py-2.5 text-xs font-bold text-white"
-                      >
-                        {isAndroidMobile || isIosMobile
-                          ? upiIntentPending
-                            ? "Retry Pay with UPI"
-                            : "Pay with UPI"
-                          : "Open UPI Payment App"}
-                      </a>
-                      {isIosMobile ? (
-                        <>
-                          <a
-                            href={buildUpiAppDeepLink(createdOrder.upiUri, "GOOGLE_PAY")}
-                            onClick={() => setUpiIntentPending(true)}
-                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
-                          >
-                            GPay
-                          </a>
-                          <a
-                            href={buildUpiAppDeepLink(createdOrder.upiUri, "PHONEPE")}
-                            onClick={() => setUpiIntentPending(true)}
-                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
-                          >
-                            PhonePe
-                          </a>
-                          <a
-                            href={buildUpiAppDeepLink(createdOrder.upiUri, "PAYTM")}
-                            onClick={() => setUpiIntentPending(true)}
-                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-bold"
-                          >
-                            Paytm
-                          </a>
-                        </>
-                      ) : null}
-                    </div>
-                    {upiIntentPending ? (
-                      <p className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-[11px] font-semibold text-indigo-950">
-                        Pending verification — returning from your UPI app does not auto-activate your Exclusive Access pass. Enter your 12-digit UTR below.
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-                <form onSubmit={submitUpiClaim} className="flex flex-wrap gap-2">
-                  <input
-                    type="text"
-                    required
-                    minLength={6}
-                    value={upiTxRef}
-                    onChange={(e) => setUpiTxRef(e.target.value)}
-                    placeholder="Enter 12-digit UPI UTR reference"
-                    className="min-w-[220px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="rounded-xl bg-[#111322] px-4 py-2 text-xs font-bold text-white"
-                  >
-                    Submit UPI Ref (Manual Review)
-                  </button>
-                </form>
-                <p className="text-[11px] font-medium text-amber-900">
-                  Direct UPI Only — Manual verification required: protected group links unlock only after the organiser verifies credit in their bank/UPI app.
-                </p>
-              </div>
+            ) : createdOrder.paymentInstructions ? (
+              <DirectUpiPaymentPanel
+                instructions={createdOrder.paymentInstructions}
+                status={normalizeMembershipPaymentStatus(createdOrder.membership)}
+                productNoun="Exclusive Access pass and private community links"
+                submittedUtr={createdOrder.membership.upiTxRef ?? null}
+                rejectionReason={createdOrder.membership.paymentRejectionReason ?? null}
+                onSubmitUtr={submitMembershipUtr}
+                testIdPrefix="exclusive-upi"
+              />
             ) : createdOrder.membership.status === "PENDING_PAYMENT" ? (
               <div
                 className="mt-4 rounded-2xl border border-amber-300 bg-white p-4 text-xs text-amber-900"

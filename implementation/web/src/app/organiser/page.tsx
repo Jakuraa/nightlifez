@@ -28,6 +28,7 @@ import {
   OrganiserStorefrontPanel
 } from "@/components/OrganiserMilestonePanel";
 import { OrganiserPaymentsPanel } from "@/components/OrganiserPaymentsPanel";
+import { OrganiserPaymentInbox } from "@/components/OrganiserPaymentInbox";
 import { AnalyticsReportsPanel } from "@/components/organizer-os/AnalyticsReportsPanel";
 import { AttendeeCrmPanel } from "@/components/organizer-os/AttendeeCrmPanel";
 import { CampaignStudioPanel } from "@/components/organizer-os/CampaignStudioPanel";
@@ -833,7 +834,13 @@ export default function OrganiserPortalPage() {
                 </div>
 
                 {ticketSubTab === "payments" ? (
-                  <OrganiserPaymentsPanel org={activeOrg} onUpdated={async (msg) => { setNotice(msg); await loadOverview(); }} />
+                  <div className="space-y-6">
+                    <OrganiserPaymentInbox
+                      organizationId={activeOrg.id}
+                      onDecision={async (msg) => { setNotice(msg); await loadOverview(); }}
+                    />
+                    <OrganiserPaymentsPanel org={activeOrg} onUpdated={async (msg) => { setNotice(msg); await loadOverview(); }} />
+                  </div>
                 ) : ticketSubTab === "approvals" ? (
                   <OrganiserApprovalsPanel onUpdated={async (msg) => { setNotice(msg); await loadOverview(); }} />
                 ) : ticketSubTab === "guests" ? (
