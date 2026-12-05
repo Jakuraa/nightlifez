@@ -4,7 +4,11 @@
  *   E2E_BASE_URL=http://127.0.0.1:3100 node tests/e2e-phase1-direct-upi.mjs
  *
  * Optional: E2E_SCREENSHOT_DIR (default: <os tmp>/nlz-phase1-e2e),
- *           E2E_VERCEL_BYPASS (Vercel deployment-protection bypass secret for Preview URLs).
+ *           E2E_VERCEL_BYPASS (Vercel deployment-protection bypass secret for Preview URLs), or
+ *           E2E_VERCEL_SHARE_URL (a temporary Vercel share link for the Preview; sets the access cookie).
+ *
+ * Teardown restores the organiser's original payment profile and archives the pass plan it
+ * created, even on failure. The trip it creates stays (trips have no unpublish action).
  *
  * Covers: organiser UPI onboarding; event-ticket buyer on desktop (large QR decoded
  * and checked) and mobile (copy-first, clipboard verified); Exclusive Access pass
@@ -24,6 +28,7 @@ import { launchPortableChromium } from "./e2e-browser.mjs";
 const BASE_URL = (process.env.E2E_BASE_URL || "http://127.0.0.1:3100").replace(/\/$/, "");
 const SHOTS = process.env.E2E_SCREENSHOT_DIR || path.join(os.tmpdir(), "nlz-phase1-e2e");
 const BYPASS = process.env.E2E_VERCEL_BYPASS?.trim();
+const SHARE_URL = process.env.E2E_VERCEL_SHARE_URL?.trim(); // e.g. https://<preview>/?_vercel_share=…
 const EVENT_SLUG = process.env.E2E_EVENT_SLUG || "solstice-soundwave-bengaluru-2026";
 const ORG_ID = "org-nightlifez-originals";
 const RUN = Date.now().toString(36).toUpperCase();
@@ -50,9 +55,22 @@ const log = (msg) => {
 async function newContext(browser, opts = {}) {
   const extraHTTPHeaders = BYPASS ? { "x-vercel-protection-bypass": BYPASS, "x-vercel-set-bypass-cookie": "true" } : undefined;
   const ctx = await browser.newContext({ ...opts, extraHTTPHeaders });
+  ctx.setDefaultNavigationTimeout(60000); // remote Previews can cold-start serverless functions
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(BASE_URL).origin });
   ctx.on("page", (p) => openPages.push(p));
+  if (SHARE_URL) {
+    // Vercel-protected Preview: opening the share link sets the deployment-access cookie for this context.
+    const p = await ctx.newPage();
+    await p.goto(SHARE_URL, { waitUntil: "domcontentloaded" });
+    await p.close();
+  }
   return ctx;
+}
+
+// Wait for the network to go quiet, but don't hang on hosts whose injected scripts
+// (e.g. the Vercel Preview toolbar) keep long-lived connections open.
+async function settle(page) {
+  await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
 }
 
 async function shot(page, name) {
@@ -62,7 +80,7 @@ async function shot(page, name) {
 }
 
 async function loginWithPhoneOtp(page, phone) {
-  await page.goto(`${BASE_URL}/account`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE_URL}/account`, { waitUntil: "load" }); await settle(page);
   await page.locator("#nlz-phone-input").fill(phone);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   const otp = await page.getByTestId("preview-synthetic-otp").innerText();
@@ -87,7 +105,7 @@ async function decodeQrImg(locator) {
 
 /** Event checkout up to the Direct UPI panel. Returns { referenceCode, bookingId? }. */
 async function bookEventToPanel(page, { name, email, phone }) {
-  await page.goto(`${BASE_URL}/events/${EVENT_SLUG}/book`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE_URL}/events/${EVENT_SLUG}/book`, { waitUntil: "load" }); await settle(page);
   await page.getByRole("button", { name: "1", exact: true }).click();
   await page.getByRole("button", { name: "Proceed", exact: true }).click();
   await page.getByPlaceholder("Asha Rao").fill(name);
@@ -122,7 +140,7 @@ async function decide(page, body) {
 }
 
 async function openInbox(page) {
-  await page.goto(`${BASE_URL}/organiser`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE_URL}/organiser`, { waitUntil: "load" }); await settle(page);
   await page.getByRole("button", { name: /^payments$/i }).first().click();
   await page.getByTestId("payment-inbox").waitFor({ timeout: 15000 });
 }
@@ -158,11 +176,19 @@ async function approveViaDialog(page, row, { screenshot } = {}) {
 async function main() {
   const browser = await launchPortableChromium();
   const utrs = { evtDesktop: `${RUN}D1`.padEnd(12, "7"), evtMobile: `${RUN}M2`.padEnd(12, "8"), pass: `${RUN}P3`.padEnd(12, "5"), trip: `${RUN}T4`.padEnd(12, "6") };
+  // Teardown state: the organiser's original payment profile and the plan this run creates,
+  // so a shared Preview database is left as it was found (restored even on failure).
+  let org = null;
+  let originalProfile = null;
+  let createdPlanId = null;
   try {
     // ── 1. Organiser onboarding: configure Direct UPI ───────────────────────────
     const orgCtx = await newContext(browser, { viewport: { width: 1366, height: 900 } });
-    const org = await orgCtx.newPage();
+    org = await orgCtx.newPage();
     await loginWithPhoneOtp(org, "9876500005");
+    const profRes = await org.request.get(`${BASE_URL}/api/organiser/organizations/${ORG_ID}/payment-profile`);
+    assert.equal(profRes.status(), 200, await profRes.text());
+    originalProfile = (await profRes.json()).profile ?? { upiEnabled: false };
     await openInbox(org);
     await org.getByLabel(/Enable Direct UPI Payments at Checkout/i).check();
     await org.getByLabel(/UPI ID \(VPA\)/i).fill(UPI_ID);
@@ -187,6 +213,7 @@ async function main() {
     });
     assert.equal(planRes.status(), 201, await planRes.text());
     const plan = (await planRes.json()).plan;
+    createdPlanId = plan.id;
     const tripRes = await org.request.post(`${BASE_URL}/api/organiser/trips`, {
       data: {
         organizationId: ORG_ID,
@@ -289,7 +316,7 @@ async function main() {
     // ── 4. Exclusive Access pass — Android buyer ────────────────────────────────
     const passCtx = await newContext(browser, { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, userAgent: ANDROID_UA });
     const passPage = await passCtx.newPage();
-    await passPage.goto(`${BASE_URL}/exclusive-access`, { waitUntil: "networkidle" });
+    await passPage.goto(`${BASE_URL}/exclusive-access`, { waitUntil: "load" }); await settle(passPage);
     await passPage.getByTestId(`join-plan-${plan.id}`).click();
     await passPage.getByTestId("exclusive-otp-phone-input").fill(BUYER_PASS);
     await passPage.getByTestId("exclusive-otp-send-btn").click();
@@ -307,7 +334,7 @@ async function main() {
     // ── 5. Trip advance — desktop buyer ─────────────────────────────────────────
     const tripCtx = await newContext(browser, { viewport: { width: 1280, height: 900 } });
     const tripPage = await tripCtx.newPage();
-    await tripPage.goto(`${BASE_URL}/trips`, { waitUntil: "networkidle" });
+    await tripPage.goto(`${BASE_URL}/trips`, { waitUntil: "load" }); await settle(tripPage);
     const card = tripPage.locator("div.rounded-2xl", { hasText: trip.title }).last();
     await card.getByRole("button", { name: "Book Seat" }).click();
     await tripPage.getByPlaceholder("Full Name").fill("Trip Buyer");
@@ -339,9 +366,11 @@ async function main() {
     log("UTR already used on an event ticket is refused on an Exclusive Access pass (cross-module duplicate)");
 
     // ── 6. Permission boundaries ────────────────────────────────────────────────
-    const anon = await browser.newContext(BYPASS ? { extraHTTPHeaders: { "x-vercel-protection-bypass": BYPASS } } : {});
+    const anon = await newContext(browser); // no NIGHTLIFEZ session; deployment access only
     const anonInbox = await anon.request.get(`${BASE_URL}/api/organiser/payment-inbox?organizationId=${ORG_ID}`);
     assert.equal(anonInbox.status(), 401);
+    // Must be the app's own 401 (JSON), not a hosting-level protection wall.
+    assert.match(anonInbox.headers()["content-type"] ?? "", /application\/json/, "401 must come from the NIGHTLIFEZ API");
     const anonDecide = await anon.request.post(`${BASE_URL}/api/organiser/payment-inbox/decision`, { data: { kind: "EVENT_TICKET", id: "x", decision: "APPROVE" } });
     assert.ok([401, 404].includes(anonDecide.status()));
     await anon.close();
@@ -447,15 +476,13 @@ async function main() {
     log("inbox status filter (CONFIRMED) lists verified claims; inbox renders on a 390px phone");
 
     // Buyer sees the confirmed state and tickets.
-    await desk.reload({ waitUntil: "networkidle" });
-    await shot(desk, "11-buyer-after-verification");
-
-    // Restore: turn Direct UPI off so other e2e suites keep their baseline.
-    await org.setViewportSize({ width: 1366, height: 900 });
-    await org.getByTestId("inbox-status-filter").selectOption("");
-    await org.getByLabel(/Enable Direct UPI Payments at Checkout/i).uncheck();
-    await org.getByRole("button", { name: /Save Payment Settings/i }).click();
-    await org.getByText(/Direct UPI settings saved/i).waitFor({ timeout: 15000 });
+    await desk.goto(`${BASE_URL}/bookings`, { waitUntil: "load" }); await settle(desk);
+    const deskBadge = desk.getByTestId(`booking-status-badge-${evtD.referenceCode}`);
+    await deskBadge.waitFor({ timeout: 15000 });
+    assert.match(await deskBadge.innerText(), /PAYMENT VERIFIED/i, "buyer wallet shows the verified booking");
+    await desk.getByTestId(`booking-card-${evtD.referenceCode}`).scrollIntoViewIfNeeded();
+    await shot(desk, "11-buyer-wallet-after-verification");
+    log(`buyer wallet shows ${evtD.referenceCode} as PAID / PAYMENT VERIFIED after organiser verification`);
 
     console.log(`\nPhase 1 Direct UPI E2E PASSED against ${BASE_URL} (${evidence.length} checks). Screenshots: ${SHOTS}`);
   } catch (err) {
@@ -465,8 +492,46 @@ async function main() {
       if (p.isClosed()) continue;
       await p.screenshot({ path: path.join(SHOTS, `failure-${++i}.png`), fullPage: true }).catch(() => {});
     }
+    console.error("Phase 1 Direct UPI E2E check failed (teardown follows):", err?.message ?? err);
     throw err;
   } finally {
+    if (org && !org.isClosed()) {
+      // Teardown never throws: a teardown error must not mask the original failure.
+      // Each request is retried, because a shared Preview must be left as it was found.
+      const attempt = async (label, fn) => {
+        for (let i = 1; i <= 3; i++) {
+          try {
+            const r = await fn();
+            console.log(`  teardown: ${label} (HTTP ${r.status()})`);
+            if (r.ok()) return;
+          } catch (e) {
+            console.log(`  teardown: ${label} attempt ${i} failed: ${e?.message?.split("\n")[0]}`);
+          }
+        }
+        console.log(`  teardown: ${label} NOT CONFIRMED. Check and restore it manually.`);
+      };
+      if (originalProfile) {
+        await attempt(`organiser payment profile restored (upiEnabled=${Boolean(originalProfile.upiEnabled)})`, () =>
+          org.request.put(`${BASE_URL}/api/organiser/organizations/${ORG_ID}/payment-profile`, {
+            timeout: 60000,
+            data: {
+              upiEnabled: Boolean(originalProfile.upiEnabled),
+              upiId: originalProfile.upiId ?? undefined,
+              payeeDisplayName: originalProfile.payeeDisplayName ?? undefined,
+              paymentInstructions: originalProfile.paymentInstructions ?? undefined
+            }
+          })
+        );
+      }
+      if (createdPlanId) {
+        await attempt("e2e pass plan archived", () =>
+          org.request.patch(`${BASE_URL}/api/organiser/exclusive-access`, {
+            timeout: 60000,
+            data: { organizationId: ORG_ID, planId: createdPlanId, planAction: "ARCHIVE" }
+          })
+        );
+      }
+    }
     await browser.close();
   }
 }

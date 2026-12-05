@@ -88,6 +88,7 @@ Every approval runs in one transaction. It row-locks the record, checks the stat
 | `E2E_BASE_URL` | Server under test (default `http://127.0.0.1:3100`). |
 | `E2E_SCREENSHOT_DIR` | Where Phase 1 screenshots are written. |
 | `E2E_VERCEL_BYPASS` | Optional Vercel protection-bypass token, sent as `x-vercel-protection-bypass` when testing a protected Preview. |
+| `E2E_VERCEL_SHARE_URL` | Alternative to the bypass token: a temporary Vercel share link (`…/?_vercel_share=…`). Each browser context opens it once to get the deployment-access cookie. Never commit the link. |
 | `E2E_EVENT_SLUG` | Event used for checkout (default `solstice-soundwave-bengaluru-2026`). |
 
 `PAYMENT_WEBHOOK_SECRET` keeps its existing meaning. Webhooks are verified and recorded, but they no longer confirm anything.
@@ -101,10 +102,45 @@ Every approval runs in one transaction. It row-locks the record, checks the stat
 | `web/tests/phase1-direct-upi.test.ts` (10) | In-memory: instructions (UPI ID, payee, exact amount, reference; none when unconfigured or ₹0), zero or fractional payment orders refused, no tickets before approval, exactly-once issuance and idempotent replay, rejection releases the UTR, expiry (claimed bookings never expire), pass and trip ownership and one-time activation, cross-module duplicate UTR, org boundaries, and inbox search, filters, sort and pagination at volume. |
 | `web/tests/phase1-direct-upi-pg.test.ts` (8) | PostgreSQL: concurrent approvals issue, activate or credit exactly once (events, passes, trips), approve racing reject, one UTR claimed concurrently across three modules (one succeeds), claimed-booking expiry, inbox SQL (filters, search, sort, pagination, summary, facets, duplicate flags, org isolation). |
 | `web/tests/phase2-11-features.test.ts` (updated) | A signed `payment.captured` webhook leaves the membership pending. Only claim plus organiser ACTIVATE activates it. Readiness is `MANUAL_UTR_REVIEW`. |
-| `web/tests/e2e-phase1-direct-upi.mjs` (17 checks) | Playwright, buyer → organiser on events, passes and trips. Desktop and mobile layouts, clipboard contents, QR decode, untruncated UPI ID, forged trip claim → 403, cross-module duplicate UTR, permission matrix (anonymous 401, attendee 403, venue staff 403), decision guards (no bank confirmation → 400, wrong amount or reference → 409), approve through the dialog, replay → `ALREADY_CONFIRMED` with the ticket count unchanged, reject with a reason, no horizontal overflow on a 390px phone, 11 screenshots. |
+| `web/tests/e2e-phase1-direct-upi.mjs` (18 checks) | Playwright, buyer → organiser on events, passes and trips. Desktop and mobile layouts, clipboard contents, QR decode, untruncated UPI ID, forged trip claim → 403, cross-module duplicate UTR, permission matrix (anonymous 401, attendee 403, venue staff 403), decision guards (no bank confirmation → 400, wrong amount or reference → 409), approve through the dialog, replay → `ALREADY_CONFIRMED` with the ticket count unchanged, reject with a reason, no horizontal overflow on a 390px phone, buyer wallet shows PAID / PAYMENT VERIFIED, 11 screenshots. |
 | Updated e2e: `e2e-milestone2-upi`, `e2e-phase2-11`, `e2e-organizer-os` | Moved from the removed intent-first UI and one-click verify to the copy-first panel and inbox dialog. They still assert that nothing confirms before organiser verification. |
 
 CI (`.github/workflows/ci.yml`) now also runs `phase1-direct-upi-pg.test.ts` and `e2e-phase1-direct-upi.mjs`.
+
+### Vercel Preview run (2026-12-05)
+
+`e2e-phase1-direct-upi.mjs` passed **18/18** against the PR's Preview deployment `nightlifez-6uxnpx3wb-jakuraa.vercel.app` (app code as in commit `c764cc9`, PostgreSQL-backed, `productionMode:false`). The full log is in [`qa/phase1-direct-upi/preview-e2e-run.log`](qa/phase1-direct-upi/preview-e2e-run.log).
+
+Before running, I confirmed that Preview and Production use **different databases**:
+- `DATABASE_URL` has separate Preview and Production entries.
+- The public plan listings differ: Production shows 1 plan and the Preview shows 4 different ones.
+
+Five attempts were run. Two passed in full: the 17-check version, and this 18-check version that adds the wallet check. Three stopped early on network timeouts between the test machine and Vercel: a page load waiting for network idle, a 30 s load timeout, and a socket ETIMEDOUT. The script was hardened after each:
+- it waits for page load plus up to 8 s of network idle;
+- navigation timeout is 60 s;
+- teardown retries each request and never hides the original error.
+
+After every attempt, the organiser's payment profile was back in its original state: disabled, no UPI ID, the owner's own payee name and instructions. The test pass plans were archived. Pending claims left by the stopped attempts (`NLZ-64ABC9`, `NLZ-2EFE20`, `NLZ-DF5AD6`, `NLZ-3C34F0`, `MEM-21EB47`, `TRP-1A9331`) were rejected through the inbox as "e2e cleanup", which releases their UTRs and inventory.
+
+Test records that remain on the Preview database (named `Phase1 …`, `… Buyer`, UTRs starting `MXA`):
+- from the two passing runs: confirmed test tickets, active test passes, confirmed trip seats and rejected mobile claims;
+- the test trips (`Phase1 Hampi …`), since trips have no unpublish action.
+
+Screenshots from the Preview run, in [`qa/phase1-direct-upi/`](qa/phase1-direct-upi/):
+
+| # | Screen |
+|---|--------|
+| 01 | Buyer, desktop event checkout: payee, UPI ID, exact amount, reference, large QR, 8 steps |
+| 02 | Buyer, desktop, after UTR submission: awaiting organiser verification, no tickets |
+| 03 | Buyer, mobile (iPhone): "Copy UPI ID & Amount" first, full UPI ID visible |
+| 04 | Buyer, mobile: optional QR expanded with save link |
+| 05 | Buyer, mobile (Android): Exclusive Access pass, pending payment |
+| 06 | Buyer, desktop: trip advance submitted |
+| 07 | Organiser inbox: needs-verification list across events, passes and trips |
+| 08 | Organiser approval dialog: bank-credit confirmation required |
+| 09 | Organiser inbox filtered to verified |
+| 10 | Organiser inbox on a 390px phone |
+| 11 | Buyer ticket wallet after verification: booking shows PAID / PAYMENT VERIFIED |
 
 ## 7. Known limitations
 
