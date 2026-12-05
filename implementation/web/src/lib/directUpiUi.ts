@@ -141,3 +141,35 @@ export function checkUtrInput(raw: string): { ok: true; utr: string } | { ok: fa
 export function canSubmitUtr(status: DirectUpiPaymentStatus): boolean {
   return status === "PENDING_PAYMENT" || status === "AWAITING_ORGANISER_VERIFICATION";
 }
+
+/**
+ * NPCI caps P2P "QR share & pay" (a QR saved to the photo gallery and scanned from
+ * there) at ₹2,000. Above that, payer apps refuse the gallery scan, so the panel
+ * must not offer "Save QR image" for larger amounts.
+ */
+export const GALLERY_QR_P2P_LIMIT_INR = 2000;
+
+/** True only when the exact server amount can be paid by scanning a saved QR. */
+export function canOfferSavedQr(amountInr: number): boolean {
+  return Number.isFinite(amountInr) && amountInr > 0 && amountInr <= GALLERY_QR_P2P_LIMIT_INR;
+}
+
+/**
+ * Help for buyers who saw "You've exceeded the bank limit" in GPay / PhonePe /
+ * Paytm. That message is the payer app blocking a P2P payment started from a link
+ * or a saved QR (NPCI OC-76A); it is not the buyer's bank limit and no money left
+ * their account. The fix is to pay by entering the UPI ID and amount by hand.
+ */
+export function bankLimitHelp(i: DirectUpiPaymentInstructions): { title: string; points: string[] } {
+  const amount = formatExactInr(i.amountInr);
+  return {
+    title: 'Saw "You\'ve exceeded the bank limit"?',
+    points: [
+      "No money was debited. Your UPI app blocked the payment before it started, so you have not paid yet.",
+      "This is a UPI rule for paying a person from a link or a saved QR. It is not your bank's daily limit.",
+      `Pay again with "Pay to UPI ID": enter the UPI ID ${i.upiId} and the amount ${amount} (${i.amountText}) exactly.`,
+      `Check that the payee name is "${i.payeeName}", then add "${i.referenceCode}" in the note if your app allows it.`,
+      "Or scan the QR live from another phone or a computer screen instead of from your photo gallery."
+    ]
+  };
+}

@@ -1176,25 +1176,28 @@ export async function resolveAndRecordBookingAttributionTx(
         new Date(b.createdAt).getTime() >= fifteenMinAgo
     ).length;
   } else {
-    const [pRes, cRes, lRes, recRes] = await Promise.all([
-      client.query(
-        `SELECT * FROM promoters
-         WHERE organization_id = $1 AND is_active = TRUE AND status = 'ACTIVE'
-           AND (event_id IS NULL OR event_id = $2)`,
-        [orgId, params.event.id]
-      ),
-      client.query(
-        `SELECT * FROM marketing_campaigns WHERE organization_id = $1 AND status = 'ACTIVE'`,
-        [orgId]
-      ),
-      client.query("SELECT * FROM referral_links WHERE organization_id = $1 AND is_active = TRUE", [orgId]),
-      client.query(
-        `SELECT COUNT(*)::int AS cnt FROM bookings
-         WHERE id <> $1 AND event_id = $2 AND LOWER(attendee_email) = LOWER($3)
-           AND created_at >= NOW() - INTERVAL '15 minutes'`,
-        [params.booking.id, params.event.id, params.booking.attendeeEmail]
-      )
+    // One pg client = one connection: queries on it must run one at a time.
+    // Concurrent client.query() calls inside a transaction are deprecated in pg and
+    // can interleave with the booking transaction's own statements.
+    const pRes = await client.query(
+      `SELECT * FROM promoters
+       WHERE organization_id = $1 AND is_active = TRUE AND status = 'ACTIVE'
+         AND (event_id IS NULL OR event_id = $2)`,
+      [orgId, params.event.id]
+    );
+    const cRes = await client.query(
+      `SELECT * FROM marketing_campaigns WHERE organization_id = $1 AND status = 'ACTIVE'`,
+      [orgId]
+    );
+    const lRes = await client.query("SELECT * FROM referral_links WHERE organization_id = $1 AND is_active = TRUE", [
+      orgId
     ]);
+    const recRes = await client.query(
+      `SELECT COUNT(*)::int AS cnt FROM bookings
+       WHERE id <> $1 AND event_id = $2 AND LOWER(attendee_email) = LOWER($3)
+         AND created_at >= NOW() - INTERVAL '15 minutes'`,
+      [params.booking.id, params.event.id, params.booking.attendeeEmail]
+    );
     promoters = pRes.rows.map(mapPromoterRow);
     campaigns = cRes.rows.map(mapCampaignRow).filter((c) => c.eventIds.includes(params.event.id));
     links = lRes.rows.map(mapLinkRow);

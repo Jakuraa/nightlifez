@@ -8,6 +8,8 @@ import {
   type DirectUpiPaymentStatus
 } from "@nightlifez/shared";
 import {
+  bankLimitHelp,
+  canOfferSavedQr,
   canSubmitUtr,
   checkUtrInput,
   directUpiSteps,
@@ -109,6 +111,8 @@ export function DirectUpiPaymentPanel({
   const amount = formatExactInr(i.amountInr);
   const primary = primaryCopyAction(copyStep, i);
   const claimable = canSubmitUtr(status);
+  const savedQrAllowed = canOfferSavedQr(i.amountInr);
+  const limitHelp = bankLimitHelp(i);
 
   async function copyField(field: string, value: string, label: string) {
     const ok = await writeClipboard(value);
@@ -153,7 +157,7 @@ export function DirectUpiPaymentPanel({
   }
 
   const copyBtn =
-    "shrink-0 rounded-lg border border-[#5b3df5]/30 bg-white px-2.5 py-1 text-[11px] font-bold text-[#4328d6] hover:bg-[#f1edff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5b3df5]";
+    "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[#5b3df5]/30 bg-white px-2.5 py-1 text-[11px] font-bold text-[#4328d6] hover:bg-[#f1edff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5b3df5]";
 
   const qrImage = (size: string, testId: string) =>
     qrDataUrl ? (
@@ -294,28 +298,36 @@ export function DirectUpiPaymentPanel({
               onClick={() => setShowMobileQr((v) => !v)}
               aria-expanded={showMobileQr}
               data-testid={t("mobile-qr-toggle")}
-              className="mt-3 text-xs font-bold text-[#4328d6] underline"
+              className="mt-3 inline-flex min-h-11 items-center text-xs font-bold text-[#4328d6] underline"
             >
               {showMobileQr ? "Hide QR code" : "Paying from another phone? Show QR code"}
             </button>
             {showMobileQr ? (
               <div className="mt-2 flex flex-col items-center gap-2 rounded-xl border border-[#e4e6f0] bg-[#f6f7fb] p-3">
                 {qrImage("h-56 w-56", t("mobile-qr-img"))}
-                {qrDataUrl ? (
+                {qrDataUrl && savedQrAllowed ? (
                   <a
                     href={qrDataUrl}
                     download={`NIGHTLIFEZ-${i.referenceCode}-UPI-QR.png`}
                     data-testid={t("save-qr-link")}
-                    className="rounded-lg border border-[#e4e6f0] bg-white px-3 py-1.5 text-xs font-bold text-[#111319]"
+                    className="inline-flex min-h-11 items-center rounded-lg border border-[#e4e6f0] bg-white px-3 py-1.5 text-xs font-bold text-[#111319]"
                   >
                     Save QR image
                   </a>
                 ) : null}
-                <p className="text-center text-[11px] text-[#5e6473]" data-testid={t("mobile-qr-note")}>
-                  Scan this QR from a different phone: a phone can&apos;t scan its own screen. Some UPI apps can scan a
-                  QR saved in your photo gallery; not all can. If yours can&apos;t, use &ldquo;Pay to UPI ID&rdquo; with
-                  the details above.
-                </p>
+                {savedQrAllowed ? (
+                  <p className="text-center text-[11px] text-[#5e6473]" data-testid={t("mobile-qr-note")}>
+                    Scan this QR from a different phone: a phone can&apos;t scan its own screen. Some UPI apps can scan a
+                    QR saved in your photo gallery; not all can. If yours can&apos;t, use &ldquo;Pay to UPI ID&rdquo; with
+                    the details above.
+                  </p>
+                ) : (
+                  <p className="text-center text-[11px] text-[#5e6473]" data-testid={t("mobile-qr-note")}>
+                    Scan this QR live from a different phone: a phone can&apos;t scan its own screen. UPI apps refuse a
+                    QR saved to your gallery for amounts above ₹2,000, so don&apos;t save it. If you can&apos;t scan it
+                    live, use &ldquo;Pay to UPI ID&rdquo; with the details above.
+                  </p>
+                )}
               </div>
             ) : null}
           </div>
@@ -338,6 +350,18 @@ export function DirectUpiPaymentPanel({
               </p>
             </div>
           </div>
+
+          <details
+            className="mt-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-950"
+            data-testid={t("bank-limit-help")}
+          >
+            <summary className="flex min-h-11 cursor-pointer items-center px-3 font-bold">{limitHelp.title}</summary>
+            <ul className="list-disc space-y-1 px-3 pb-3 pl-7">
+              {limitHelp.points.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          </details>
 
           {i.organiserInstructions ? (
             <p className="mt-3 rounded-lg bg-[#f6f7fb] px-3 py-2 text-xs text-[#5e6473]">
@@ -365,7 +389,7 @@ export function DirectUpiPaymentPanel({
             aria-invalid={Boolean(utrError)}
             aria-describedby={utrError ? t("utr-error") : undefined}
             data-testid={t("utr-input")}
-            className="w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2.5 font-mono text-sm text-[#111319]"
+            className="min-h-11 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2.5 font-mono text-sm text-[#111319]"
           />
           {utrError ? (
             <p id={t("utr-error")} role="alert" className="text-xs font-semibold text-red-700" data-testid={t("utr-error")}>
@@ -376,7 +400,7 @@ export function DirectUpiPaymentPanel({
             type="submit"
             disabled={submitting}
             data-testid={t("submit-utr-btn")}
-            className="w-full rounded-xl bg-[#111319] px-4 py-3 text-sm font-extrabold text-white hover:bg-[#2a2e39] disabled:opacity-60 sm:w-auto"
+            className="min-h-11 w-full rounded-xl bg-[#111319] px-4 py-3 text-sm font-extrabold text-white hover:bg-[#2a2e39] disabled:opacity-60 sm:w-auto"
           >
             {submitting ? "Submitting…" : "I've paid — submit UTR"}
           </button>
