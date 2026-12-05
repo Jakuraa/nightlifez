@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/*
+ * Direct UPI panel: the "scan this QR" desktop layout is only for a wide screen
+ * driven by a mouse/trackpad, i.e. a device that is NOT the phone doing the paying.
+ * Phones in landscape and touch tablets are wider than `md` but cannot scan their
+ * own screen, so they get the manual "Pay to UPI ID" layout.
+ */
+@custom-variant pay-desktop (@media (min-width: 48rem) and (hover: hover) and (pointer: fine));
+
 :root {
   /* nightlifez Design System — Pearl & Electric Violet Palette */
   --nlz-bg-pearl: #f7f6fc;

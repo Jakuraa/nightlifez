@@ -100,12 +100,58 @@ test("buyer UI has no UPI intent links and keeps mobile copy-first / desktop lar
     const src = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.doesNotMatch(src, /href=\{[^}]*(upi|qrPayload|upiUri)/i, `${file} must not link to a UPI intent`);
     assert.doesNotMatch(src, /buildUpiAppDeepLink/, `${file} must not build app-specific UPI links`);
+    // No app-launch of any kind: not upi://, not the unofficial iOS app schemes, not a scripted navigation.
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""); // ignore doc comments
+    assert.doesNotMatch(code, /["'`](upi|tez|gpay|phonepe|paytmmp):\/\//i, `${file} must not contain a UPI app-launch URL`);
+    assert.doesNotMatch(code, /location\.(href|assign|replace)\s*[=(][^;]*(upi|qrPayload)/i, `${file} must not navigate to a UPI URI`);
   }
-  assert.match(panel, /md:hidden[^"]*"[^>]*data-testid=\{t\("mobile-layout"\)\}/);
-  assert.match(panel, /hidden gap-5 md:flex[^"]*"[^>]*data-testid=\{t\("desktop-layout"\)\}/);
+  // Layout is chosen by input device AND width: the QR-first layout needs a wide screen
+  // with a mouse/trackpad; phones in landscape and touch tablets keep manual "Pay to UPI ID".
+  assert.match(panel, /pay-desktop:hidden[^"]*"[^>]*data-testid=\{t\("mobile-layout"\)\}/);
+  assert.match(panel, /hidden gap-5 pay-desktop:flex[^"]*"[^>]*data-testid=\{t\("desktop-layout"\)\}/);
+  assert.doesNotMatch(panel, /\bmd:(hidden|flex)\b/, "layout must not switch on width alone");
+  const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /@custom-variant pay-desktop \(@media \(min-width: 48rem\) and \(hover: hover\) and \(pointer: fine\)\);/
+  );
   assert.match(panel, /copy-vpa-btn/);
   assert.match(panel, /copy-amount-btn/);
   assert.match(panel, /copy-ref-btn/);
   assert.match(panel, /primary-copy-btn/);
-  assert.match(panel, /Some UPI apps can scan a QR saved in your photo gallery; not all can/);
+  assert.match(panel, /Pay from this phone: use &ldquo;Pay to UPI ID&rdquo; in your UPI app/);
+  // Mobile QR is secondary and says it needs a second device.
+  assert.match(panel, /Paying from another phone\? Show QR code/);
+  assert.match(panel, /Scan this QR from a different phone: a phone can&apos;t scan its own screen/);
+  assert.match(panel, /Some UPI apps can scan a\s+QR saved in your photo gallery; not all can/);
+  // Desktop keeps a manual fallback for buyers who cannot scan.
+  assert.match(panel, /desktop-manual-fallback/);
+});
+
+test("nothing on the buyer panel claims a payment is confirmed before the organiser verifies", () => {
+  const panel = readFileSync(new URL("../src/components/DirectUpiPaymentPanel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /does not confirm your booking/);
+  assert.match(panel, /only after the organiser confirms the money reached their bank account/);
+  assert.doesNotMatch(panel, /payment (successful|complete|confirmed)/i);
+  // The UTR submit message must not promise issuance.
+  assert.match(panel, /UTR submitted\. The organiser will verify the credit in their bank account\./);
+});
+
+test("payee/amount/reference shown to the buyer are exactly what the QR carries", () => {
+  const p = parseUpiPaymentUri(I.qrPayload);
+  assert.deepEqual(Object.keys(p), ["pa", "pn", "am", "cu", "tn"]);
+  assert.equal(p.pa, I.upiId);
+  assert.equal(p.pn, I.payeeName);
+  assert.equal(p.am, I.amountText);
+  assert.equal(p.tn, I.note);
+  assert.ok(I.note.includes(I.referenceCode));
+  // ₹10 (the amount in the real-device test) is formatted exactly.
+  const ten = buildDirectUpiPaymentInstructions({
+    upiId: "afterdark.club@okicici",
+    payeeName: "Afterdark Club",
+    amountInr: 10,
+    referenceCode: "NLZ-TEN10"
+  });
+  assert.equal(ten.amountText, "10.00");
+  assert.equal(parseUpiPaymentUri(ten.qrPayload).am, "10.00");
 });
