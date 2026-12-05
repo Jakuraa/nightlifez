@@ -314,6 +314,12 @@ test("Exclusive Access multi-link gating, link rotation & member deletion protec
   assert.equal(pass.privateInviteUrl, null);
   assert.equal(pass.accessLinks?.length ?? 0, 0);
 
+  // Phase 1: a paid pass cannot be activated without a UTR on record.
+  await assert.rejects(
+    () => updateMembershipByOrganiser({ membershipId: req.membership.id, organizationId: plan.organizationId, action: "ACTIVATE" }, actor),
+    /Enter the UTR/
+  );
+  await submitMembershipUpiClaim(req.membership.referenceCode, "UTRGATE778899", { userId: "usr-ex-access-1" });
   // Activate -> protected links unlock!
   await updateMembershipByOrganiser({ membershipId: req.membership.id, organizationId: plan.organizationId, action: "ACTIVATE" }, actor);
   wallet = await listUserMemberships({ userId: "usr-ex-access-1", phone: "+919833344455" });
@@ -446,7 +452,7 @@ test("Demo seeding idempotency, 7 personas, and per-user practice reset isolatio
   }
 });
 
-test("Direct UPI readiness classification, forbidden demo order outside Demo, and webhook membership fulfilment", async () => {
+test("Direct UPI readiness classification, forbidden demo order outside Demo, and webhook never fulfils (organiser verification only)", async () => {
   const saved = { ...process.env };
   globalThis.__nightlifezMemoryStore = undefined;
   try {
@@ -494,10 +500,11 @@ test("Direct UPI readiness classification, forbidden demo order outside Demo, an
       /strictly forbidden outside isolated DEMO mode/i
     );
 
-    // Supported bank reconciliation webhook configured -> BANK_WEBHOOK_RECONCILIATION
+    // Phase 1: a configured webhook secret never upgrades Direct UPI past organiser verification.
     process.env.PAYMENT_WEBHOOK_SECRET = "whsec_membership_test_999";
     const reconReady = await getPaymentReadinessStatus("org-harbor-collective");
-    assert.equal(reconReady.verificationModel, "BANK_WEBHOOK_RECONCILIATION");
+    assert.equal(reconReady.verificationModel, "MANUAL_UTR_REVIEW");
+    assert.equal(reconReady.bankReconciliationWebhookConfigured, true);
 
     const actor = { id: "usr-organiser-admin", email: "orgadmin@nightlifez.test", role: "organiser_admin" };
     const plan = await createMembershipPlan(
@@ -565,7 +572,19 @@ test("Direct UPI readiness classification, forbidden demo order outside Demo, an
     });
     assert.equal(whRes.status, "PROCESSED");
 
-    const wallet = await listUserMemberships({ userId: "usr-wh-mem-1", phone: "+919855566677" });
+    // A valid signed webhook is recorded, but it must NOT activate the pass or unlock links.
+    let wallet = await listUserMemberships({ userId: "usr-wh-mem-1", phone: "+919855566677" });
+    const stillPending = wallet.find((m) => m.id === memReq.membership.id);
+    assert.equal(stillPending?.status, "PENDING_PAYMENT");
+    assert.equal(stillPending?.accessLinks?.length ?? 0, 0);
+
+    // Only the organiser's verification of the bank credit activates the pass.
+    await submitMembershipUpiClaim(memReq.membership.referenceCode, "UTRWEBHOOK4455", { userId: "usr-wh-mem-1" });
+    await updateMembershipByOrganiser(
+      { membershipId: memReq.membership.id, organizationId: plan.organizationId, action: "ACTIVATE" },
+      actor
+    );
+    wallet = await listUserMemberships({ userId: "usr-wh-mem-1", phone: "+919855566677" });
     const activated = wallet.find((m) => m.id === memReq.membership.id);
     assert.equal(activated?.status, "ACTIVE");
     assert.equal(activated?.accessLinks?.length, 1);

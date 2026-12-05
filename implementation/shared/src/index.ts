@@ -10,3 +10,4 @@ export * from "./api-client.ts";
 export * from "./questions.ts";
 export * from "./upi.ts";
 export * from "./locations.ts";
+export * from "./directUpi.ts";

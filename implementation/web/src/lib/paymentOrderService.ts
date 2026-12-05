@@ -14,7 +14,7 @@ import { getPool } from "./db.ts";
 import { evaluateCommissionForBookingTx, reverseCommissionForBookingTx } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { recordOpsEvent } from "./opsService.ts";
-import { getPublicOrganiserPaymentInfo } from "./organiserPaymentService.ts";
+import { buildOrgDirectUpiInstructions, getPublicOrganiserPaymentInfo } from "./organiserPaymentService.ts";
 import { listBookings } from "./repository.ts";
 import { isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
@@ -106,11 +106,12 @@ export async function getPaymentReadinessStatus(organizationId?: string): Promis
   }
 
   const directUpiReady = directUpiConfigured && directUpiValidVpa;
+  // Phase 1: payments to an organiser's personal UPI ID are confirmed only by the
+  // organiser verifying the credit in their own bank account. A configured webhook
+  // secret never changes that (see processRawPaymentWebhook).
   const verificationModel: PaymentReadinessReport["verificationModel"] = !directUpiReady
     ? "UNAVAILABLE"
-    : bankReconciliationWebhookConfigured
-      ? "BANK_WEBHOOK_RECONCILIATION"
-      : "MANUAL_UTR_REVIEW";
+    : "MANUAL_UTR_REVIEW";
 
   return {
     environment: prod ? "production" : "preview",
@@ -133,6 +134,7 @@ export async function createServerPaymentOrder(params: {
   preferredProvider?: "DIRECT_UPI" | "DEMO_SANDBOX";
 }): Promise<PaymentOrderRecord> {
   if (params.amountInr < 0) throw new Error("Invalid negative payment amount.");
+  if (!Number.isInteger(params.amountInr)) throw new Error("Payment amount must be a whole number of rupees.");
 
   let provider: PaymentOrderRecord["provider"] = params.preferredProvider ?? "DIRECT_UPI";
   if (isDemoMode()) {
@@ -151,11 +153,13 @@ export async function createServerPaymentOrder(params: {
   let upiIntentUri: string | null = null;
 
   if (provider === "DIRECT_UPI") {
+    if (params.amountInr <= 0) throw new Error("A Direct UPI payment order needs an amount greater than ₹0.");
     const upiInfo = await getPublicOrganiserPaymentInfo(params.organizationId);
     if (isProductionRuntime() && (!upiInfo.upiEnabled || !upiInfo.upiId || !upiInfo.payeeDisplayName)) {
       throw new Error("Organiser Direct UPI is not configured on this organization.");
     }
-    if (upiInfo.upiEnabled && upiInfo.upiId && upiInfo.payeeDisplayName && params.amountInr > 0) {
+    if (upiInfo.upiEnabled && upiInfo.upiId && upiInfo.payeeDisplayName) {
+      // Stored as the QR payload for the manual instructions (static P2P request).
       upiIntentUri = buildUpiPaymentUri({
         upiId: upiInfo.upiId,
         payeeName: upiInfo.payeeDisplayName,
@@ -210,6 +214,12 @@ export async function createServerPaymentOrder(params: {
     ]
   );
   return mapPaymentOrderRow(res.rows[0]);
+}
+
+/** Server-built manual Direct UPI instructions for a payment order (null in demo or ₹0). */
+export async function getPaymentOrderInstructions(order: PaymentOrderRecord, organizationId: string, referenceCode: string) {
+  if (order.provider !== "DIRECT_UPI") return null;
+  return buildOrgDirectUpiInstructions(organizationId, order.amountInr, referenceCode, order.expiresAt);
 }
 
 export async function confirmBookingFromVerifiedPayment(params: {
@@ -559,9 +569,11 @@ export async function processRawPaymentWebhook(params: {
   const providerOrderId = entity?.order_id || parsed.providerOrderId || null;
   const providerPaymentId = entity?.id || parsed.providerPaymentId || `wh_${eventId}`;
   const currency = (entity?.currency || parsed.currency || "INR").toUpperCase();
+  // Amounts are compared exactly. Paise that do not form whole rupees are a
+  // mismatch against an INR-integer order, never rounded into a match.
   const amountInr =
     typeof entity?.amount === "number"
-      ? Math.round(entity.amount / 100)
+      ? entity.amount / 100
       : typeof parsed.amountInr === "number"
       ? parsed.amountInr
       : null;
@@ -593,24 +605,18 @@ export async function processRawPaymentWebhook(params: {
         throw new Error(`Amount mismatch: expected ₹${order.amountInr}, got ₹${amountInr}.`);
       }
       if (eventType === "payment.captured") {
-        order.status = "CAPTURED";
+        // Phase 1 rule: only the organiser, after seeing the credit in their own
+        // bank account, can confirm a Direct UPI payment. A webhook is recorded
+        // for the organiser's inbox but never issues tickets or activates access.
         order.providerPaymentId = providerPaymentId;
         order.signatureVerified = true;
         order.updatedAt = new Date().toISOString();
-        if (order.bookingId) {
-          await confirmBookingFromVerifiedPayment({
-            bookingId: order.bookingId,
-            providerPaymentId,
-            providerLabel: params.provider,
-            verifiedBy: `webhook:${params.provider}`
-          });
-        }
-        if (order.membershipId) {
-          await confirmMembershipFromVerifiedPayment({
-            membershipId: order.membershipId,
-            providerPaymentId
-          });
-        }
+        await recordOpsEvent({
+          category: "WEBHOOK_BACKLOG",
+          severity: "INFO",
+          message: "Payment webhook capture recorded; Direct UPI requires organiser verification in the payment inbox.",
+          metadata: { eventId, orderRef: order.orderRef, providerPaymentId, amountInr }
+        });
       } else if (eventType === "payment.failed") {
         order.status = "FAILED";
         order.updatedAt = new Date().toISOString();
@@ -662,32 +668,20 @@ export async function processRawPaymentWebhook(params: {
       }
 
       if (eventType === "payment.captured") {
+        // Phase 1 rule: recorded for the organiser's inbox only. The order status is
+        // left unchanged and no booking or membership is confirmed here.
         await client.query(
           `UPDATE payment_orders
-           SET status = 'CAPTURED', provider_payment_id = $2, signature_verified = TRUE, updated_at = NOW()
+           SET provider_payment_id = $2, signature_verified = TRUE, updated_at = NOW()
            WHERE id = $1`,
           [String(ord.id), providerPaymentId]
         );
         await client.query("COMMIT");
-        if (ord.booking_id) {
-          await confirmBookingFromVerifiedPayment({
-            bookingId: String(ord.booking_id),
-            providerPaymentId,
-            providerLabel: params.provider,
-            verifiedBy: `webhook:${params.provider}`
-          });
-        }
-        if (ord.membership_id) {
-          await confirmMembershipFromVerifiedPayment({
-            membershipId: String(ord.membership_id),
-            providerPaymentId
-          });
-        }
         await recordAuditLog({
           actorUserId: null,
           actorEmail: `webhook:${params.provider}`,
           actorRole: "system",
-          action: "PAYMENT_WEBHOOK_CAPTURED",
+          action: "PAYMENT_WEBHOOK_RECORDED_REQUIRES_ORGANISER_VERIFICATION",
           targetType: "payment_order",
           targetId: String(ord.id),
           afterJson: { eventId, providerPaymentId, amountInr }

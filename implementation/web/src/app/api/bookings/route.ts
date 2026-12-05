@@ -3,6 +3,7 @@ import { hasPermission } from "@nightlifez/shared";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { recordOpsEvent } from "@/lib/opsService";
 import {
+  buildOrgDirectUpiInstructions,
   createUpiClaimToken,
   createWalletAccessToken,
   verifyWalletAccessToken
@@ -96,12 +97,21 @@ export async function POST(request: Request) {
       clientIp: ip
     });
     const walletToken = createWalletAccessToken(booking.id, booking.referenceCode);
-    const claimToken =
-      booking.paymentChannel === "ORGANISER_UPI"
-        ? createUpiClaimToken(booking.id, booking.referenceCode)
-        : undefined;
+    const isDirectUpi = booking.paymentChannel === "ORGANISER_UPI";
+    const claimToken = isDirectUpi ? createUpiClaimToken(booking.id, booking.referenceCode) : undefined;
+    // Manual Direct UPI instructions are built on the server from the booking's own
+    // organisation and the server-calculated total; the browser only renders them.
+    const paymentInstructions =
+      isDirectUpi && booking.status === "AWAITING_PAYMENT_VERIFICATION" && booking.organizationId
+        ? await buildOrgDirectUpiInstructions(
+            booking.organizationId,
+            booking.totalInr,
+            booking.referenceCode,
+            booking.paymentExpiresAt ?? null
+          )
+        : null;
     return NextResponse.json(
-      { booking, walletToken, ...(claimToken ? { claimToken } : {}) },
+      { booking, walletToken, paymentInstructions, ...(claimToken ? { claimToken } : {}) },
       { status: 201, headers: SECURITY_HEADERS }
     );
   } catch (err) {

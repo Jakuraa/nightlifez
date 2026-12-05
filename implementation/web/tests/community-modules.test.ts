@@ -194,7 +194,14 @@ test("trips lifecycle: create trip, book with Direct UPI advance, verify, collec
   assert.equal(req.booking.advanceInr, 3000);
   assert.ok(req.upiUri?.includes("upi://pay"));
 
-  const claimed = await submitTripAdvanceUpiClaim(req.booking.referenceCode, "UTR1234567890");
+  // Phase 1: the claim requires proof of possession (claim token or traveller phone).
+  await assert.rejects(
+    () => submitTripAdvanceUpiClaim(req.booking.referenceCode, "UTR1234567890"),
+    /Forbidden/
+  );
+  const claimed = await submitTripAdvanceUpiClaim(req.booking.referenceCode, "UTR1234567890", {
+    claimToken: req.claimToken
+  });
   assert.equal(claimed.paymentStatus, "AWAITING_VERIFICATION");
 
   const verified = await updateTripBookingByOrganiser(
@@ -240,7 +247,7 @@ test("memberships lifecycle: gated invite link locked until organiser verifies U
   });
   assert.equal(req.membership.privateInviteUrl, null);
 
-  await submitMembershipUpiClaim(req.membership.referenceCode, "UTR5544332211");
+  await submitMembershipUpiClaim(req.membership.referenceCode, "UTR5544332211", { phone: "+919876500222" });
 
   const beforeActivation = await lookupMembershipAccess(req.membership.referenceCode, "rohan@nightlifez.test");
   assert.equal(beforeActivation?.privateInviteUrl, null);

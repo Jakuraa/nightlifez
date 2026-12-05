@@ -608,7 +608,11 @@ export const submitUpiPaymentClaimSchema = z.object({
 export const verifyOrganiserPaymentSchema = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   reason: z.string().trim().max(400).optional(),
-  expectedAmountInr: z.number().int().nonnegative().optional()
+  expectedAmountInr: z.number().int().nonnegative().optional(),
+  /** Phase 1 inbox guards (optional on the legacy endpoint, enforced by the unified inbox). */
+  expectedReferenceCode: z.string().trim().min(4).max(40).optional(),
+  expectedUtr: z.string().trim().max(64).optional(),
+  organiserUtr: z.string().trim().max(64).optional()
 });
 
 export const createRsvpSchema = z.object({
