@@ -20,6 +20,21 @@ import {
 
 const DEMO_PASS = process.env.NIGHTLIFEZ_SANDBOX_DEMO_PASSWORD || "NightlifezDemo#2026";
 
+/** Runs fn under the explicit demo opt-in the approval-link demo payment now requires. */
+async function withDemoAutoApprove<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = { flag: process.env.DEMO_AUTO_APPROVE, demo: process.env.NIGHTLIFEZ_DEMO_MODE };
+  process.env.DEMO_AUTO_APPROVE = "true";
+  process.env.NIGHTLIFEZ_DEMO_MODE = "true";
+  try {
+    return await fn();
+  } finally {
+    if (prev.flag === undefined) delete process.env.DEMO_AUTO_APPROVE;
+    else process.env.DEMO_AUTO_APPROVE = prev.flag;
+    if (prev.demo === undefined) delete process.env.NIGHTLIFEZ_DEMO_MODE;
+    else process.env.NIGHTLIFEZ_DEMO_MODE = prev.demo;
+  }
+}
+
 test("storefront access & privacy: approved org visible, pending org hidden, private/unpublished excluded", async () => {
   const pub = await getPublicStorefront("nightlifez-originals");
   assert.ok(pub);
@@ -238,7 +253,11 @@ test("custom booking questions validate per-attendee answers and guest approval 
   assert.ok(approved.approvalToken);
   assert.ok(approved.approvedAt);
 
-  const paid = await completeApprovedBookingPayment(approved.approvalToken!);
+  // The demo-sandbox confirm fails closed by default (no booking change); this lifecycle
+  // test exercises it under the explicit demo opt-in (DEMO_AUTO_APPROVE + demo mode).
+  await assert.rejects(() => completeApprovedBookingPayment(approved.approvalToken!), /disabled/i);
+  assert.equal((await getApprovalBookingByToken(approved.approvalToken!))?.status, "APPROVED_AWAITING_PAYMENT");
+  const paid = await withDemoAutoApprove(() => completeApprovedBookingPayment(approved.approvalToken!));
   assert.equal(paid.status, "CONFIRMED_DEMO");
   assert.equal(paid.tickets?.length, 1);
   assert.equal((await getEventDetail(evt.id))?.event.tiers[0]!.remainingQuota, 19);
@@ -299,7 +318,7 @@ test("custom booking questions validate per-attendee answers and guest approval 
   apv4.approvalExpiresAt = new Date(Date.now() - 60_000).toISOString();
   const checkedExpired = await getApprovalBookingByToken(apv4.approvalToken!);
   assert.equal(checkedExpired?.status, "EXPIRED");
-  await assert.rejects(() => completeApprovedBookingPayment(apv4.approvalToken!), /expired/i);
+  await assert.rejects(() => withDemoAutoApprove(() => completeApprovedBookingPayment(apv4.approvalToken!)), /expired/i);
 });
 
 test("CSV invalid rows, duplicate prevention, manual guest issuance, RBAC isolation, and audit logs", async () => {

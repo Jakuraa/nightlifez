@@ -24,6 +24,7 @@ import { getMemoryStore } from "./memoryStore.ts";
 import { listOrganizations } from "./operationsStore.ts";
 import { executeDemoPaymentAdapter } from "./paymentAdapter.ts";
 import { getEventDetail, listBookings, listCitiesAndEvents } from "./repository.ts";
+import { assertDemoDatabaseIsolation, isDemoMode } from "./runtimeEnv.ts";
 
 export interface PublicStorefrontView {
   organization: {
@@ -643,17 +644,63 @@ export async function getApprovalBookingByToken(token: string): Promise<BookingR
   return all.find((b) => b.id === String(row.id)) ?? null;
 }
 
+/**
+ * Thrown when the demo-sandbox approval payment is refused. Routes map it to 403.
+ * It is raised before any booking lookup, so a refusal never changes booking state.
+ */
+export class DemoAutoApproveDisabledError extends Error {
+  readonly code = "DEMO_AUTO_APPROVE_DISABLED";
+  constructor(reason: string) {
+    super(
+      `Demo sandbox approval payment is disabled in production, Preview and any environment that has not opted in (${reason}). ` +
+        "Approved bookings are confirmed only after the organiser verifies the payment."
+    );
+    this.name = "DemoAutoApproveDisabledError";
+  }
+}
+
+/**
+ * The approval-link "Complete Demo Payment" confirms a booking and issues VALID tickets
+ * with no real payment and no organiser verification. It is a demo-only convenience, so
+ * it fails closed: it is allowed only when ALL of these hold, regardless of VERCEL_ENV:
+ *   1. DEMO_AUTO_APPROVE === "true" (explicit opt-in; default off everywhere)
+ *   2. isDemoMode() (NIGHTLIFEZ_DEMO_MODE=true)
+ *   3. assertDemoDatabaseIsolation() passes (demo DB is provably not production)
+ * Returns null when allowed, otherwise the reason it is refused.
+ */
+export function demoAutoApproveRefusalReason(): string | null {
+  if (process.env.DEMO_AUTO_APPROVE !== "true") return "DEMO_AUTO_APPROVE is not set to true";
+  if (!isDemoMode()) return "NIGHTLIFEZ_DEMO_MODE is not enabled";
+  try {
+    assertDemoDatabaseIsolation();
+  } catch {
+    return "demo database isolation check failed";
+  }
+  return null;
+}
+
+export function isDemoAutoApproveEnabled(): boolean {
+  return demoAutoApproveRefusalReason() === null;
+}
+
+/** Approval tokens are minted as `apv_` + 16 random bytes in hex (see decideBookingApproval). */
+const APPROVAL_TOKEN_RE = /^apv_[0-9a-f]{32}$/;
+
 export async function completeApprovedBookingPayment(token: string): Promise<BookingRecord> {
-  if (process.env.VERCEL_ENV === "production") {
-    throw new Error("Demo sandbox approval payment is disabled in production; use Direct Organiser UPI.");
+  // Fail closed first: no lookup, no expiry write, no state change when refused.
+  const refusal = demoAutoApproveRefusalReason();
+  if (refusal) throw new DemoAutoApproveDisabledError(refusal);
+
+  if (typeof token !== "string" || !APPROVAL_TOKEN_RE.test(token)) {
+    throw new Error("Approval link is invalid.");
   }
   const booking = await getApprovalBookingByToken(token);
   if (!booking) throw new Error("Approval link is invalid.");
   if (booking.status === "EXPIRED") {
     throw new Error("Approval payment link has expired.");
   }
-  if (booking.status === "CONFIRMED_DEMO") {
-    return booking;
+  if (booking.status === "CONFIRMED_DEMO" || booking.status === "CONFIRMED") {
+    throw new Error("Approval payment link has already been used.");
   }
   if (booking.status !== "APPROVED_AWAITING_PAYMENT") {
     throw new Error(`Cannot pay for booking in state ${booking.status}.`);
