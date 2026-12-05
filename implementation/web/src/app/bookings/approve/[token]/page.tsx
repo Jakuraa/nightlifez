@@ -13,6 +13,7 @@ export default function ApprovedBookingPaymentPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
+  const [demoPaymentEnabled, setDemoPaymentEnabled] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -21,6 +22,7 @@ export default function ApprovedBookingPaymentPage() {
         const json = await res.json();
         if (!res.ok) throw new Error(json?.error ?? "Approval link not found");
         setBooking(json.booking);
+        setDemoPaymentEnabled(json.demoPaymentEnabled === true);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load approval"))
       .finally(() => setLoading(false));
@@ -101,14 +103,25 @@ export default function ApprovedBookingPaymentPage() {
                     Link expires at: <strong>{new Date(booking.approvalExpiresAt).toLocaleString()}</strong>
                   </p>
                 ) : null}
-                <button
-                  type="button"
-                  disabled={paying}
-                  onClick={() => void handleCompletePayment()}
-                  className="w-full rounded-2xl bg-[#5b3df5] py-3 text-sm font-extrabold text-white disabled:opacity-60"
-                >
-                  {paying ? "Confirming Demo Payment..." : `Complete Demo Payment (${formatInr(booking.totalInr)}) & Get Passes`}
-                </button>
+                {demoPaymentEnabled ? (
+                  <button
+                    type="button"
+                    disabled={paying}
+                    onClick={() => void handleCompletePayment()}
+                    className="w-full rounded-2xl bg-[#5b3df5] py-3 text-sm font-extrabold text-white disabled:opacity-60"
+                  >
+                    {paying ? "Confirming Demo Payment..." : `Complete Demo Payment (${formatInr(booking.totalInr)}) & Get Passes`}
+                  </button>
+                ) : (
+                  <div
+                    className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs font-semibold text-amber-900"
+                    data-testid="approval-demo-payment-disabled"
+                  >
+                    Your request is approved. Online payment for approved requests isn&apos;t available here, so don&apos;t
+                    pay yet: the organiser will share payment details. Your passes are issued only after the organiser
+                    confirms your payment.
+                  </div>
+                )}
               </div>
             ) : booking.status === "CONFIRMED" || booking.status === "CONFIRMED_DEMO" ? (
               <div className="space-y-3">

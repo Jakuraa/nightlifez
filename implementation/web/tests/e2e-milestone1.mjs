@@ -116,9 +116,18 @@ async function run() {
     const payHref = await page.locator('a[href^="/bookings/approve/"]').first().getAttribute("href");
     assert.ok(payHref, "Expected approval payment link");
     await page.goto(`${BASE_URL}${payHref}`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /Complete Demo Payment/i }).click();
-    await page.getByText(/Confirmed! Your QR passes are ready below/i).waitFor({ timeout: 8000 });
-    console.log("E2E guest approval -> payment -> pass issuance passed.");
+    // The demo-sandbox confirm fails closed unless DEMO_AUTO_APPROVE=true + demo mode + isolated
+    // demo DB. CI runs as Preview without that opt-in, so the link must not issue passes.
+    await page.getByTestId("approval-demo-payment-disabled").waitFor({ timeout: 8000 });
+    assert.equal(await page.getByRole("button", { name: /Complete Demo Payment/i }).count(), 0, "no demo payment button");
+    const approvalToken = payHref.split("/").pop();
+    const forced = await page.request.post(`${BASE_URL}/api/bookings/approve/${approvalToken}`);
+    assert.equal(forced.status(), 403, "approval-link demo payment must be refused with 403");
+    const after = await (await page.request.get(`${BASE_URL}/api/bookings/approve/${approvalToken}`)).json();
+    assert.equal(after.booking.status, "APPROVED_AWAITING_PAYMENT", "refused call must not change the booking");
+    assert.equal(after.booking.tickets?.length ?? 0, 0, "refused call must not issue tickets");
+    assert.equal(after.demoPaymentEnabled, false);
+    console.log("E2E guest approval -> approval link fails closed (403, still pending, 0 passes) passed.");
   } finally {
     await browser.close();
   }
