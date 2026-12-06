@@ -240,7 +240,7 @@ test("role assignment is idempotent, revocation prevents removing last super adm
   assert.equal((await getSessionByToken(s2.token)).user, null);
 });
 
-test("UPI claim rejects missing/malformed/duplicate UTRs, and production blocks demo approval auto-confirm", async () => {
+test("UPI claim: blank UTR is allowed (optional), malformed/duplicate UTRs are rejected, and production blocks demo approval auto-confirm", async () => {
   const { events } = await listCitiesAndEvents({}, { includeNonPublished: true });
   const event = events.find((e) => e.id === "evt-solstice-2026")!;
   const orgId = event.organizationId!;
@@ -276,11 +276,20 @@ test("UPI claim rejects missing/malformed/duplicate UTRs, and production blocks 
       { userId: "usr_utr_2" }
     );
 
-    // Missing UTR rejected
-    await assert.rejects(
-      () => submitAttendeeUpiClaim(b1.id, { claimedPaid: true, transactionRef: "" }, "usr_utr_1"),
-      /valid 6–64 character/i
+    // A blank UTR is not an error (it is optional), and the claim confirms nothing.
+    const b3 = await createDemoBooking(
+      {
+        eventSlug: event.slug,
+        attendeeName: "UTR User 3",
+        attendeeEmail: "utr3@nightlifez.test",
+        items: [{ tierId: event.tiers[0]!.id, quantity: 1 }],
+        paymentChannel: "ORGANISER_UPI",
+        idempotencyKey: `utr-3-${Date.now()}`
+      },
+      { userId: "usr_utr_3" }
     );
+    const blank = await submitAttendeeUpiClaim(b3.id, { claimedPaid: true, transactionRef: "" }, "usr_utr_3");
+    assert.equal(blank.status, "AWAITING_PAYMENT_VERIFICATION");
     // Malformed UTR rejected
     await assert.rejects(
       () => submitAttendeeUpiClaim(b1.id, { claimedPaid: true, transactionRef: "bad!@" }, "usr_utr_1"),

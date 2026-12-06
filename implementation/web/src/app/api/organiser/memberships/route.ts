@@ -51,6 +51,13 @@ export async function PATCH(request: Request) {
     const auth = assertAuthorized(session, perm, { organizationId });
     if (!auth.ok) return auth.response;
 
+    // Only the organiser's bank-credit confirmation can activate a paid pass (the UTR is optional).
+    if (body?.action === "ACTIVATE" && body?.bankCreditConfirmed !== true) {
+      return NextResponse.json(
+        { error: "Confirm that the money reached your bank account before approving." },
+        { status: 400 }
+      );
+    }
     const membership = await updateMembershipByOrganiser(body, {
       id: session.user!.id,
       email: session.user!.email,

@@ -1,0 +1,163 @@
+import {
+  CHECKOUT_HOLD_MS,
+  checkoutPaidClaimSchema,
+  eventCheckoutState,
+  parseCheckoutPayVariant,
+  passCheckoutState,
+  type CheckoutKind,
+  type CheckoutPayVariant,
+  type CheckoutView
+} from "@nightlifez/shared";
+import { expireStalePassRequests, listUserMemberships, submitMembershipUpiClaim } from "./communityModulesService.ts";
+import { buildOrgDirectUpiInstructions, expireStaleUpiBookings, submitAttendeeUpiClaim } from "./organiserPaymentService.ts";
+import { listBookings } from "./repository.ts";
+import { APP_LAUNCH_METHODS_FOR_CHECKOUT, type AppLaunchMethod } from "./upiLaunch.ts";
+
+/**
+ * Buyer-facing reads and the "I've paid" claim for the linear checkout.
+ *
+ * Nothing here marks anything paid. "I've paid" only records the buyer's claim
+ * (payer name, optional UTR) and moves the record to the organiser's inbox. Tickets
+ * and passes are issued by the organiser's Confirm alone (paymentInboxService).
+ */
+
+export function parseCheckoutKind(raw: string): CheckoutKind | null {
+  return raw === "ticket" || raw === "pass" ? raw : null;
+}
+
+export interface CheckoutViewer {
+  userId: string;
+  phone: string | null;
+}
+
+/**
+ * Pay-screen experiment for an organisation. There is no free-form settings column, so
+ * it comes from the environment: CHECKOUT_PAY_VARIANT (default "yano") and an optional
+ * per-organisation override list CHECKOUT_PAY_VARIANT_ORGS="org-a=applaunch,org-b=yano".
+ */
+export function getCheckoutPayVariant(organizationId: string | null | undefined, env: Record<string, string | undefined> = process.env): CheckoutPayVariant {
+  const overrides = String(env.CHECKOUT_PAY_VARIANT_ORGS ?? "");
+  for (const pair of overrides.split(",")) {
+    const [org, variant] = pair.split("=").map((x) => x?.trim());
+    if (org && variant && org === organizationId) return parseCheckoutPayVariant(variant);
+  }
+  return parseCheckoutPayVariant(env.CHECKOUT_PAY_VARIANT);
+}
+
+/**
+ * Which launch URL the "applaunch" variant uses, picked from the device lab results.
+ * Only methods that can carry S.browser_fallback_url are allowed (L4 bare schemes cannot).
+ */
+export function getAppLaunchMethod(env: Record<string, string | undefined> = process.env): AppLaunchMethod {
+  const v = String(env.CHECKOUT_APPLAUNCH_METHOD ?? "").trim().toUpperCase();
+  return (APP_LAUNCH_METHODS_FOR_CHECKOUT as readonly string[]).includes(v) ? (v as AppLaunchMethod) : "L1";
+}
+
+async function payee(organizationId: string | null | undefined, amountInr: number, referenceCode: string) {
+  if (!organizationId) return null;
+  const i = await buildOrgDirectUpiInstructions(organizationId, amountInr, referenceCode);
+  return i ? { upiId: i.upiId, payeeName: i.payeeName, qrPayload: i.qrPayload } : null;
+}
+
+async function ticketView(id: string, viewer: CheckoutViewer): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
+  await expireStaleUpiBookings();
+  const [b] = await listBookings({ id });
+  if (!b) return null;
+  // Checkout always runs signed in (phone OTP), so a booking belongs to its user id.
+  if (!b.userId || b.userId !== viewer.userId) return null;
+  const state = eventCheckoutState(b);
+  const fee = b.convenienceFeeInr + b.gstInr;
+  const view: CheckoutView = {
+    kind: "ticket",
+    id: b.id,
+    referenceCode: b.referenceCode,
+    title: b.eventTitle,
+    subtitle: [b.dateLabel, b.venueName].filter(Boolean).join(" · "),
+    lines: [
+      ...b.items.map((it) => ({ label: `${it.quantity} × ${it.tierName}`, amountInr: it.quantity * it.unitPriceInr })),
+      ...(b.discountInr > 0 ? [{ label: `Offer ${b.offerCode ?? ""}`.trim(), amountInr: -b.discountInr }] : []),
+      ...(fee > 0 ? [{ label: "Booking fee incl. GST", amountInr: fee }] : [])
+    ],
+    amountInr: b.totalInr,
+    state,
+    holdExpiresAt: state === "PAY" ? b.paymentExpiresAt ?? null : null,
+    payee: state === "PAY" || state === "WAITING" ? await payee(b.organizationId, b.totalInr, b.referenceCode) : null,
+    rejectionReason: state === "REJECTED" ? b.paymentRejectionReason ?? null : null,
+    tickets:
+      state === "CONFIRMED"
+        ? (b.tickets ?? []).map((t) => ({
+            code: t.ticketCode,
+            label: t.seatLabel ? `${t.tierName} · Seat ${t.seatLabel}` : t.tierName,
+            qrToken: t.qrToken,
+            status: t.status
+          }))
+        : [],
+    accessLinks: [],
+    retryHref: `/events/${encodeURIComponent(b.eventSlug)}/book`
+  };
+  return { view, organizationId: b.organizationId ?? null };
+}
+
+async function passView(id: string, viewer: CheckoutViewer): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
+  await expireStalePassRequests();
+  // listUserMemberships is owner-scoped (user id or verified phone).
+  const m = (await listUserMemberships({ userId: viewer.userId, phone: viewer.phone })).find((x) => x.id === id);
+  if (!m) return null;
+  const state = passCheckoutState(m);
+  const amountInr = m.amountInr ?? 0;
+  const view: CheckoutView = {
+    kind: "pass",
+    id: m.id,
+    referenceCode: m.referenceCode,
+    title: m.planName ?? "Exclusive Access pass",
+    subtitle: m.planCategory ?? "Exclusive Access",
+    lines: [{ label: `1 × ${m.planName ?? "Pass"}`, amountInr }],
+    amountInr,
+    state,
+    holdExpiresAt: state === "PAY" ? new Date(Date.parse(m.createdAt) + CHECKOUT_HOLD_MS).toISOString() : null,
+    payee: state === "PAY" || state === "WAITING" ? await payee(m.organizationId, amountInr, m.referenceCode) : null,
+    rejectionReason: state === "REJECTED" ? m.paymentRejectionReason ?? m.revokedReason ?? null : null,
+    tickets:
+      state === "CONFIRMED" && m.passCode
+        ? [{ code: m.passCode, label: m.planName ?? "Exclusive Access", qrToken: m.passCode, status: "ACTIVE" }]
+        : [],
+    accessLinks: state === "CONFIRMED" ? (m.accessLinks ?? []).map((l) => ({ label: l.label, url: l.inviteUrl })) : [],
+    retryHref: `/exclusive-access/join/${encodeURIComponent(m.planId)}`
+  };
+  return { view, organizationId: m.organizationId };
+}
+
+/** The buyer's own checkout, or null when it does not exist or is not theirs. */
+export async function getCheckoutView(
+  kind: CheckoutKind,
+  id: string,
+  viewer: CheckoutViewer
+): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
+  return kind === "ticket" ? ticketView(id, viewer) : passView(id, viewer);
+}
+
+/**
+ * "I've paid": records the payer name and optional UTR, then the record waits for the
+ * organiser. Returns the refreshed view (state WAITING). Never confirms anything.
+ */
+export async function submitCheckoutPaid(
+  kind: CheckoutKind,
+  id: string,
+  rawInput: unknown,
+  viewer: CheckoutViewer
+): Promise<CheckoutView> {
+  const input = checkoutPaidClaimSchema.parse(rawInput);
+  const current = await getCheckoutView(kind, id, viewer);
+  if (!current) throw new Error("Not found.");
+  if (current.view.state === "WAITING") return current.view;
+  if (current.view.state !== "PAY") throw new Error(`This ${kind === "ticket" ? "booking" : "pass request"} can no longer be paid (${current.view.state.toLowerCase()}).`);
+  const utr = input.utr?.trim() || null;
+  if (kind === "ticket") {
+    await submitAttendeeUpiClaim(id, { claimedPaid: true, transactionRef: utr, payerName: input.payerName }, viewer.userId);
+  } else {
+    await submitMembershipUpiClaim(current.view.referenceCode, utr, { userId: viewer.userId, phone: viewer.phone }, { payerName: input.payerName });
+  }
+  const after = await getCheckoutView(kind, id, viewer);
+  if (!after) throw new Error("Not found.");
+  return after.view;
+}

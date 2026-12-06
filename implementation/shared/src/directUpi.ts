@@ -218,6 +218,8 @@ export interface PaymentInboxItem {
   /** Exact server-calculated payable amount (INR). */
   amountInr: number;
   utr: string | null;
+  /** "Name on your UPI account" the buyer gave with "I've paid" (null if not given). */
+  payerName: string | null;
   submittedAt: string | null;
   createdAt: string;
   status: DirectUpiPaymentStatus;

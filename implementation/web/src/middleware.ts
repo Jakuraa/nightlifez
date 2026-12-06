@@ -50,6 +50,7 @@ const PUBLIC_ONLY_PREFIXES = [
   "/movies",
   "/play",
   "/bookings",
+  "/checkout",
   "/search",
   "/venues",
   "/artists",

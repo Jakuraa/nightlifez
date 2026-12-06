@@ -1,0 +1,470 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CHECKOUT_POLL_MS,
+  checkOptionalUtr,
+  formatExactInr,
+  type CheckoutKind,
+  type CheckoutPayVariant,
+  type CheckoutView
+} from "@nightlifez/shared";
+import { InlinePhoneOtpGate } from "@/components/InlinePhoneOtpGate";
+import {
+  APP_NOT_OPENED_HASH,
+  UPI_APPS,
+  buildIntentLaunchUrl,
+  fallbackUrlFor,
+  isAndroidUserAgent,
+  upiAppInfo,
+  type CheckoutLaunchMethod,
+  type UpiApp
+} from "@/lib/upiLaunch";
+import { CopyRow, PrimaryButton, QrImage, ScreenCard, SecondaryButton, copyText, formatClock, useCountdown } from "./ui";
+
+/**
+ * Steps 3–4 of the linear checkout, for one booking or pass request:
+ *   PAY      exact amount, payee, the pay experiment, "I've paid"
+ *   WAITING  "Waiting for organiser to confirm your payment", polled every 5s
+ *   result   ticket/pass with QR, or rejected / expired with "Try again"
+ * Nothing on this screen confirms a payment. Only the organiser's Confirm does.
+ */
+
+const LAUNCH_APP_KEY = "nlz-launch-app";
+
+type Loaded = { checkout: CheckoutView; variant: CheckoutPayVariant; launchMethod: CheckoutLaunchMethod };
+type LoadState = { kind: "loading" } | { kind: "signin" } | { kind: "missing" } | { kind: "error"; message: string } | ({ kind: "ready" } & Loaded);
+
+/** Amount as typed into a UPI app: "1200", or "1200.50" when there are paise. */
+function upiAmountText(amountInr: number): string {
+  return Number.isInteger(amountInr) ? String(amountInr) : amountInr.toFixed(2);
+}
+
+export function CheckoutFlow({ kind, id }: { kind: CheckoutKind; id: string }) {
+  const [load, setLoad] = useState<LoadState>({ kind: "loading" });
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/checkout/${kind}/${encodeURIComponent(id)}`, { cache: "no-store" });
+      if (res.status === 401) return setLoad({ kind: "signin" });
+      if (res.status === 404) return setLoad({ kind: "missing" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error ?? "Could not load.");
+      setLoad({ kind: "ready", checkout: json.checkout, variant: json.variant, launchMethod: json.launchMethod });
+    } catch (err) {
+      // Keep showing the last good screen on a transient poll failure.
+      setLoad((prev) => (prev.kind === "ready" ? prev : { kind: "error", message: err instanceof Error ? err.message : "Could not load." }));
+    }
+  }, [kind, id]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const state = load.kind === "ready" ? load.checkout.state : null;
+
+  // Waiting screen: poll every 5s while the tab is visible; stop when hidden, resume (at once) when visible.
+  useEffect(() => {
+    if (state !== "WAITING") return;
+    let timer: number | null = null;
+    const start = () => {
+      if (timer === null) timer = window.setInterval(() => void refresh(), CHECKOUT_POLL_MS);
+    };
+    const stop = () => {
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        void refresh();
+        start();
+      } else stop();
+    };
+    if (document.visibilityState === "visible") start();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [state, refresh]);
+
+  if (load.kind === "loading") {
+    return (
+      <ScreenCard testId="checkout-loading">
+        <p className="text-center text-sm text-[#5e6473]">Loading…</p>
+      </ScreenCard>
+    );
+  }
+  if (load.kind === "signin") {
+    return (
+      <ScreenCard testId="checkout-signin">
+        <h1 className="text-xl font-extrabold text-[#111319]">Sign in to see your booking</h1>
+        <InlinePhoneOtpGate
+          title="Verify your mobile number"
+          subtitle="Use the number you booked with."
+          actionLabel="Continue"
+          verifiedUser={null}
+          onVerified={() => void refresh()}
+          compact
+          testIdPrefix="checkout-otp"
+        />
+      </ScreenCard>
+    );
+  }
+  if (load.kind === "missing" || load.kind === "error") {
+    return (
+      <ScreenCard testId="checkout-missing">
+        <h1 className="text-xl font-extrabold text-[#111319]">We couldn&apos;t find this booking</h1>
+        <p className="text-sm text-[#5e6473]">{load.kind === "error" ? load.message : "It may belong to another account."}</p>
+        <Link href="/bookings" className="flex min-h-11 items-center justify-center text-sm font-bold text-[#5b3df5] underline">
+          Go to My bookings
+        </Link>
+      </ScreenCard>
+    );
+  }
+
+  const c = load.checkout;
+  if (c.state === "PAY") {
+    return <PayScreen checkout={c} variant={load.variant} launchMethod={load.launchMethod} onChanged={refresh} />;
+  }
+  if (c.state === "WAITING") return <WaitingScreen checkout={c} />;
+  if (c.state === "CONFIRMED") return <ConfirmedScreen checkout={c} />;
+  return <EndedScreen checkout={c} />;
+}
+
+function Summary({ checkout: c }: { checkout: CheckoutView }) {
+  return (
+    <div>
+      <p className="text-sm font-bold text-[#111319]">{c.title}</p>
+      {c.subtitle ? <p className="text-xs text-[#5e6473]">{c.subtitle}</p> : null}
+      <p className="mt-1 text-xs text-[#5e6473]">
+        Reference <span className="font-mono font-bold text-[#111319]" data-testid="checkout-ref">{c.referenceCode}</span>
+      </p>
+    </div>
+  );
+}
+
+function PayScreen({
+  checkout: c,
+  variant,
+  launchMethod,
+  onChanged
+}: {
+  checkout: CheckoutView;
+  variant: CheckoutPayVariant;
+  launchMethod: CheckoutLaunchMethod;
+  onChanged: () => Promise<void>;
+}) {
+  const left = useCountdown(c.holdExpiresAt, () => void onChanged());
+  const [android, setAndroid] = useState(false);
+  const [notOpened, setNotOpened] = useState<UpiApp | null>(null);
+  const [returned, setReturned] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const launchedRef = useRef(false);
+  const paidBtnRef = useRef<HTMLButtonElement>(null);
+  const amount = formatExactInr(c.amountInr);
+
+  useEffect(() => setAndroid(isAndroidUserAgent(navigator.userAgent)), []);
+  const appGrid = variant === "applaunch" && android && Boolean(c.payee);
+
+  // Chrome loads our page with #app-not-opened when the intent fails (no Play Store).
+  useEffect(() => {
+    const check = () => {
+      if (window.location.hash !== `#${APP_NOT_OPENED_HASH}`) return;
+      const app = (window.sessionStorage.getItem(LAUNCH_APP_KEY) as UpiApp | null) ?? "gpay";
+      setNotOpened(UPI_APPS.some((a) => a.id === app) ? app : "gpay");
+      setReturned(false);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    };
+    check();
+    window.addEventListener("hashchange", check);
+    return () => window.removeEventListener("hashchange", check);
+  }, []);
+
+  // Back from the UPI app: ask whether they paid.
+  useEffect(() => {
+    const back = () => {
+      if (launchedRef.current && document.visibilityState === "visible") {
+        setReturned(true);
+        paidBtnRef.current?.scrollIntoView({ block: "center" });
+      }
+    };
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) back();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, []);
+
+  function launch(app: UpiApp) {
+    if (!c.payee) return;
+    // Same tap: copy the UPI ID first, then open the app. The URL carries no payment data.
+    copyText(c.payee.upiId);
+    window.sessionStorage.setItem(LAUNCH_APP_KEY, app);
+    setNotOpened(null);
+    launchedRef.current = true;
+    window.location.assign(buildIntentLaunchUrl(app, launchMethod, fallbackUrlFor(window.location.href, APP_NOT_OPENED_HASH)));
+  }
+
+  return (
+    <ScreenCard testId="checkout-pay">
+      <div data-testid="pay-variant" data-variant={appGrid ? "applaunch" : "yano"} hidden />
+      <Summary checkout={c} />
+
+      <div className="text-center">
+        <p className="text-sm font-semibold text-[#5e6473]">Pay exactly</p>
+        <p className="text-5xl font-black tracking-tight text-[#111319]" data-testid="pay-amount">
+          {amount}
+        </p>
+        {c.payee ? (
+          <p className="mt-2 text-sm text-[#5e6473]">
+            to <span className="font-bold text-[#111319]" data-testid="pay-payee">{c.payee.payeeName}</span>
+          </p>
+        ) : null}
+        {left !== null ? (
+          <p className="mt-2 text-xs font-semibold text-[#5e6473]">
+            Held for you for <span className="font-mono font-bold text-[#111319]" data-testid="pay-hold-timer">{formatClock(left)}</span>
+          </p>
+        ) : null}
+      </div>
+
+      {!c.payee ? (
+        <p className="rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-800" role="alert" data-testid="pay-unavailable">
+          Payment details are not available right now. Don&apos;t pay yet. Contact the organiser with reference {c.referenceCode}.
+        </p>
+      ) : (
+        <>
+          {appGrid ? (
+            <div className="space-y-2" data-testid="pay-app-grid">
+              <p className="text-sm font-extrabold text-[#111319]" data-testid="pay-app-grid-heading">
+                Pay {amount} with
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {UPI_APPS.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => launch(a.id)}
+                    className="min-h-12 rounded-2xl border border-[#d6d9e4] bg-white px-3 text-base font-extrabold text-[#111319] hover:border-[#5b3df5]"
+                    data-testid={`pay-app-${a.id}`}
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-[#5e6473]">We copy the UPI ID for you. In the app: Pay to UPI ID → paste → {amount}.</p>
+            </div>
+          ) : null}
+
+          {notOpened ? (
+            <p className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950" role="alert" data-testid="pay-app-not-opened">
+              Couldn&apos;t open {upiAppInfo(notOpened).label}. UPI ID copied: open any UPI app → Pay to UPI ID → paste → {amount}.
+            </p>
+          ) : null}
+
+          {!appGrid ? (
+            <p className="text-sm text-[#111319]" data-testid="pay-steps">
+              Open any UPI app → <strong>Pay to UPI ID</strong> → paste the UPI ID → enter <strong>{amount}</strong> → pay.
+            </p>
+          ) : null}
+
+          <div className="space-y-2">
+            <CopyRow label="UPI ID" value={c.payee.upiId} testId="pay-upi-id" />
+            <CopyRow label="Amount" value={upiAmountText(c.amountInr)} display={amount} testId="pay-amount-row" />
+          </div>
+
+          {/* QR: for paying from a second phone. Large only on a wide screen with a mouse
+              (pay-desktop); phones and tablets in any orientation fold it away. */}
+          <div className="hidden justify-center pay-desktop:flex">
+            <QrImage payload={c.payee.qrPayload} size={256} alt={`QR to pay ${amount}`} testId="pay-qr" />
+          </div>
+          <details className="pay-desktop:hidden">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#5b3df5]" data-testid="pay-qr-toggle">
+              Paying from another phone? Show QR
+            </summary>
+            <div className="mt-2 flex justify-center">
+              <QrImage payload={c.payee.qrPayload} size={200} alt={`QR to pay ${amount}`} testId="pay-qr-mobile" />
+            </div>
+          </details>
+
+          {returned && !formOpen ? (
+            <p className="rounded-2xl bg-[#efeafe] p-3 text-center text-sm font-extrabold text-[#5b3df5]" role="status" data-testid="pay-return-prompt">
+              Paid? Tap I&apos;ve paid
+            </p>
+          ) : null}
+
+          {formOpen ? (
+            <PaidForm checkout={c} onDone={onChanged} />
+          ) : (
+            <PrimaryButton ref={paidBtnRef} onClick={() => setFormOpen(true)} data-testid="pay-ive-paid">
+              I&apos;ve paid
+            </PrimaryButton>
+          )}
+        </>
+      )}
+    </ScreenCard>
+  );
+}
+
+function PaidForm({ checkout: c, onDone }: { checkout: CheckoutView; onDone: () => Promise<void> }) {
+  const [payerName, setPayerName] = useState("");
+  const [utr, setUtr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const utrCheck = checkOptionalUtr(utr);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => nameRef.current?.focus(), []);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (payerName.trim().length < 2) return setError("Enter the name on your UPI account.");
+    if (utrCheck.error) return setError(utrCheck.error);
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/checkout/${c.kind}/${encodeURIComponent(c.id)}/paid`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ payerName: payerName.trim(), utr: utrCheck.utr })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error ?? "Could not send. Try again.");
+      await onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send. Try again.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3" data-testid="paid-form" noValidate>
+      <label className="block text-sm font-bold text-[#111319]">
+        Name on your UPI account
+        <input
+          ref={nameRef}
+          value={payerName}
+          onChange={(e) => setPayerName(e.target.value)}
+          autoComplete="name"
+          maxLength={80}
+          required
+          className="mt-1 min-h-12 w-full rounded-xl border border-[#d6d9e4] px-3 text-base"
+          data-testid="paid-payer-name"
+        />
+        <span className="mt-1 block text-xs font-normal text-[#5e6473]">The organiser looks for this name in their bank.</span>
+      </label>
+      <label className="block text-sm font-bold text-[#111319]">
+        UPI transaction ID (optional)
+        <input
+          value={utr}
+          onChange={(e) => setUtr(e.target.value)}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={64}
+          placeholder="12 digits"
+          className="mt-1 min-h-12 w-full rounded-xl border border-[#d6d9e4] px-3 font-mono text-base"
+          data-testid="paid-utr"
+        />
+        <span className="mt-1 block text-xs font-normal text-[#5e6473]" data-testid="paid-utr-hint">
+          {utrCheck.hint ?? "Find it in your UPI app's payment details. It helps the organiser find your payment faster."}
+        </span>
+      </label>
+      {error ? (
+        <p className="text-sm font-semibold text-red-700" role="alert" data-testid="paid-error">
+          {error}
+        </p>
+      ) : null}
+      <PrimaryButton type="submit" disabled={busy} data-testid="paid-submit">
+        {busy ? "Sending…" : "Send to organiser"}
+      </PrimaryButton>
+    </form>
+  );
+}
+
+function WaitingScreen({ checkout: c }: { checkout: CheckoutView }) {
+  return (
+    <ScreenCard testId="checkout-waiting">
+      <div className="flex justify-center">
+        <span className="h-10 w-10 animate-spin rounded-full border-4 border-[#e4e6f0] border-t-[#5b3df5]" aria-hidden />
+      </div>
+      <h1 className="text-center text-xl font-extrabold text-[#111319]">Waiting for organiser to confirm your payment</h1>
+      <p className="text-center text-4xl font-black text-[#111319]">{formatExactInr(c.amountInr)}</p>
+      <p className="text-center text-sm text-[#5e6473]">
+        Reference <span className="font-mono font-bold text-[#111319]" data-testid="waiting-ref">{c.referenceCode}</span>
+      </p>
+      <p className="rounded-2xl bg-[#f6f7fb] p-3 text-center text-sm text-[#111319]" data-testid="waiting-hold">
+        Your {c.kind === "ticket" ? "tickets are" : "pass is"} held for you while the organiser checks their bank.
+      </p>
+      <p className="text-center text-xs text-[#5e6473]">This page updates by itself. You can leave and come back later.</p>
+      <Link
+        href="/bookings"
+        className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-[#d6d9e4] text-sm font-bold text-[#5b3df5]"
+        data-testid="waiting-bookings-link"
+      >
+        My bookings
+      </Link>
+    </ScreenCard>
+  );
+}
+
+function ConfirmedScreen({ checkout: c }: { checkout: CheckoutView }) {
+  return (
+    <ScreenCard testId="checkout-confirmed">
+      <p className="text-center text-sm font-extrabold uppercase tracking-wide text-emerald-700">Payment confirmed</p>
+      <h1 className="text-center text-xl font-extrabold text-[#111319]">
+        {c.kind === "ticket" ? `Your ticket${c.tickets.length === 1 ? "" : "s"}` : "Your pass"}
+      </h1>
+      <Summary checkout={c} />
+      <div className="space-y-4">
+        {c.tickets.map((t) => (
+          <div key={t.code} className="flex flex-col items-center gap-2 rounded-2xl border border-[#e4e6f0] p-4" data-testid="ticket-card">
+            <QrImage payload={t.qrToken} size={200} alt={`QR for ${t.code}`} testId="ticket-qr" />
+            <p className="font-mono text-base font-extrabold text-[#111319]" data-testid="ticket-code">{t.code}</p>
+            <p className="text-sm text-[#5e6473]">{t.label}</p>
+          </div>
+        ))}
+      </div>
+      {c.accessLinks.length > 0 ? (
+        <div className="space-y-2">
+          {c.accessLinks.map((l) => (
+            <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center rounded-xl border border-[#d6d9e4] text-sm font-bold text-[#5b3df5]">
+              {l.label}
+            </a>
+          ))}
+        </div>
+      ) : null}
+      <Link href="/bookings" data-primary="true" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white" data-testid="confirmed-bookings-link">
+        Go to My bookings
+      </Link>
+    </ScreenCard>
+  );
+}
+
+function EndedScreen({ checkout: c }: { checkout: CheckoutView }) {
+  const noun = c.kind === "ticket" ? "tickets" : "spot";
+  const copy =
+    c.state === "REJECTED"
+      ? {
+          title: "The organiser couldn't find your payment",
+          body: `${c.rejectionReason ? `Reason: ${c.rejectionReason}. ` : ""}Your ${noun} went back on sale. If money left your account, contact the organiser with reference ${c.referenceCode}.`
+        }
+      : c.state === "EXPIRED"
+        ? { title: "Your hold ran out", body: `You didn't tap "I've paid" within 30 minutes, so the ${noun} went back on sale.` }
+        : { title: "This booking was cancelled", body: `Reference ${c.referenceCode}.` };
+  return (
+    <ScreenCard testId={`checkout-${c.state.toLowerCase()}`}>
+      <h1 className="text-xl font-extrabold text-[#111319]" data-testid="ended-title">{copy.title}</h1>
+      <p className="text-sm text-[#5e6473]" data-testid="ended-body">{copy.body}</p>
+      <Link href={c.retryHref} data-primary="true" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white" data-testid="retry-btn">
+        Try again
+      </Link>
+      <SecondaryButton className="w-full" onClick={() => window.location.assign("/bookings")}>
+        My bookings
+      </SecondaryButton>
+    </ScreenCard>
+  );
+}

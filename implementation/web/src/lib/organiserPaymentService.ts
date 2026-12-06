@@ -410,6 +410,11 @@ export function normalizeUtrReference(raw: string): string {
   return normalizeUtr(raw);
 }
 
+/** Blank → null ("not given"); anything else must be a well-formed UTR. */
+function optionalUtr(raw: string | null | undefined): string | null {
+  return raw && raw.trim() ? normalizeUtrReference(raw) : null;
+}
+
 export interface PaymentVerificationActor {
   id: string;
   email: string | null;
@@ -462,8 +467,8 @@ export async function submitAttendeeUpiClaim(
     if (input.expectedAmountInr !== undefined && input.expectedAmountInr !== booking.totalInr) {
       throw new Error(`Amount mismatch: expected ₹${booking.totalInr}, got ₹${input.expectedAmountInr}.`);
     }
-    const cleanRef = normalizeUtrReference(input.transactionRef ?? "");
-    if (findActiveUtrClaimInMemory(booking.organizationId, cleanRef, { kind: "EVENT_TICKET", id: booking.id })) {
+    const cleanRef = optionalUtr(input.transactionRef);
+    if (cleanRef && findActiveUtrClaimInMemory(booking.organizationId, cleanRef, { kind: "EVENT_TICKET", id: booking.id })) {
       throw new Error(DUPLICATE_UTR_MESSAGE);
     }
     booking.paymentSubmittedAt = nowIso;
@@ -492,6 +497,7 @@ export async function submitAttendeeUpiClaim(
         referenceCode: booking.referenceCode,
         organizationId: booking.organizationId ?? null,
         submittedRef: cleanRef,
+        payerName: input.payerName ?? null,
         totalInr: booking.totalInr
       }
     });
@@ -499,15 +505,9 @@ export async function submitAttendeeUpiClaim(
   }
 
   await ensureSchemaBootstrapped(pool);
-  const submittedRef = normalizeUtrReference(input.transactionRef ?? "");
+  const submittedRef = optionalUtr(input.transactionRef);
   const client = await pool.connect();
   let eventIdForReload = "";
-  let auditPayload: {
-    referenceCode: string;
-    organizationId: string | null;
-    attendeeEmail: string | null;
-    totalInr: number;
-  } | null = null;
   try {
     await client.query("BEGIN");
     const res = await client.query("SELECT * FROM bookings WHERE id = $1 FOR UPDATE", [bookingId]);
@@ -535,9 +535,11 @@ export async function submitAttendeeUpiClaim(
 
     const orgId = row.organization_id ? String(row.organization_id) : "";
     // Cross-module: the same UTR may not back an event booking AND a membership/trip claim.
-    await lockUtrForOrg(client, orgId, submittedRef);
-    if (await findActiveUtrClaim(client, orgId, submittedRef, { kind: "EVENT_TICKET", id: bookingId })) {
-      throw new Error(DUPLICATE_UTR_MESSAGE);
+    if (submittedRef) {
+      await lockUtrForOrg(client, orgId, submittedRef);
+      if (await findActiveUtrClaim(client, orgId, submittedRef, { kind: "EVENT_TICKET", id: bookingId })) {
+        throw new Error(DUPLICATE_UTR_MESSAGE);
+      }
     }
 
     await client.query(
@@ -550,19 +552,32 @@ export async function submitAttendeeUpiClaim(
       [
         `ntf_${crypto.randomUUID().slice(0, 10)}`,
         `UPI claim submitted: ${String(row.reference_code)}`,
-        `${String(row.attendee_name)} marked ₹${Number(row.total_inr)} as paid${
+        `${input.payerName ?? String(row.attendee_name)} marked ₹${Number(row.total_inr)} as paid${
           submittedRef ? ` (Ref: ${submittedRef})` : ""
         }. Verify credit in your UPI app before approving.`,
         nowIso
       ]
     );
     eventIdForReload = String(row.event_id);
-    auditPayload = {
-      referenceCode: String(row.reference_code),
-      organizationId: row.organization_id ? String(row.organization_id) : null,
-      attendeeEmail: row.attendee_email ? String(row.attendee_email) : null,
-      totalInr: Number(row.total_inr)
-    };
+    // Written in the claim transaction: the organiser inbox reads the payer name from here.
+    await recordAuditLog(
+      {
+        actorUserId: actorUserId ?? null,
+        actorEmail: row.attendee_email ? String(row.attendee_email) : null,
+        actorRole: actorUserId ? "attendee" : "guest",
+        action: "PAYMENT_CLAIM_SUBMITTED",
+        targetType: "booking",
+        targetId: bookingId,
+        afterJson: {
+          referenceCode: String(row.reference_code),
+          organizationId: row.organization_id ? String(row.organization_id) : null,
+          submittedRef,
+          payerName: input.payerName ?? null,
+          totalInr: Number(row.total_inr)
+        }
+      },
+      client
+    );
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
@@ -575,23 +590,6 @@ export async function submitAttendeeUpiClaim(
     client.release();
   }
 
-  if (auditPayload) {
-    await recordAuditLog({
-      actorUserId: actorUserId ?? null,
-      actorEmail: auditPayload.attendeeEmail,
-      actorRole: actorUserId ? "attendee" : "guest",
-      action: "PAYMENT_CLAIM_SUBMITTED",
-      targetType: "booking",
-      targetId: bookingId,
-      afterJson: {
-        referenceCode: auditPayload.referenceCode,
-        organizationId: auditPayload.organizationId,
-        submittedRef,
-        totalInr: auditPayload.totalInr
-      }
-    });
-  }
-
   const all = await listBookings({ eventId: eventIdForReload });
   return all.find((b) => b.id === bookingId)!;
 }
@@ -601,8 +599,6 @@ export type VerifyPaymentOutcome = "APPROVED" | "REJECTED" | "ALREADY_CONFIRMED"
 export interface VerifyPaymentOptions {
   /** Return the existing result instead of an error when the same decision was already applied. */
   idempotent?: boolean;
-  /** Refuse APPROVE unless a UTR is on record (buyer claim) or supplied by the organiser. */
-  requireUtr?: boolean;
 }
 
 function assertExpectedReference(expected: string | undefined, actual: string): void {
@@ -610,9 +606,6 @@ function assertExpectedReference(expected: string | undefined, actual: string): 
     throw new Error(`Reference mismatch: you are approving ${expected} but this payment is ${actual}. Reload the inbox.`);
   }
 }
-
-const UTR_REQUIRED_MESSAGE =
-  "Enter the UTR shown in your bank statement for this credit before approving (the buyer has not submitted one).";
 
 function assertExpectedUtr(expected: string | undefined, stored: string): void {
   if (expected !== undefined && expected.trim() !== "" && normalizeUtrReference(expected) !== stored) {
@@ -675,8 +668,6 @@ export async function verifyOrganiserUpiPaymentDetailed(
         }
         booking.paymentSubmittedRef = organiserUtr;
         booking.paymentSubmittedAt = booking.paymentSubmittedAt ?? nowIso;
-      } else if (opts.requireUtr && booking.totalInr > 0) {
-        throw new Error(UTR_REQUIRED_MESSAGE);
       }
       if (!canTransitionBookingStatus(booking.status, "CONFIRMED")) {
         throw new Error("Invalid booking state transition.");
@@ -889,8 +880,6 @@ export async function verifyOrganiserUpiPaymentDetailed(
           [bookingId, organiserUtr, nowIso]
         );
         resolvedUtr = organiserUtr;
-      } else if (opts.requireUtr && totalInr > 0) {
-        throw new Error(UTR_REQUIRED_MESSAGE);
       }
     }
 
