@@ -832,6 +832,7 @@ export async function createInventoryHold(
 }
 
 export async function listBookings(filters?: {
+  id?: string;
   email?: string;
   userId?: string;
   organizationId?: string;
@@ -843,6 +844,9 @@ export async function listBookings(filters?: {
   if (!pool) {
     const store = getMemoryStore();
     let list = store.bookings.slice();
+    if (filters?.id) {
+      list = list.filter((b) => b.id === filters.id);
+    }
     if (filters?.email) {
       list = list.filter((b) => b.attendeeEmail.toLowerCase() === filters.email!.toLowerCase());
     }
@@ -868,6 +872,10 @@ export async function listBookings(filters?: {
 
   const clauses: string[] = [];
   const params: unknown[] = [];
+  if (filters?.id) {
+    params.push(filters.id);
+    clauses.push(`id = $${params.length}`);
+  }
   if (filters?.email) {
     params.push(filters.email);
     clauses.push(`LOWER(attendee_email) = LOWER($${params.length})`);

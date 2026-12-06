@@ -314,11 +314,8 @@ test("Exclusive Access multi-link gating, link rotation & member deletion protec
   assert.equal(pass.privateInviteUrl, null);
   assert.equal(pass.accessLinks?.length ?? 0, 0);
 
-  // Phase 1: a paid pass cannot be activated without a UTR on record.
-  await assert.rejects(
-    () => updateMembershipByOrganiser({ membershipId: req.membership.id, organizationId: plan.organizationId, action: "ACTIVATE" }, actor),
-    /Enter the UTR/
-  );
+  // The UTR is optional; the organiser routes require the bank-credit confirmation for ACTIVATE
+  // (tests/checkout-linear.test.ts). Here the buyer's claim carries a UTR.
   await submitMembershipUpiClaim(req.membership.referenceCode, "UTRGATE778899", { userId: "usr-ex-access-1" });
   // Activate -> protected links unlock!
   await updateMembershipByOrganiser({ membershipId: req.membership.id, organizationId: plan.organizationId, action: "ACTIVATE" }, actor);

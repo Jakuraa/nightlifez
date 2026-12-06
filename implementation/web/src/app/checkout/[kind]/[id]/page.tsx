@@ -1,0 +1,23 @@
+import { notFound } from "next/navigation";
+import { AppHeader } from "@/components/AppHeader";
+import { CheckoutFlow } from "@/components/checkout/CheckoutFlow";
+import { parseCheckoutKind } from "@/lib/checkoutService";
+import { listCitiesAndEvents } from "@/lib/repository";
+
+export const dynamic = "force-dynamic";
+
+/** Steps 3–4 (pay, then wait for the organiser). Buyers come back here from /bookings. */
+export default async function CheckoutPage({ params }: { params: Promise<{ kind: string; id: string }> }) {
+  const { kind: rawKind, id } = await params;
+  const kind = parseCheckoutKind(rawKind);
+  if (!kind) notFound();
+  const list = await listCitiesAndEvents();
+  return (
+    <div className="min-h-screen bg-[#f6f7fb]">
+      <AppHeader cities={list.cities} />
+      <main className="mx-auto max-w-md px-3 pb-32 pt-5 lg:pb-10">
+        <CheckoutFlow kind={kind} id={id} />
+      </main>
+    </div>
+  );
+}

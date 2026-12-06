@@ -35,21 +35,16 @@ async function run() {
     await page.getByRole("link", { name: "Book tickets" }).first().click();
     await page.waitForURL("**/events/solstice-soundwave-bengaluru-2026/book");
 
-    await page.getByRole("button", { name: "2", exact: true }).click();
-    await page.getByRole("button", { name: "Proceed", exact: true }).click();
-    await page.getByRole("button", { name: /NIGHT15/i }).click();
-    await page.getByRole("button", { name: /Lock Tickets with 10-Minute Inventory Hold/i }).click();
-    await page.getByText(/INVENTORY HOLD ACTIVE/i).waitFor({ timeout: 8000 });
-
-    await page.getByPlaceholder("Asha Rao").fill("Playwright QA User");
-    await page.getByPlaceholder("asha@example.com").fill("qa@nightlifez.test");
-    await page.getByRole("button", { name: /Verify Phone.*Book|Confirm Demo Reservation/i }).click();
-    await page.getByTestId("checkout-otp-phone-input").fill("+919876500001");
-    await page.getByTestId("checkout-otp-send-btn").click();
-    await page.getByTestId("checkout-otp-synthetic-otp").click();
-    await page.getByTestId("checkout-otp-verify-btn").click();
-    await page.getByText(/DEMO RESERVATION CONFIRMED/i).waitFor({ timeout: 10000 });
-    console.log("E2E attendee booking & hold flow passed.");
+    // Linear checkout picker (step 2): tier, quantity, live stock and the server total.
+    // There is no demo-sandbox checkout any more; holds are created only for Direct UPI
+    // (covered by e2e-linear-checkout.mjs), so here the organiser has no UPI set up.
+    await page.getByTestId("ticket-picker").waitFor({ timeout: 10000 });
+    await page.getByTestId("picker-qty-plus").click();
+    assert.equal((await page.getByTestId("picker-qty").innerText()).trim(), "2");
+    await page.waitForFunction(() => /₹/.test(document.querySelector('[data-testid="picker-total"]')?.textContent ?? ""), null, { timeout: 10000 });
+    const unavailable = await page.getByTestId("picker-unavailable").isVisible().catch(() => false);
+    assert.equal(await page.getByTestId("picker-continue").isDisabled(), unavailable, "Continue is disabled only when payment is not set up");
+    console.log("E2E attendee ticket picker passed.");
 
     // 2. Organiser portal phone-first OTP sign-in & verification
     await context.clearCookies();

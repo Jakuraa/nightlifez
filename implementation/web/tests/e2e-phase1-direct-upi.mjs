@@ -10,9 +10,9 @@
  * Teardown restores the organiser's original payment profile and archives the pass plan it
  * created, even on failure. The trip it creates stays (trips have no unpublish action).
  *
- * Covers: organiser UPI onboarding; event-ticket buyer on desktop (large QR decoded
- * and checked) and mobile (copy-first, clipboard verified); Exclusive Access pass
- * buyer; trip buyer; no upi:// links anywhere; UTR submission never confirms;
+ * Covers: organiser UPI onboarding; event-ticket buyer on the linear checkout on desktop
+ * (large QR decoded and checked) and mobile (copy-first, clipboard verified); Exclusive
+ * Access pass buyer; trip buyer; no upi:// links anywhere; "I've paid" never confirms;
  * organiser inbox search/filter, confirmation-gated approval, rejection with reason;
  * tickets / pass / seat activated exactly once; replay idempotent; permission
  * boundaries (unauthenticated, attendee, venue staff).
@@ -24,6 +24,7 @@ import path from "node:path";
 import jsQR from "jsqr";
 import { PNG } from "pngjs";
 import { launchPortableChromium } from "./e2e-browser.mjs";
+import { bookTicketsToPay, claimPaid, joinPassToPay } from "./checkout-e2e-helpers.mjs";
 
 const BASE_URL = (process.env.E2E_BASE_URL || "http://127.0.0.1:3100").replace(/\/$/, "");
 const SHOTS = process.env.E2E_SCREENSHOT_DIR || path.join(os.tmpdir(), "nlz-phase1-e2e");
@@ -101,30 +102,6 @@ async function decodeQrImg(locator) {
   const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
   assert.ok(decoded, "QR must decode");
   return { payload: decoded.data, params: Object.fromEntries(new URL(decoded.data.replace("upi://pay", "https://x/pay")).searchParams) };
-}
-
-/** Event checkout up to the Direct UPI panel. Returns { referenceCode, bookingId? }. */
-async function bookEventToPanel(page, { name, email, phone }) {
-  await page.goto(`${BASE_URL}/events/${EVENT_SLUG}/book`, { waitUntil: "load" }); await settle(page);
-  await page.getByRole("button", { name: "1", exact: true }).click();
-  await page.getByRole("button", { name: "Proceed", exact: true }).click();
-  await page.getByPlaceholder("Asha Rao").fill(name);
-  await page.getByPlaceholder("asha@example.com").fill(email);
-  const method = page.getByLabel(/Payment Method/i);
-  if (await method.count()) await method.selectOption("ORGANISER_UPI");
-  await page.getByTestId("booking-submit-btn").click();
-  const otpPhone = page.getByTestId("checkout-otp-phone-input");
-  if (await otpPhone.isVisible().catch(() => false)) {
-    await otpPhone.fill(phone);
-    await page.getByTestId("checkout-otp-send-btn").click();
-    await page.getByTestId("checkout-otp-synthetic-otp").click();
-    await page.getByTestId("checkout-otp-verify-btn").click();
-  }
-  await page.getByTestId("upi-payment-panel").waitFor({ timeout: 15000 });
-  const heading = await page.locator("h2", { hasText: "Reference:" }).textContent();
-  const referenceCode = heading.replace("Reference:", "").trim();
-  assert.match(referenceCode, /^[A-Z0-9-]{4,}$/);
-  return { referenceCode };
 }
 
 async function submitUtr(page, prefix, utr) {
@@ -233,20 +210,19 @@ async function main() {
     const trip = (await tripRes.json()).trip;
     log(`created pass "${plan.name}" (₹1,499) and trip "${trip.title}" (advance ₹2,000)`);
 
-    // ── 2. Event tickets — desktop buyer ────────────────────────────────────────
+    // ── 2. Event tickets — desktop buyer (linear checkout) ──────────────────────
     const deskCtx = await newContext(browser, { viewport: { width: 1366, height: 900 } });
     const desk = await deskCtx.newPage();
-    const evtD = await bookEventToPanel(desk, { name: "Desktop Buyer", email: `desk.${RUN}@nightlifez.test`, phone: BUYER_DESKTOP });
-    await desk.getByTestId("upi-desktop-layout").waitFor();
-    assert.equal(await desk.getByTestId("upi-mobile-layout").isVisible(), false, "desktop hides the mobile copy-first layout");
-    const amountText = (await desk.getByTestId("upi-amount-text").innerText()).trim();
-    const vpa = (await desk.getByTestId("upi-vpa-display").innerText()).trim();
-    const payee = (await desk.getByTestId("upi-payee-display").innerText()).trim();
-    const ref = (await desk.getByTestId("upi-ref-display").innerText()).trim();
+    const evtD = await bookTicketsToPay(desk, { baseUrl: BASE_URL, eventSlug: EVENT_SLUG, qty: 1, phone: BUYER_DESKTOP });
+    const amountText = (await desk.getByTestId("pay-amount").innerText()).trim();
+    const vpa = (await desk.getByTestId("pay-upi-id-value").innerText()).trim();
+    const payee = (await desk.getByTestId("pay-payee").innerText()).trim();
+    const ref = (await desk.getByTestId("checkout-ref").innerText()).trim();
     assert.equal(vpa, UPI_ID);
     assert.equal(payee, PAYEE);
     assert.equal(ref, evtD.referenceCode);
-    const qrImg = desk.getByTestId("upi-qr-img");
+    assert.equal(amountText, evtD.pickerTotal, "pay screen amount equals the picker's server total");
+    const qrImg = desk.getByTestId("pay-qr");
     await qrImg.waitFor();
     const box = await qrImg.boundingBox();
     assert.ok(box && box.width >= 240, `desktop QR should be large (got ${box?.width}px)`);
@@ -257,90 +233,85 @@ async function main() {
     assert.equal(qr.params.cu, "INR");
     assert.equal("tr" in qr.params, false);
     await assertNoUpiIntentLinks(desk, "event desktop");
-    assert.match(await desk.getByTestId("upi-desktop-manual-fallback").innerText(), /Pay to UPI ID/, "desktop keeps a manual fallback for buyers who cannot scan");
-    assert.equal(await desk.getByText(/Issued Digital QR Passes/i).count(), 0, "no tickets before payment");
+    assert.match(await desk.getByTestId("pay-steps").innerText(), /Pay to UPI ID/, "desktop keeps a manual fallback for buyers who cannot scan");
+    assert.equal(evtD.checkout.tickets.length, 0, "no tickets before payment");
     await shot(desk, "01-buyer-event-desktop-pending");
     log(`desktop event checkout ${evtD.referenceCode}: large QR decodes to pa=${qr.params.pa} pn="${qr.params.pn}" am=${qr.params.am}; no intent links`);
 
-    await desk.getByTestId("upi-copy-vpa-btn").click();
+    await desk.getByTestId("pay-upi-id-copy").click();
     assert.equal(await desk.evaluate(() => navigator.clipboard.readText()), UPI_ID);
-    await desk.getByTestId("upi-copy-amount-btn").click();
-    assert.equal(await desk.evaluate(() => navigator.clipboard.readText()), qr.params.am);
-    await desk.getByTestId("upi-copy-ref-btn").click();
-    assert.equal(await desk.evaluate(() => navigator.clipboard.readText()), evtD.referenceCode);
-    log("desktop copy controls put the exact UPI ID, amount and reference on the clipboard");
+    await desk.getByTestId("pay-amount-row-copy").click();
+    assert.equal(Number(await desk.evaluate(() => navigator.clipboard.readText())), Number(qr.params.am));
+    log("desktop copy controls put the exact UPI ID and amount on the clipboard");
 
-    await desk.getByTestId("upi-utr-input").fill("12");
-    await desk.getByTestId("upi-submit-utr-btn").click();
-    await desk.getByTestId("upi-utr-error").waitFor();
-    await submitUtr(desk, "upi", utrs.evtDesktop);
-    assert.equal(await desk.getByText(/Issued Digital QR Passes/i).count(), 0, "UTR submission must not issue tickets");
+    // A malformed UTR gets a hint, not a block; the payer name is what is required.
+    await desk.getByTestId("pay-ive-paid").click();
+    await desk.getByTestId("paid-form").waitFor();
+    const defaultHint = (await desk.getByTestId("paid-utr-hint").innerText()).trim();
+    await desk.getByTestId("paid-utr").fill("1234567");
+    await desk.waitForFunction((h) => document.querySelector('[data-testid="paid-utr-hint"]')?.textContent?.trim() !== h, defaultHint);
+    assert.match(await desk.getByTestId("paid-utr-hint").innerText(), /usually 12 digits/, "a 7-digit UTR gets the soft hint");
+    await desk.getByTestId("paid-submit").click();
+    await desk.getByTestId("paid-error").waitFor();
+    assert.match(await desk.getByTestId("paid-error").innerText(), /name/i, "the payer name is required");
+    await desk.getByTestId("paid-payer-name").fill("Desktop Buyer");
+    await desk.getByTestId("paid-utr").fill(utrs.evtDesktop);
+    await desk.getByTestId("paid-submit").click();
+    await desk.getByTestId("checkout-waiting").waitFor({ timeout: 20000 });
     const pendingBookings = await (await desk.request.get(`${BASE_URL}/api/bookings`)).json();
     const pendingD = pendingBookings.bookings.find((b) => b.referenceCode === evtD.referenceCode);
     assert.equal(pendingD.status, "AWAITING_PAYMENT_VERIFICATION");
     assert.equal(pendingD.tickets?.length ?? 0, 0);
     await shot(desk, "02-buyer-event-desktop-utr-submitted");
-    log("invalid UTR refused client-side; valid UTR submitted → AWAITING_ORGANISER_VERIFICATION with 0 tickets");
+    log("7-digit UTR gets a soft hint; name required; I've paid → waiting screen with 0 tickets");
 
     // ── 3. Event tickets — mobile buyer (copy-first) ────────────────────────────
     const mobCtx = await newContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: IPHONE_UA, deviceScaleFactor: 2 });
     const mob = await mobCtx.newPage();
-    const evtM = await bookEventToPanel(mob, { name: "Mobile Buyer", email: `mob.${RUN}@nightlifez.test`, phone: BUYER_MOBILE });
-    await mob.getByTestId("upi-mobile-layout").waitFor();
-    assert.equal(await mob.getByTestId("upi-desktop-layout").isVisible(), false, "mobile hides the desktop QR layout");
-    const primary = mob.getByTestId("upi-primary-copy-btn");
-    assert.equal((await primary.innerText()).trim(), "Copy UPI ID & Amount");
-    const steps = await mob.getByTestId("upi-mobile-steps").locator("li").allInnerTexts();
-    assert.equal(steps.length, 8);
-    assert.match(steps[1], /Pay to UPI ID/);
+    const evtM = await bookTicketsToPay(mob, { baseUrl: BASE_URL, eventSlug: EVENT_SLUG, qty: 1, phone: BUYER_MOBILE });
+    assert.equal(await mob.getByTestId("pay-qr").isVisible(), false, "mobile folds the large QR away");
+    assert.match(await mob.getByTestId("pay-steps").innerText(), /Pay to UPI ID/);
     await assertNoUpiIntentLinks(mob, "event mobile");
     const overflow = await mob.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     assert.equal(overflow, false, "mobile checkout must not overflow horizontally");
-    const vpaEl = mob.getByTestId("upi-vpa-display");
+    const vpaEl = mob.getByTestId("pay-upi-id-value");
     assert.equal((await vpaEl.innerText()).trim(), UPI_ID, "full UPI ID shown on mobile");
     assert.equal(await vpaEl.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, "UPI ID must not be visually truncated");
     await shot(mob, "03-buyer-event-mobile-copy-first");
-    await primary.click();
-    assert.equal(await mob.evaluate(() => navigator.clipboard.readText()), UPI_ID, "first tap copies the UPI ID");
-    await primary.click();
+    await mob.getByTestId("pay-upi-id-copy").click();
+    assert.equal(await mob.evaluate(() => navigator.clipboard.readText()), UPI_ID, "copies the UPI ID");
+    await mob.getByTestId("pay-amount-row-copy").click();
     const mobAmount = await mob.evaluate(() => navigator.clipboard.readText());
-    assert.match(mobAmount, /^\d+\.\d{2}$/, "second tap copies the exact amount");
-    assert.match(await mob.getByTestId("upi-live-region").innerText(), /Amount .* copied/);
-    await mob.getByTestId("upi-mobile-qr-toggle").click();
-    await mob.getByTestId("upi-save-qr-link").waitFor();
-    const mobQr = await decodeQrImg(mob.getByTestId("upi-mobile-qr-img"));
-    assert.equal(mobQr.params.am, mobAmount);
-    assert.match(await mob.getByTestId("upi-mobile-qr-note").innerText(), /different phone/, "mobile QR says it needs a second device");
+    assert.match(mobAmount, /^\d+(\.\d{2})?$/, "copies the exact amount, digits only");
+    await mob.getByTestId("pay-qr-toggle").click();
+    const mobQr = await decodeQrImg(mob.getByTestId("pay-qr-mobile"));
+    assert.equal(Number(mobQr.params.am), Number(mobAmount));
     await shot(mob, "04-buyer-event-mobile-qr-expanded");
     // Landscape phone (wider than the 768px md breakpoint) must keep manual "Pay to UPI ID",
     // never the desktop "scan the QR on this screen" layout.
     await mob.setViewportSize({ width: 844, height: 390 });
-    await mob.getByTestId("upi-mobile-layout").waitFor();
-    assert.equal(await mob.getByTestId("upi-desktop-layout").isVisible(), false, "landscape phone must not get the scan-this-screen layout");
-    assert.equal(await mob.getByTestId("upi-mobile-steps").isVisible(), true, "landscape phone keeps the Pay-to-UPI-ID steps");
+    assert.equal(await mob.getByTestId("pay-qr").isVisible(), false, "landscape phone must not get the large scan-this-screen QR");
+    assert.equal(await mob.getByTestId("pay-steps").isVisible(), true, "landscape phone keeps the Pay-to-UPI-ID steps");
     await shot(mob, "04b-buyer-event-mobile-landscape");
     await mob.setViewportSize({ width: 390, height: 844 });
-    log("landscape phone (844px) keeps the manual Pay-to-UPI-ID layout; QR note says it needs another phone");
-    await submitUtr(mob, "upi", utrs.evtMobile);
-    log(`mobile event checkout ${evtM.referenceCode}: primary button copies UPI ID then ${mobAmount}; optional save-able QR matches; UTR submitted`);
+    log("landscape phone (844px) keeps the manual Pay-to-UPI-ID layout; QR only behind 'another phone'");
+    await claimPaid(mob, { payerName: "Mobile Buyer", utr: utrs.evtMobile });
+    log(`mobile event checkout ${evtM.referenceCode}: copy buttons give UPI ID and ${mobAmount}; QR matches; I've paid sent`);
 
     // ── 4. Exclusive Access pass — Android buyer ────────────────────────────────
     const passCtx = await newContext(browser, { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, userAgent: ANDROID_UA });
     const passPage = await passCtx.newPage();
     await passPage.goto(`${BASE_URL}/exclusive-access`, { waitUntil: "load" }); await settle(passPage);
     await passPage.getByTestId(`join-plan-${plan.id}`).click();
-    await passPage.getByTestId("exclusive-otp-phone-input").fill(BUYER_PASS);
-    await passPage.getByTestId("exclusive-otp-send-btn").click();
-    await passPage.getByTestId("exclusive-otp-synthetic-otp").click();
-    await passPage.getByTestId("exclusive-otp-verify-btn").click();
-    await passPage.getByTestId("exclusive-upi-payment-panel").waitFor({ timeout: 15000 });
-    assert.equal((await passPage.getByTestId("exclusive-upi-amount-text").innerText()).trim(), "₹1,499.00");
-    assert.equal((await passPage.getByTestId("exclusive-upi-vpa-display").innerText()).trim(), UPI_ID);
-    const passRef = (await passPage.getByTestId("exclusive-upi-ref-display").innerText()).trim();
+    await passPage.waitForURL(`**/exclusive-access/join/${plan.id}`);
+    const passView = await joinPassToPay(passPage, { baseUrl: BASE_URL, planId: plan.id, phone: BUYER_PASS });
+    assert.equal((await passPage.getByTestId("pay-amount").innerText()).trim(), "₹1,499.00");
+    assert.equal((await passPage.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID);
+    const passRef = passView.referenceCode;
     await assertNoUpiIntentLinks(passPage, "exclusive access");
     await shot(passPage, "05-buyer-pass-mobile-pending");
-    await submitUtr(passPage, "exclusive-upi", utrs.pass);
-    log(`Exclusive Access pass ${passRef}: ₹1,499.00 to ${UPI_ID}; UTR submitted; links still locked`);
+    await claimPaid(passPage, { payerName: "Pass Buyer", utr: utrs.pass });
+    log(`Exclusive Access pass ${passRef}: ₹1,499.00 to ${UPI_ID}; I've paid sent; links still locked`);
 
     // ── 5. Trip advance — desktop buyer ─────────────────────────────────────────
     const tripCtx = await newContext(browser, { viewport: { width: 1280, height: 900 } });
@@ -466,6 +437,8 @@ async function main() {
     const rej = (await (await mob.request.get(`${BASE_URL}/api/bookings`)).json()).bookings.find((b) => b.referenceCode === evtM.referenceCode);
     assert.equal(rej.status, "REJECTED");
     assert.equal(rej.tickets?.length ?? 0, 0);
+    await mob.getByTestId("ended-title").waitFor({ timeout: 20000 });
+    assert.match(await mob.getByTestId("ended-body").innerText(), /No credit with this UTR/, "buyer sees the organiser's reason");
     log(`event ${evtM.referenceCode}: rejected with a reason; 0 tickets`);
 
     // Filters + final inbox state.

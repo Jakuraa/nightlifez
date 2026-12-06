@@ -135,7 +135,7 @@ test("checkout: server payload, client QR, Android intent and iOS links are iden
 
     const server = await buildBookingUpiPayload(booking);
     assert.ok(server);
-    // Client (BookingFlow) builds from the public payment info + booking.
+    // Client (checkout QR) builds from the public payment info + booking.
     const client = buildUpiPaymentRequest({
       upiId: server.upiId,
       payeeName: server.payeeDisplayName,

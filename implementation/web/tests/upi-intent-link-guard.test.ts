@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeviceLabEnabled } from "../src/lib/labGate.ts";
 
 /**
  * NPCI OC-76A (Mar 2024): payer apps block P2P "intent" payments, i.e. a UPI app
@@ -32,6 +33,12 @@ const NAVIGATION_PATTERNS: Array<{ name: string; re: RegExp }> = [
 ];
 
 const DEEP_LINK_IMPORT = /\bbuildUpiAppDeepLink\b|\bUPI_APP_SCHEME_PREFIX\b/;
+
+/**
+ * The ONLY exemption: the Preview-only device lab, whose L4 buttons are bare app schemes
+ * (tez://upi, phonepe://, paytmmp://) with no payment data. It 404s in production (tested below).
+ */
+const ALLOWLIST = new Set(["app/lab/upi-launch/UpiLaunchLab.tsx"]);
 
 function listSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -88,6 +95,7 @@ test("no file under implementation/web/src navigates to a UPI app scheme or buil
   assert.ok(files.length > 50, `expected to scan the whole web src tree (found ${files.length} files)`);
   const violations: string[] = [];
   for (const file of files) {
+    if (ALLOWLIST.has(relative(SRC_DIR, file))) continue;
     const hits = findViolations(stripComments(readFileSync(file, "utf8")));
     for (const h of hits) violations.push(`${relative(SRC_DIR, file)}: ${h}`);
   }
@@ -105,4 +113,29 @@ test("no client component uses an API upiUri or the QR payload as a link target"
     }
   }
   assert.deepEqual(violations, [], `client code navigates to a UPI payload:\n${violations.join("\n")}`);
+});
+
+test("the device-lab page returns 404 in production", () => {
+  assert.equal(isDeviceLabEnabled({ VERCEL_ENV: "production" }), false);
+  assert.equal(isDeviceLabEnabled({ VERCEL_ENV: "production", NIGHTLIFEZ_DEMO_MODE: "true" }), false, "demo mode does not reopen it");
+  assert.equal(isDeviceLabEnabled({ VERCEL_ENV: " Production " }), false);
+  assert.equal(isDeviceLabEnabled({ VERCEL_ENV: "production", NIGHTLIFEZ_ENV: "preview" }), false);
+  assert.equal(isDeviceLabEnabled({ NIGHTLIFEZ_ENV: "production" }), false);
+  assert.equal(isDeviceLabEnabled({ NODE_ENV: "production" }), false, "a bare next start counts as production");
+  assert.equal(isDeviceLabEnabled({ VERCEL_ENV: "preview", NODE_ENV: "production" }), true);
+  assert.equal(isDeviceLabEnabled({ NIGHTLIFEZ_ENV: "preview", NODE_ENV: "production" }), true);
+  assert.equal(isDeviceLabEnabled({ NODE_ENV: "development" }), true);
+
+  // The page calls notFound() through that gate before rendering anything.
+  const page = stripComments(readFileSync(new URL("../src/app/lab/upi-launch/page.tsx", import.meta.url), "utf8"));
+  assert.match(page, /if \(!isDeviceLabEnabled\(process\.env\)\) notFound\(\);\s*return <UpiLaunchLab \/>;/);
+});
+
+test("the allowlist is exactly the lab file, which still carries no payment data", () => {
+  assert.deepEqual([...ALLOWLIST], ["app/lab/upi-launch/UpiLaunchLab.tsx"]);
+  const lab = stripComments(readFileSync(join(SRC_DIR, "app/lab/upi-launch/UpiLaunchLab.tsx"), "utf8"));
+  // Not stale: without the allowlist the scanner would flag it.
+  assert.ok(findViolations(lab).length > 0, "the lab file is the reason for the allowlist entry");
+  assert.doesNotMatch(lab, /[?&;]pa=|[?&;]am=|[?&;]pn=|upi:\/\/pay/i, "no payment parameters in any lab URL");
+  assert.doesNotMatch(lab, /[a-z0-9._-]+@[a-z]{2,}/i, "no UPI ID in the lab");
 });

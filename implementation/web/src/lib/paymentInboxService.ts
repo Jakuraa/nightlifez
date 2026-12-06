@@ -116,6 +116,7 @@ function mapRow(r: Record<string, unknown>): PaymentInboxItem {
     productId: String(r.product_id),
     amountInr: Number(r.amount_inr),
     utr: r.utr ? String(r.utr) : null,
+    payerName: null,
     submittedAt: iso(r.submitted_at),
     createdAt: iso(r.created_at)!,
     status: String(r.status) as PaymentInboxItem["status"],
@@ -161,6 +162,7 @@ function memoryClaims(organizationId: string): PaymentInboxItem[] {
       productId: b.eventId,
       amountInr: b.totalInr,
       utr: b.paymentSubmittedRef?.trim() || null,
+      payerName: null,
       submittedAt: b.paymentSubmittedAt ?? null,
       createdAt: b.createdAt,
       status: normalizeEventBookingPaymentStatus({ status: b.status, paymentSubmittedAt: b.paymentSubmittedAt }),
@@ -194,6 +196,7 @@ function memoryClaims(organizationId: string): PaymentInboxItem[] {
       productId: m.planId,
       amountInr,
       utr: m.upiTxRef?.trim() || null,
+      payerName: null,
       submittedAt: m.paymentSubmittedAt ?? null,
       createdAt: m.createdAt,
       status,
@@ -220,6 +223,7 @@ function memoryClaims(organizationId: string): PaymentInboxItem[] {
       productId: t.tripId,
       amountInr: t.advanceInr,
       utr: t.upiTxRef?.trim() || null,
+      payerName: null,
       submittedAt: t.paymentSubmittedAt ?? null,
       createdAt: t.createdAt,
       status: normalizeTripPaymentStatus({ paymentStatus: t.paymentStatus, approvalStatus: t.approvalStatus }),
@@ -239,6 +243,45 @@ function memoryClaims(organizationId: string): PaymentInboxItem[] {
     if (it.utr) it.duplicateUtrCount = (counts.get(it.utr.toLowerCase()) ?? 1) - 1;
   }
   return items;
+}
+
+const AUDIT_TARGET_TYPE: Record<PaymentClaimKind, string> = {
+  EVENT_TICKET: "booking",
+  EXCLUSIVE_ACCESS: "membership",
+  TRIP_ADVANCE: "trip_booking"
+};
+
+/**
+ * Fills `payerName` from each claim's latest "I've paid" audit record (written in the
+ * claim transaction). Bounded to the rows being returned, never the whole inbox.
+ */
+async function withPayerNames(items: PaymentInboxItem[]): Promise<PaymentInboxItem[]> {
+  const claimed = items.filter((it) => it.submittedAt);
+  if (claimed.length === 0) return items;
+  const names = new Map<string, string>();
+  const key = (type: string, id: string) => `${type}:${id}`;
+  const pool = getPool();
+  if (!pool) {
+    // auditLogs is newest-first: keep the first hit per target.
+    for (const a of getMemoryStore().auditLogs) {
+      if (a.action !== "PAYMENT_CLAIM_SUBMITTED") continue;
+      const k = key(a.targetType, a.targetId);
+      const name = (a.afterJson as { payerName?: unknown } | null)?.payerName;
+      if (!names.has(k) && typeof name === "string" && name.trim()) names.set(k, name.trim());
+    }
+  } else {
+    const res = await pool.query(
+      `SELECT DISTINCT ON (target_type, target_id) target_type, target_id, after_json->>'payerName' AS payer_name
+         FROM audit_logs
+        WHERE action = 'PAYMENT_CLAIM_SUBMITTED' AND target_id = ANY($1::text[])
+        ORDER BY target_type, target_id, created_at DESC`,
+      [claimed.map((it) => it.id)]
+    );
+    for (const r of res.rows) {
+      if (r.payer_name) names.set(key(String(r.target_type), String(r.target_id)), String(r.payer_name));
+    }
+  }
+  return items.map((it) => ({ ...it, payerName: names.get(key(AUDIT_TARGET_TYPE[it.kind], it.id)) ?? null }));
 }
 
 function summarise(items: PaymentInboxItem[]): PaymentInboxSummary {
@@ -307,7 +350,7 @@ export async function listPaymentInbox(rawQuery: unknown): Promise<PaymentInboxP
       }
     });
     return {
-      items: filtered.slice(offset, offset + query.pageSize),
+      items: await withPayerNames(filtered.slice(offset, offset + query.pageSize)),
       total: filtered.length,
       page: query.page,
       pageSize: query.pageSize,
@@ -396,7 +439,7 @@ export async function listPaymentInbox(rawQuery: unknown): Promise<PaymentInboxP
   }
   const sr = summaryRes.rows[0] ?? {};
   return {
-    items: pageRes.rows.map(mapRow),
+    items: await withPayerNames(pageRes.rows.map(mapRow)),
     total,
     page: query.page,
     pageSize: query.pageSize,
@@ -441,7 +484,8 @@ export async function getPaymentInboxItem(
 ): Promise<PaymentInboxItem | null> {
   const pool = getPool();
   if (!pool) {
-    return memoryClaims(organizationId).find((it) => it.kind === kind && it.id === id) ?? null;
+    const found = memoryClaims(organizationId).find((it) => it.kind === kind && it.id === id);
+    return found ? (await withPayerNames([found]))[0]! : null;
   }
   await ensureSchemaBootstrapped(pool);
   const res = await pool.query(
@@ -452,7 +496,7 @@ export async function getPaymentInboxItem(
       WHERE c.kind = $2 AND c.id = $3`,
     [organizationId, kind, id]
   );
-  return res.rowCount ? mapRow(res.rows[0]) : null;
+  return res.rowCount ? (await withPayerNames([mapRow(res.rows[0])]))[0]! : null;
 }
 
 export type PaymentDecisionOutcome = "APPROVED" | "REJECTED" | "ALREADY_CONFIRMED" | "ALREADY_REJECTED";
@@ -461,8 +505,9 @@ export type PaymentDecisionOutcome = "APPROVED" | "REJECTED" | "ALREADY_CONFIRME
  * Applies an organiser decision to one claim. The caller must have authorised
  * `org:payments:manage` for `organizationId`. Every module path re-checks the
  * organisation inside its own row-locked transaction. APPROVE needs the explicit
- * bank-credit confirmation and the expected amount/reference (schema-enforced),
- * plus a UTR (buyer's or organiser-entered) whenever money is due. Repeating the
+ * bank-credit confirmation and the expected amount/reference (schema-enforced).
+ * A UTR is optional for event tickets and passes (the buyer may not have one); when
+ * given (buyer's or organiser-entered) it must be unique in the organisation. Repeating the
  * same decision is idempotent: nothing is issued twice.
  */
 export async function decidePaymentClaim(
@@ -488,7 +533,7 @@ export async function decidePaymentClaim(
   if (kind === "EVENT_TICKET") {
     const owner = await getPaymentClaimOrganization(kind, id);
     if (owner !== organizationId) throw new Error("Booking not found.");
-    const res = await verifyOrganiserUpiPaymentDetailed(id, common, actor, { idempotent: true, requireUtr: true });
+    const res = await verifyOrganiserUpiPaymentDetailed(id, common, actor, { idempotent: true });
     outcome = res.outcome;
   } else if (kind === "EXCLUSIVE_ACCESS") {
     const res = await decideMembershipPayment(id, organizationId, common, actor, { idempotent: true });

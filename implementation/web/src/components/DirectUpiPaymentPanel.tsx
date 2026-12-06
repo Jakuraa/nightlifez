@@ -1,17 +1,14 @@
 "use client";
 
 import QRCode from "qrcode";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   formatExactInr,
   type DirectUpiPaymentInstructions,
   type DirectUpiPaymentStatus
 } from "@nightlifez/shared";
 import {
-  androidAppLaunchUrl,
-  appLaunchAnnouncement,
   bankLimitHelp,
-  canLaunchUpiApps,
   canOfferSavedQr,
   canSubmitUtr,
   checkUtrInput,
@@ -19,21 +16,16 @@ import {
   looksLikeUpiTransactionId,
   paymentStatusCopy,
   primaryCopyAction,
-  RETURN_TO_TAB_UTR_HINT,
-  UPI_APP_LAUNCHERS,
   type DirectUpiTone,
-  type PrimaryCopyStep,
-  type UpiLaunchApp
+  type PrimaryCopyStep
 } from "@/lib/directUpiUi";
 
 /**
- * Phase 1 Direct Organiser UPI payment panel, shared by every paid checkout
- * (event tickets, Exclusive Access passes, trip advances).
+ * Direct Organiser UPI payment panel for trip advances. (Event tickets and
+ * Exclusive Access passes use the linear checkout in components/checkout.)
  *
  * Mobile: copy-first ("Copy UPI ID & Amount", then pay via "Pay to UPI ID" in any
- * UPI app), with an optional QR to save or share. On Android, app buttons copy the
- * UPI ID and open the chosen UPI app on its home screen through a plain launcher
- * intent that carries no payment data. Desktop: a large scannable QR plus copy
+ * UPI app), with an optional QR to save or share. Desktop: a large scannable QR plus copy
  * controls. There is deliberately no `upi://` payment link (NPCI OC-76A blocks them
  * to this payee). Nothing here can confirm a payment: only the organiser can, after
  * checking their bank account.
@@ -102,50 +94,6 @@ export function DirectUpiPaymentPanel({
   const [utrError, setUtrError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
-  // Android app launch: decided after mount from the user agent (avoids an SSR mismatch).
-  const [canLaunchApps, setCanLaunchApps] = useState(false);
-  const [launchHint, setLaunchHint] = useState<string | null>(null);
-  const [showReturnHint, setShowReturnHint] = useState(false);
-  const awaitingReturn = useRef(false);
-  const leftTab = useRef(false);
-  const utrInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    setCanLaunchApps(canLaunchUpiApps(navigator.userAgent));
-  }, []);
-
-  // After an app-launch tap, when the buyer comes back to this tab, bring the UTR field into
-  // view and focus it. Nothing is submitted and the clipboard is never read.
-  useEffect(() => {
-    function focusUtrOnReturn() {
-      awaitingReturn.current = false;
-      leftTab.current = false;
-      setShowReturnHint(true);
-      const el = utrInputRef.current;
-      if (el) {
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
-        el.focus({ preventScroll: true });
-      }
-    }
-    function onVisibilityChange() {
-      if (!awaitingReturn.current) return;
-      if (document.visibilityState === "hidden") {
-        leftTab.current = true;
-      } else if (document.visibilityState === "visible" && leftTab.current) {
-        focusUtrOnReturn();
-      }
-    }
-    function onPageShow(e: PageTransitionEvent) {
-      if (awaitingReturn.current && e.persisted) focusUtrOnReturn();
-    }
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("pageshow", onPageShow);
-    };
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
     QRCode.toDataURL(i.qrPayload, { width: 560, margin: 2, errorCorrectionLevel: "M" })
@@ -186,27 +134,6 @@ export function DirectUpiPaymentPanel({
     } else {
       setAnnouncement("Could not copy automatically. Use the copy buttons or copy the details manually.");
     }
-  }
-
-  /**
-   * Copies the UPI ID, then opens the chosen UPI app on its home screen, in the same tap.
-   * The launch URL is a plain Android launcher intent: it carries no payee, amount or UPI ID.
-   */
-  async function handleAppLaunch(app: UpiLaunchApp, label: string) {
-    const copied = await writeClipboard(i.upiId);
-    if (!copied) {
-      const msg = `Couldn't copy the UPI ID automatically. Copy it from the details above, then open ${label}.`;
-      setLaunchHint(msg);
-      setAnnouncement(msg);
-      return;
-    }
-    const hint = appLaunchAnnouncement(app, i);
-    setLaunchHint(hint);
-    setAnnouncement(hint);
-    awaitingReturn.current = true;
-    leftTab.current = false;
-    const launchUrl = androidAppLaunchUrl(app);
-    window.location.assign(launchUrl);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -353,38 +280,6 @@ export function DirectUpiPaymentPanel({
             <p className="mb-2 text-xs font-extrabold text-[#111319]" data-testid={t("mobile-primary-heading")}>
               Pay from this phone: use &ldquo;Pay to UPI ID&rdquo; in your UPI app
             </p>
-            {canLaunchApps ? (
-              <div className="mb-4" data-testid={t("app-launch")}>
-                <p className="text-lg font-extrabold text-[#111319]" data-testid={t("app-launch-heading")}>
-                  Pay {amount} with
-                </p>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  {UPI_APP_LAUNCHERS.map((app) => (
-                    <button
-                      key={app.id}
-                      type="button"
-                      onClick={() => void handleAppLaunch(app.id, app.label)}
-                      data-testid={t(`app-launch-${app.id}`)}
-                      data-package={app.androidPackage}
-                      className="min-h-12 rounded-xl border border-[#5b3df5]/40 bg-white px-3 py-3 text-sm font-extrabold text-[#111319] shadow-sm hover:bg-[#f1edff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5b3df5]"
-                    >
-                      {app.label}
-                    </button>
-                  ))}
-                </div>
-                {launchHint ? (
-                  <p
-                    className="mt-2 rounded-lg bg-[#f1edff] px-3 py-2 text-xs font-semibold text-[#2b1a8f]"
-                    data-testid={t("app-launch-hint")}
-                  >
-                    {launchHint}
-                  </p>
-                ) : null}
-                <p className="mt-4 text-xs font-extrabold text-[#111319]" data-testid={t("other-app-heading")}>
-                  Other UPI app? Copy the details
-                </p>
-              </div>
-            ) : null}
             <button
               type="button"
               onClick={() => void handlePrimaryCopy()}
@@ -486,13 +381,7 @@ export function DirectUpiPaymentPanel({
           <label className="block text-xs font-bold text-[#111319]" htmlFor={t("utr-input")}>
             {status === "AWAITING_ORGANISER_VERIFICATION" ? "Correct your UTR (only if you entered it wrongly)" : "UPI transaction reference (UTR)"}
           </label>
-          {showReturnHint ? (
-            <p id={t("utr-return-hint")} className="text-xs font-semibold text-[#2b1a8f]" data-testid={t("utr-return-hint")}>
-              {RETURN_TO_TAB_UTR_HINT}
-            </p>
-          ) : null}
           <input
-            ref={utrInputRef}
             id={t("utr-input")}
             type="text"
             inputMode="numeric"
@@ -504,7 +393,7 @@ export function DirectUpiPaymentPanel({
             // pasted ID that contains spaces, so length is only a soft hint below.
             maxLength={64}
             aria-invalid={Boolean(utrError)}
-            aria-describedby={utrError ? t("utr-error") : showReturnHint ? t("utr-return-hint") : undefined}
+            aria-describedby={utrError ? t("utr-error") : undefined}
             data-testid={t("utr-input")}
             className="min-h-11 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2.5 font-mono text-sm text-[#111319]"
           />

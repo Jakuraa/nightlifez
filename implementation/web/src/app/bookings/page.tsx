@@ -10,6 +10,7 @@ import {
   SEED_CITIES,
   type BookingRecord,
   type EventRsvpRecord,
+  type MembershipRecord,
   type RefundRequest
 } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
@@ -97,6 +98,7 @@ export default function BookingsPage() {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [rsvps, setRsvps] = useState<EventRsvpRecord[]>([]);
   const [refunds, setRefunds] = useState<RefundRequest[]>([]);
+  const [passes, setPasses] = useState<MembershipRecord[]>([]);
   const [tab, setTab] = useState<"upcoming" | "rsvps" | "past">("upcoming");
   const [loading, setLoading] = useState(true);
   const [refundReasonByBooking, setRefundReasonByBooking] = useState<Record<string, string>>({});
@@ -110,11 +112,13 @@ export default function BookingsPage() {
   async function loadBookings() {
     setLoading(true);
     try {
-      const [bRes, rRes, rsvpRes] = await Promise.all([
+      const [bRes, rRes, rsvpRes, pRes] = await Promise.all([
         fetch("/api/bookings", { cache: "no-store" }),
         fetch("/api/refunds", { cache: "no-store" }),
-        fetch("/api/rsvps", { cache: "no-store" })
+        fetch("/api/rsvps", { cache: "no-store" }),
+        fetch("/api/exclusive-access?scope=wallet", { cache: "no-store" })
       ]);
+      setPasses(pRes.ok ? ((await pRes.json()).memberships ?? []) : []);
       if (bRes.ok) {
         const bJson = await bRes.json();
         setBookings(bJson.bookings ?? []);
@@ -227,6 +231,27 @@ export default function BookingsPage() {
       <AppHeader cities={SEED_CITIES} />
 
       <main className="mx-auto max-w-4xl space-y-6 px-3 py-6 sm:px-6">
+        {passes.some((m) => m.status === "PENDING_PAYMENT" || m.status === "AWAITING_VERIFICATION") ? (
+          <section className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-white p-4" data-testid="passes-in-progress">
+            <h2 className="text-sm font-extrabold text-[#111319]">Passes in progress</h2>
+            {passes
+              .filter((m) => m.status === "PENDING_PAYMENT" || m.status === "AWAITING_VERIFICATION")
+              .map((m) => (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm text-[#111319]">
+                    {m.planName ?? "Exclusive Access"} · <span className="font-mono">{m.referenceCode}</span>
+                  </span>
+                  <Link
+                    href={`/checkout/pass/${encodeURIComponent(m.id)}`}
+                    data-testid={`pass-continue-${m.referenceCode}`}
+                    className="inline-flex min-h-11 items-center rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white"
+                  >
+                    {m.status === "PENDING_PAYMENT" ? "Continue to pay" : "See payment status"}
+                  </Link>
+                </div>
+              ))}
+          </section>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold text-[#111319]">My Tickets & Digital Passes</h1>
@@ -528,6 +553,15 @@ export default function BookingsPage() {
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {b.status === "AWAITING_PAYMENT_VERIFICATION" ? (
+                        <Link
+                          href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
+                          data-testid={`booking-continue-${b.referenceCode}`}
+                          className="inline-flex min-h-11 items-center rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white"
+                        >
+                          {b.paymentSubmittedAt ? "See payment status" : "Continue to pay"}
+                        </Link>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => downloadBookingReceipt(b)}

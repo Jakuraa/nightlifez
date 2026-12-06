@@ -9,13 +9,14 @@
  * Why: NPCI OC-76A blocks P2P intent payments (UPI app opened from a link) and caps
  * P2P "QR share & pay" (gallery QR) at ₹2,000. Buyers must pay by "Pay to UPI ID"
  * or by scanning the QR live. This run asserts, per viewport:
- *  - phones/tablets get the copy-first "Pay to UPI ID" layout; only desktop gets the large QR
+ *  - event tickets and passes (linear checkout): phones/tablets get "Pay to UPI ID" with copy
+ *    buttons and the QR folded away; only desktop-with-mouse gets the large QR
+ *  - trip advance (Direct UPI panel): copy-first layout, "Save QR image" hidden above ₹2,000,
+ *    and the bank-limit help box with the UPI ID + exact amount
  *  - zero upi:/tez:/phonepe:/paytmmp:/gpay: anchors
  *  - the QR decodes to exactly pa/pn/am/cu/tn with the exact server amount
- *  - "Save QR image" is hidden above ₹2,000 (shown at or below)
- *  - the bank-limit help box is present and gives the UPI ID + exact amount
- *  - UTR submit → AWAITING_ORGANISER_VERIFICATION and NO tickets / pass / seat
- *  - no horizontal scroll at 360px; every panel tap target is >= 44px
+ *  - "I've paid" / UTR submit → awaiting the organiser, and NO tickets / pass / seat
+ *  - no horizontal scroll at 360px; every tap target is >= 44px
  *
  * Teardown restores the organiser's original payment profile and archives the pass plan
  * it created, even on failure. The trip it creates stays (trips have no unpublish action).
@@ -27,6 +28,7 @@ import path from "node:path";
 import jsQR from "jsqr";
 import { PNG } from "pngjs";
 import { launchPortableChromium } from "./e2e-browser.mjs";
+import { amountTextOf, bookTicketsToPay, checkoutView, claimPaid, joinPassToPay } from "./checkout-e2e-helpers.mjs";
 
 const BASE_URL = (process.env.E2E_BASE_URL || "http://127.0.0.1:3100").replace(/\/$/, "");
 const SHOTS = process.env.E2E_SCREENSHOT_DIR || path.join(os.tmpdir(), "nlz-upi-hardening-e2e");
@@ -117,9 +119,6 @@ function assertQr(qr, { amountText, reference, where }) {
   assert.ok(qr.params.tn.includes(reference), `${where}: QR tn carries the reference`);
 }
 
-/** "₹3,210.00" → "3210.00" */
-const amountTextOf = (display) => display.replace(/[₹,\s]/g, "");
-
 async function assertNoHorizontalScroll(page, where) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   assert.equal(overflow, false, `${where}: page must not scroll horizontally`);
@@ -185,26 +184,45 @@ async function assertMobileLayout(page, prefix, where) {
   assert.match(await page.getByTestId(`${prefix}-mobile-primary-heading`).innerText(), /Pay to UPI ID/);
 }
 
-async function bookEventToPanel(page, { qty, name, email, phone }) {
-  await page.goto(`${BASE_URL}/events/${EVENT_SLUG}/book`, { waitUntil: "load" }); await settle(page);
-  await page.getByRole("button", { name: String(qty), exact: true }).click();
-  await page.getByRole("button", { name: "Proceed", exact: true }).click();
-  await page.getByPlaceholder("Asha Rao").fill(name);
-  await page.getByPlaceholder("asha@example.com").fill(email);
-  const method = page.getByLabel(/Payment Method/i);
-  if (await method.count()) await method.selectOption("ORGANISER_UPI");
-  await page.getByTestId("booking-submit-btn").click();
-  const otpPhone = page.getByTestId("checkout-otp-phone-input");
-  if (await otpPhone.isVisible().catch(() => false)) {
-    await otpPhone.fill(phone);
-    await page.getByTestId("checkout-otp-send-btn").click();
-    await page.getByTestId("checkout-otp-synthetic-otp").click();
-    await page.getByTestId("checkout-otp-verify-btn").click();
-  }
-  await page.getByTestId("upi-payment-panel").waitFor({ timeout: 15000 });
-  const reference = (await page.getByTestId("upi-ref-display").innerText()).trim();
-  const amountText = amountTextOf(await page.getByTestId("upi-amount-text").innerText());
-  return { reference, amountText };
+/** Linear checkout pay screen on a phone/tablet: Pay-to-UPI-ID first, QR folded away. */
+async function assertCheckoutMobileLayout(page, where) {
+  await page.getByTestId("checkout-pay").waitFor();
+  assert.equal(await page.getByTestId("pay-qr").isVisible(), false, `${where}: no large desktop QR`);
+  const steps = (await page.getByTestId("pay-steps").count()) ? page.getByTestId("pay-steps") : page.getByTestId("pay-app-grid");
+  assert.match(await steps.innerText(), /Pay to UPI ID/, `${where}: tells the buyer to Pay to UPI ID`);
+  assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID, `${where}: full UPI ID`);
+  await page.getByTestId("pay-upi-id-copy").waitFor();
+  await page.getByTestId("pay-amount-row-copy").waitFor();
+}
+
+/** Every visible control on the checkout pay screen is at least 44×44 CSS px. */
+async function assertCheckoutTapTargets(page, where) {
+  const small = await page.evaluate(() => {
+    const screen = document.querySelector('[data-testid="checkout-pay"], [data-testid="checkout-waiting"]');
+    if (!screen) return ["screen missing"];
+    const out = [];
+    for (const el of screen.querySelectorAll("button, a[href], input, select, textarea, summary")) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (r.height < 44 || r.width < 44) out.push(`${el.tagName.toLowerCase()}[${el.getAttribute("data-testid") ?? el.textContent?.trim().slice(0, 30)}] ${Math.round(r.width)}×${Math.round(r.height)}`);
+    }
+    return out;
+  });
+  assert.deepEqual(small, [], `${where}: tap targets under 44px`);
+}
+
+/** "Paying from another phone? Show QR" → the QR decodes to the exact server amount. */
+async function checkCheckoutMobileQr(page, { amountText, reference, where }) {
+  await page.getByTestId("pay-qr-toggle").click();
+  const img = page.getByTestId("pay-qr-mobile");
+  await img.waitFor();
+  assertQr(await decodeQrImg(img), { amountText, reference, where });
+}
+
+async function bookEventToPay(page, { qty, phone }) {
+  const booked = await bookTicketsToPay(page, { baseUrl: BASE_URL, eventSlug: EVENT_SLUG, qty, phone });
+  const amountText = amountTextOf(await page.getByTestId("pay-amount").innerText());
+  return { reference: booked.referenceCode, amountText, bookingId: booked.bookingId };
 }
 
 async function submitUtr(page, prefix, utr) {
@@ -221,7 +239,7 @@ async function assertEventAwaitingNoTickets(page, reference, amountText, where) 
   const b = (await res.json()).bookings.find((x) => x.referenceCode === reference);
   assert.ok(b, `${where}: booking ${reference} visible to its buyer`);
   assert.equal(b.status, "AWAITING_PAYMENT_VERIFICATION", `${where}: booking awaits organiser verification`);
-  assert.equal(b.tickets?.length ?? 0, 0, `${where}: UTR submission issues NO tickets`);
+  assert.equal(b.tickets?.length ?? 0, 0, `${where}: "I've paid" issues NO tickets`);
   assert.equal(Number(b.totalInr).toFixed(2), amountText, `${where}: displayed/QR amount equals server total`);
   assert.equal(await page.getByText(/Issued Digital QR Passes/i).count(), 0);
 }
@@ -278,25 +296,23 @@ async function main() {
     const trip = (await tripRes.json()).trip;
     log(`organiser Direct UPI set; pass ₹2,500 and trip advance ₹2,450 created`);
 
-    // ── 360×800 portrait phone: event tickets above ₹2,000 ─────────────────────
+    // ── 360×800 portrait phone: event tickets; trip advance above ₹2,000 ────────
     {
       const ctx = await newContext(browser, VIEWPORTS.phone);
       const page = await ctx.newPage();
       const where = "360×800 event";
-      const evt = await bookEventToPanel(page, { qty: 2, name: "Phone Buyer", email: `phone.${RUN}@nightlifez.test`, phone: "+919876500001" });
-      assert.ok(Number(evt.amountText) > GALLERY_QR_LIMIT, `${where}: test needs an amount above ₹2,000 (got ${evt.amountText})`);
-      await assertMobileLayout(page, "upi", where);
+      const evt = await bookEventToPay(page, { qty: 2, phone: "+919876500001" });
+      await assertCheckoutMobileLayout(page, where);
       await assertNoUpiIntentLinks(page, where);
       await assertNoHorizontalScroll(page, where);
-      await assertBankLimitHelp(page, "upi", evt.amountText, where);
-      await checkMobileQr(page, "upi", { amountText: evt.amountText, reference: evt.reference, where });
-      await assertNoHorizontalScroll(page, `${where} (QR + help open)`);
-      await assertTapTargets(page, "upi", where);
-      await shot(page, "hardening-01-phone-360-event-above-cap");
-      await submitUtr(page, "upi", utr("PH"));
+      await checkCheckoutMobileQr(page, { amountText: evt.amountText, reference: evt.reference, where });
+      await assertNoHorizontalScroll(page, `${where} (QR open)`);
+      await assertCheckoutTapTargets(page, where);
+      await shot(page, "hardening-01-phone-360-event");
+      await claimPaid(page, { payerName: "Phone Buyer", utr: utr("PH") });
       await assertEventAwaitingNoTickets(page, evt.reference, evt.amountText, where);
-      await assertTapTargets(page, "upi", `${where} after UTR`);
-      log(`${where} ${evt.reference} ₹${evt.amountText}: copy-first layout, QR exact, Save QR hidden, help box, 44px targets, no h-scroll, UTR → awaiting, 0 tickets`);
+      await assertCheckoutTapTargets(page, `${where} waiting screen`);
+      log(`${where} ${evt.reference} ₹${evt.amountText}: Pay-to-UPI-ID layout, QR exact, 44px targets, no h-scroll, I've paid → awaiting, 0 tickets`);
 
       const tw = "360×800 trip";
       await page.goto(`${BASE_URL}/trips`, { waitUntil: "load" }); await settle(page);
@@ -322,23 +338,21 @@ async function main() {
       await ctx.close();
     }
 
-    // ── 844×390 landscape phone: event tickets at or below ₹2,000 ───────────────
+    // ── 844×390 landscape phone: event tickets ──────────────────────────────────
     {
       const ctx = await newContext(browser, VIEWPORTS.landscape);
       const page = await ctx.newPage();
       const where = "844×390 landscape event";
-      const evt = await bookEventToPanel(page, { qty: 1, name: "Landscape Buyer", email: `land.${RUN}@nightlifez.test`, phone: "+919876500012" });
-      assert.ok(Number(evt.amountText) <= GALLERY_QR_LIMIT, `${where}: test needs an amount at or below ₹2,000 (got ${evt.amountText})`);
-      await assertMobileLayout(page, "upi", where);
+      const evt = await bookEventToPay(page, { qty: 1, phone: "+919876500012" });
+      await assertCheckoutMobileLayout(page, where);
       await assertNoUpiIntentLinks(page, where);
-      await assertBankLimitHelp(page, "upi", evt.amountText, where);
-      await checkMobileQr(page, "upi", { amountText: evt.amountText, reference: evt.reference, where });
+      await checkCheckoutMobileQr(page, { amountText: evt.amountText, reference: evt.reference, where });
       await assertNoHorizontalScroll(page, where);
-      await assertTapTargets(page, "upi", where);
-      await shot(page, "hardening-03-landscape-844-event-below-cap");
-      await submitUtr(page, "upi", utr("LS"));
+      await assertCheckoutTapTargets(page, where);
+      await shot(page, "hardening-03-landscape-844-event");
+      await claimPaid(page, { payerName: "Landscape Buyer", utr: utr("LS") });
       await assertEventAwaitingNoTickets(page, evt.reference, evt.amountText, where);
-      log(`${where} ${evt.reference} ₹${evt.amountText}: copy-first layout (not desktop QR), Save QR offered (≤ ₹2,000), help box, UTR → awaiting, 0 tickets`);
+      log(`${where} ${evt.reference} ₹${evt.amountText}: Pay-to-UPI-ID layout (not desktop QR), QR exact, I've paid → awaiting, 0 tickets`);
       await ctx.close();
     }
 
@@ -349,24 +363,22 @@ async function main() {
       const where = "820×1180 tablet pass";
       await page.goto(`${BASE_URL}/exclusive-access`, { waitUntil: "load" }); await settle(page);
       await page.getByTestId(`join-plan-${plan.id}`).click();
-      await page.getByTestId("exclusive-otp-phone-input").fill("+919876500003");
-      await page.getByTestId("exclusive-otp-send-btn").click();
-      await page.getByTestId("exclusive-otp-synthetic-otp").click();
-      await page.getByTestId("exclusive-otp-verify-btn").click();
-      await page.getByTestId("exclusive-upi-payment-panel").waitFor({ timeout: 15000 });
-      assert.equal((await page.getByTestId("exclusive-upi-amount-text").innerText()).trim(), "₹2,500.00");
-      const passRef = (await page.getByTestId("exclusive-upi-ref-display").innerText()).trim();
+      await page.waitForURL(`**/exclusive-access/join/${plan.id}`);
+      const pass = await joinPassToPay(page, { baseUrl: BASE_URL, planId: plan.id, phone: "+919876500003" });
+      assert.equal((await page.getByTestId("pay-amount").innerText()).trim(), "₹2,500.00");
+      const passRef = pass.referenceCode;
       assert.match(passRef, /^MEM-/, "membership reference");
-      await assertMobileLayout(page, "exclusive-upi", where);
+      await assertCheckoutMobileLayout(page, where);
       await assertNoUpiIntentLinks(page, where);
-      await assertBankLimitHelp(page, "exclusive-upi", "2500.00", where);
-      await checkMobileQr(page, "exclusive-upi", { amountText: "2500.00", reference: passRef, where });
+      await checkCheckoutMobileQr(page, { amountText: "2500.00", reference: passRef, where });
       await assertNoHorizontalScroll(page, where);
-      await assertTapTargets(page, "exclusive-upi", where);
-      await submitUtr(page, "exclusive-upi", utr("TB"));
-      assert.equal(await page.getByTestId("exclusive-upi-payment-panel").getAttribute("data-payment-status"), "AWAITING_ORGANISER_VERIFICATION");
-      await shot(page, "hardening-04-tablet-820-pass-above-cap");
-      log(`${where} ${passRef} ₹2,500.00: copy-first layout on touch tablet, Save QR hidden, help box, UTR → awaiting (pass not active)`);
+      await assertCheckoutTapTargets(page, where);
+      await claimPaid(page, { payerName: "Tablet Buyer", utr: utr("TB") });
+      const after = await checkoutView(page, BASE_URL, "pass", pass.membershipId);
+      assert.equal(after.checkout.state, "WAITING", `${where}: pass awaits the organiser`);
+      assert.equal(after.checkout.accessLinks.length, 0, `${where}: no member links before Confirm`);
+      await shot(page, "hardening-04-tablet-820-pass");
+      log(`${where} ${passRef} ₹2,500.00: Pay-to-UPI-ID layout on touch tablet, QR exact, I've paid → waiting (pass not active)`);
       await ctx.close();
     }
 
@@ -375,21 +387,19 @@ async function main() {
       const ctx = await newContext(browser, VIEWPORTS.desktop);
       const page = await ctx.newPage();
       const where = "1440×900 desktop event";
-      const evt = await bookEventToPanel(page, { qty: 2, name: "Desktop Buyer", email: `desk.${RUN}@nightlifez.test`, phone: "+919876500001" });
-      await page.getByTestId("upi-desktop-layout").waitFor();
-      assert.equal(await page.getByTestId("upi-mobile-layout").isVisible(), false, `${where}: mobile layout hidden`);
-      const img = page.getByTestId("upi-qr-img");
+      const evt = await bookEventToPay(page, { qty: 2, phone: "+919876500001" });
+      const img = page.getByTestId("pay-qr");
       await img.waitFor();
+      assert.equal(await page.getByTestId("pay-qr-toggle").isVisible(), false, `${where}: no "another phone" toggle`);
       const box = await img.boundingBox();
       assert.ok(box && box.width >= 240, `${where}: large QR (got ${box?.width}px)`);
       assertQr(await decodeQrImg(img), { amountText: evt.amountText, reference: evt.reference, where });
       await assertNoUpiIntentLinks(page, where);
-      await assertBankLimitHelp(page, "upi", evt.amountText, where);
-      assert.match(await page.getByTestId("upi-desktop-manual-fallback").innerText(), /Pay to UPI ID/);
+      assert.match(await page.getByTestId("pay-steps").innerText(), /Pay to UPI ID/);
       await shot(page, "hardening-05-desktop-1440-event");
-      await submitUtr(page, "upi", utr("DK"));
+      await claimPaid(page, { payerName: "Desktop Buyer", utr: utr("DK") });
       await assertEventAwaitingNoTickets(page, evt.reference, evt.amountText, where);
-      log(`${where} ${evt.reference} ₹${evt.amountText}: large QR (${Math.round(box.width)}px) decodes exact pa/pn/am/cu/tn, help box, UTR → awaiting, 0 tickets`);
+      log(`${where} ${evt.reference} ₹${evt.amountText}: large QR (${Math.round(box.width)}px) decodes exact pa/pn/am/cu/tn, I've paid → awaiting, 0 tickets`);
       await ctx.close();
     }
 

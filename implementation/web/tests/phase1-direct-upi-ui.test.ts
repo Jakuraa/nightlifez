@@ -93,7 +93,9 @@ test("buyer UI has no UPI intent links and keeps mobile copy-first / desktop lar
   const panel = readFileSync(new URL("../src/components/DirectUpiPaymentPanel.tsx", import.meta.url), "utf8");
   for (const file of [
     "../src/components/DirectUpiPaymentPanel.tsx",
-    "../src/components/BookingFlow.tsx",
+    "../src/components/checkout/TicketPicker.tsx",
+    "../src/components/checkout/PassPicker.tsx",
+    "../src/components/checkout/CheckoutFlow.tsx",
     "../src/app/exclusive-access/page.tsx",
     "../src/app/trips/page.tsx"
   ]) {
