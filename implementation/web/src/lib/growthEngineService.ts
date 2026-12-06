@@ -1008,6 +1008,18 @@ export async function resolveReferralDestination(codeOrVanity: string): Promise<
   return { link: null, promoter, destinationUrl: `${basePath}?ref=${encodeURIComponent(promoter.referralCode)}` };
 }
 
+const LINK_PREVIEW_OR_BOT_UA =
+  /bot|crawler|spider|preview|facebookexternalhit|facebookcatalog|whatsapp|instagram.*(bot|crawler)|twitterbot|slackbot|telegrambot|discordbot|linkedinbot|embedly|skypeuripreview|pinterest|googleother|headless|curl\/|wget\/|python-requests|go-http-client/i;
+
+/** True for link-preview fetchers and automated clients that must not count as clicks. */
+export function isLinkPreviewOrBot(userAgent: string | null | undefined): boolean {
+  if (!userAgent || !userAgent.trim()) return true;
+  return LINK_PREVIEW_OR_BOT_UA.test(userAgent);
+}
+
+/** A repeat click by the same visitor for the same promoter within this window is not re-counted. */
+export const CLICK_DEDUPE_WINDOW_MS = 30 * 60 * 1000;
+
 export async function recordReferralTouchpoint(
   rawInput: unknown,
   context: { visitorToken: string; userId?: string | null; clientIp?: string | null }
@@ -1038,11 +1050,32 @@ export async function recordReferralTouchpoint(
   };
 
   const pool = getPool();
+  const dedupeSinceIso = new Date(Date.now() - CLICK_DEDUPE_WINDOW_MS).toISOString();
   if (!pool) {
-    getMemoryStore().referralTouchpoints.unshift(touch);
+    const store = getMemoryStore();
+    if (touch.touchType === "CLICK") {
+      const dup = store.referralTouchpoints.find(
+        (t) =>
+          t.touchType === "CLICK" &&
+          t.visitorTokenHash === visitorTokenHash &&
+          t.promoterId === promoter.id &&
+          t.createdAt >= dedupeSinceIso
+      );
+      if (dup) return dup;
+    }
+    store.referralTouchpoints.unshift(touch);
     return touch;
   }
   await ensureSchemaBootstrapped(pool);
+  if (touch.touchType === "CLICK") {
+    const dup = await pool.query(
+      `SELECT id FROM referral_touchpoints
+       WHERE touch_type = 'CLICK' AND visitor_token_hash = $1 AND promoter_id = $2 AND created_at >= $3
+       LIMIT 1`,
+      [visitorTokenHash, promoter.id, dedupeSinceIso]
+    );
+    if ((dup.rowCount ?? 0) > 0) return { ...touch, id: String(dup.rows[0].id) };
+  }
   await pool.query(
     `INSERT INTO referral_touchpoints
       (id, organization_id, campaign_id, promoter_id, link_id, event_id, visitor_token_hash, user_id, placement_id, utm_source, utm_campaign, touch_type, ip_hash, created_at)
@@ -1152,7 +1185,17 @@ export async function resolveAndRecordBookingAttributionTx(
   if (!client) {
     const store = getMemoryStore();
     promoters = store.promoters.filter(
-      (p) => p.organizationId === orgId && p.isActive && p.status !== "SUSPENDED" && p.status !== "DEACTIVATED" && (!p.eventId || p.eventId === params.event.id)
+      (p) =>
+        p.organizationId === orgId &&
+        p.isActive &&
+        p.status !== "SUSPENDED" &&
+        p.status !== "DEACTIVATED" &&
+        (!p.eventId ||
+          p.eventId === params.event.id ||
+          // Organiser "Assign to event" (promoter_event_assignments) must also attribute.
+          store.promoterEventAssignments.some(
+            (a) => a.promoterId === p.id && a.eventId === params.event.id && a.status === "ACTIVE"
+          ))
     );
     campaigns = store.campaigns.filter((c) => c.organizationId === orgId && c.status === "ACTIVE" && c.eventIds.includes(params.event.id));
     links = store.referralLinks.filter((l) => l.organizationId === orgId && l.isActive);
@@ -1168,13 +1211,18 @@ export async function resolveAndRecordBookingAttributionTx(
       offerCampaignId = matchedOffer?.campaignId ?? null;
     }
     const fifteenMinAgo = Date.now() - 15 * 60 * 1000;
-    recentConversionsByAttendee = store.bookings.filter(
-      (b) =>
-        b.id !== params.booking.id &&
-        b.eventId === params.event.id &&
-        b.attendeeEmail.toLowerCase() === params.booking.attendeeEmail.toLowerCase() &&
-        new Date(b.createdAt).getTime() >= fifteenMinAgo
-    ).length;
+    const buyerUserId = params.booking.userId ?? null;
+    const buyerEmail = params.booking.attendeeEmail?.trim().toLowerCase() || "";
+    recentConversionsByAttendee =
+      !buyerUserId && !buyerEmail
+        ? 0
+        : store.bookings.filter(
+            (b) =>
+              b.id !== params.booking.id &&
+              b.eventId === params.event.id &&
+              (buyerUserId ? b.userId === buyerUserId : (b.attendeeEmail ?? "").trim().toLowerCase() === buyerEmail) &&
+              new Date(b.createdAt).getTime() >= fifteenMinAgo
+          ).length;
   } else {
     // One pg client = one connection: queries on it must run one at a time.
     // Concurrent client.query() calls inside a transaction are deprecated in pg and
@@ -1182,7 +1230,15 @@ export async function resolveAndRecordBookingAttributionTx(
     const pRes = await client.query(
       `SELECT * FROM promoters
        WHERE organization_id = $1 AND is_active = TRUE AND status = 'ACTIVE'
-         AND (event_id IS NULL OR event_id = $2)`,
+         AND (
+           event_id IS NULL OR event_id = $2
+           -- Organiser "Assign to event" (promoter_event_assignments) must also attribute.
+           OR EXISTS (
+             SELECT 1 FROM promoter_event_assignments a
+             WHERE a.promoter_id = promoters.id AND a.organization_id = $1
+               AND a.event_id = $2 AND a.status = 'ACTIVE'
+           )
+         )`,
       [orgId, params.event.id]
     );
     const cRes = await client.query(
@@ -1192,12 +1248,22 @@ export async function resolveAndRecordBookingAttributionTx(
     const lRes = await client.query("SELECT * FROM referral_links WHERE organization_id = $1 AND is_active = TRUE", [
       orgId
     ]);
-    const recRes = await client.query(
-      `SELECT COUNT(*)::int AS cnt FROM bookings
-       WHERE id <> $1 AND event_id = $2 AND LOWER(attendee_email) = LOWER($3)
-         AND created_at >= NOW() - INTERVAL '15 minutes'`,
-      [params.booking.id, params.event.id, params.booking.attendeeEmail]
-    );
+    // Velocity is keyed on the buyer's identity. Most bookings carry an empty
+    // attendee_email (OTP accounts have no email), so matching on email alone
+    // counted every recent buyer of the event and held real commissions for review.
+    const buyerUserId = params.booking.userId ?? null;
+    const buyerEmail = params.booking.attendeeEmail?.trim() || "";
+    const recRes =
+      !buyerUserId && !buyerEmail
+        ? { rows: [{ cnt: 0 }] }
+        : await client.query(
+            `SELECT COUNT(*)::int AS cnt FROM bookings
+             WHERE id <> $1 AND event_id = $2
+               AND CASE WHEN $3::text IS NOT NULL THEN user_id = $3
+                        ELSE LOWER(attendee_email) = LOWER($4) END
+               AND created_at >= NOW() - INTERVAL '15 minutes'`,
+            [params.booking.id, params.event.id, buyerUserId, buyerEmail]
+          );
     promoters = pRes.rows.map(mapPromoterRow);
     campaigns = cRes.rows.map(mapCampaignRow).filter((c) => c.eventIds.includes(params.event.id));
     links = lRes.rows.map(mapLinkRow);
@@ -1260,8 +1326,16 @@ export async function resolveAndRecordBookingAttributionTx(
     }
   }
 
-  // 2. Explicit code / vanity / link
-  if (!chosenPromoter && explicitCode) {
+  // 2. Explicit code / vanity / link - only when the visitor has no tracked touch
+  //    inside the attribution window. The /r/<code> redirect appends ?ref= and sets
+  //    a 14-day nlz_ref_code cookie, so an explicit code is present on almost every
+  //    referred checkout; letting it win turned every campaign into "last cookie
+  //    wins" and ignored FIRST_CLICK and the window. Touch history (step 3) decides.
+  const preWindowCutoffMs = Date.now() - (chosenCampaign?.attributionWindowDays ?? 14) * 24 * 60 * 60 * 1000;
+  const hasInWindowTouches = recentTouches.some(
+    (t) => promoterById.has(t.promoterId) && new Date(t.createdAt).getTime() >= preWindowCutoffMs
+  );
+  if (!chosenPromoter && explicitCode && !hasInWindowTouches) {
     chosenLink = links.find(
       (l) => l.code.toLowerCase() === explicitCode.toLowerCase() || l.vanitySlug?.toLowerCase() === explicitCode.toLowerCase()
     );
@@ -1990,11 +2064,11 @@ export async function getPromoterPortalData(user: UserAccount): Promise<{
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
+    // Ownership: account id, or an OTP-verified phone. Email is self-asserted
+    // (unverified) and must not unlock another promoter's earnings.
+    const verifiedPhone = user.phoneVerifiedAt && user.phone ? user.phone : null;
     const myPromoters = store.promoters.filter(
-      (p) =>
-        p.userId === user.id ||
-        (user.email && p.email.toLowerCase() === user.email.toLowerCase()) ||
-        (user.phone && p.phone && p.phone === user.phone)
+      (p) => p.userId === user.id || (verifiedPhone && p.phone && p.phone === verifiedPhone)
     );
     const orgIds = [...new Set(myPromoters.map((p) => p.organizationId))];
     let enrichedPromoters: Promoter[] = [];
@@ -2052,11 +2126,12 @@ export async function getPromoterPortalData(user: UserAccount): Promise<{
 
   await ensureSchemaBootstrapped(pool);
   const promRes = await pool.query(
+    // Ownership: account id, or an OTP-verified phone. Email is self-asserted
+    // (unverified) and must not unlock another promoter's earnings.
     `SELECT * FROM promoters
      WHERE user_id = $1
-        OR ($2::text IS NOT NULL AND LOWER(email) = LOWER($2))
-        OR ($3::text IS NOT NULL AND phone = $3)`,
-    [user.id, user.email, user.phone]
+        OR ($2::text IS NOT NULL AND phone = $2)`,
+    [user.id, user.phoneVerifiedAt && user.phone ? user.phone : null]
   );
   const myPromoters = promRes.rows.map(mapPromoterRow);
   const orgIds = [...new Set(myPromoters.map((p) => p.organizationId))];

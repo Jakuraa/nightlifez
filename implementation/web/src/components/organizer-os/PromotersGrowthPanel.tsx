@@ -26,6 +26,11 @@ export function PromotersGrowthPanel({
   const [commissions, setCommissions] = useState<PromoterCommissionRecord[]>([]);
   const [assignEventByPromoter, setAssignEventByPromoter] = useState<Record<string, string>>({});
   const [reviewRateByApp, setReviewRateByApp] = useState<Record<string, string>>({});
+  // "" = all organisation events (promoter.event_id NULL). Previously approval
+  // silently pinned the creator to events[0], so campaign bookings for any other
+  // event were never attributed.
+  const [reviewEventByApp, setReviewEventByApp] = useState<Record<string, string>>({});
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -65,25 +70,34 @@ export function PromotersGrowthPanel({
     applicationId: string,
     decision: "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED"
   ) {
+    if (reviewBusyId) return;
     setError(null);
-    const res = await fetch("/api/organiser/creators", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        applicationId,
-        organizationId: org.id,
-        decision,
-        commissionPercent: Number(reviewRateByApp[applicationId] ?? "10") || 10,
-        eventIds: events[0] ? [events[0].id] : []
-      })
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      setError(json?.error ?? "Could not review creator application.");
-      return;
+    setReviewBusyId(applicationId);
+    try {
+      const selectedEventId = reviewEventByApp[applicationId] ?? "";
+      const res = await fetch("/api/organiser/creators", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          applicationId,
+          organizationId: org.id,
+          decision,
+          commissionPercent: Number(reviewRateByApp[applicationId] ?? "10") || 10,
+          eventIds: selectedEventId ? [selectedEventId] : []
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json?.error ?? "Could not review creator application.");
+        return;
+      }
+      await load();
+      await onUpdated(`Creator application updated (${decision}).`);
+    } catch {
+      setError("Network error while reviewing the creator. Please retry.");
+    } finally {
+      setReviewBusyId(null);
     }
-    await load();
-    await onUpdated(`Creator application updated (${decision}).`);
   }
 
   async function handlePromoterEventAssignment(
@@ -272,21 +286,39 @@ export function PromotersGrowthPanel({
                     value={reviewRateByApp[app.id] ?? "10"}
                     onChange={(e) => setReviewRateByApp((prev) => ({ ...prev, [app.id]: e.target.value }))}
                     placeholder="%"
+                    aria-label="Commission percent"
                     className="w-16 rounded-lg border border-[#e4e6f0] bg-white px-2 py-1 text-xs"
                   />
+                  {app.status !== "APPROVED" ? (
+                    <select
+                      value={reviewEventByApp[app.id] ?? ""}
+                      onChange={(e) => setReviewEventByApp((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                      aria-label="Attribute this creator to"
+                      className="max-w-[11rem] rounded-lg border border-[#e4e6f0] bg-white px-2 py-1 text-xs"
+                    >
+                      <option value="">All events</option>
+                      {events.map((evt) => (
+                        <option key={evt.id} value={evt.id}>
+                          {evt.title}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
                   {app.status !== "APPROVED" ? (
                     <button
                       type="button"
                       onClick={() => void handleReviewCreator(app.id, "APPROVED")}
-                      className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white"
+                      disabled={reviewBusyId !== null}
+                      className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white disabled:opacity-50"
                     >
-                      Approve
+                      {reviewBusyId === app.id ? "Saving…" : "Approve"}
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void handleReviewCreator(app.id, "SUSPENDED")}
-                      className="rounded-lg bg-amber-600 px-2.5 py-1 font-bold text-white"
+                      disabled={reviewBusyId !== null}
+                      className="rounded-lg bg-amber-600 px-2.5 py-1 font-bold text-white disabled:opacity-50"
                     >
                       Suspend
                     </button>
@@ -294,7 +326,8 @@ export function PromotersGrowthPanel({
                   <button
                     type="button"
                     onClick={() => void handleReviewCreator(app.id, "REJECTED")}
-                    className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-bold text-red-700"
+                    disabled={reviewBusyId !== null}
+                    className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-bold text-red-700 disabled:opacity-50"
                   >
                     Reject
                   </button>

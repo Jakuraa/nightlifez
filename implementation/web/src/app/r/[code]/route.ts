@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { recordReferralTouchpoint, resolveReferralDestination } from "@/lib/growthEngineService";
+import { isLinkPreviewOrBot, recordReferralTouchpoint, resolveReferralDestination } from "@/lib/growthEngineService";
 import { getTrustedClientIp } from "@/lib/rateLimit";
 import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 
@@ -24,6 +24,12 @@ export async function GET(
 
   if (!resolved.destinationUrl || !resolved.promoter) {
     return NextResponse.redirect(`${baseUrl}/events`, { status: 302 });
+  }
+
+  // Link-preview crawlers (WhatsApp, Instagram, Facebook, X, Slack, Telegram,
+  // search bots) fetch every shared link; they must not count as influencer clicks.
+  if (isLinkPreviewOrBot(request.headers.get("user-agent"))) {
+    return NextResponse.redirect(`${baseUrl}${resolved.destinationUrl}`, { status: 302 });
   }
 
   const existingVisitor = readCookie(request, "nlz_ref_visitor");

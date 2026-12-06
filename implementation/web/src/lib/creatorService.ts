@@ -187,12 +187,33 @@ export async function getUserCreatorApplication(userId: string): Promise<Creator
   return res.rowCount ? mapCreatorAppRow(res.rows[0]) : null;
 }
 
+function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 4 ? `••••••${digits.slice(-4)}` : "••••";
+}
+
+function maskEmail(email: string | null): string | null {
+  if (!email) return null;
+  const [local, domain] = email.split("@");
+  return domain ? `${(local ?? "").slice(0, 1)}•••@${domain}` : "•••";
+}
+
+/**
+ * Unclaimed applications (organization_id NULL) are visible to every organiser
+ * so any of them can approve the creator; their contact details are masked
+ * until an organisation claims the applicant by reviewing it.
+ */
+export function redactUnclaimedApplication(app: CreatorApplication): CreatorApplication {
+  if (app.organizationId) return app;
+  return { ...app, phone: maskPhone(app.phone), email: maskEmail(app.email) };
+}
+
 export async function listCreatorApplicationsForOrganiser(organizationId: string): Promise<CreatorApplication[]> {
   const pool = getPool();
   if (!pool) {
-    return getMemoryStore().creatorApplications.filter(
-      (a) => !a.organizationId || a.organizationId === organizationId
-    );
+    return getMemoryStore()
+      .creatorApplications.filter((a) => !a.organizationId || a.organizationId === organizationId)
+      .map(redactUnclaimedApplication);
   }
   await ensureSchemaBootstrapped(pool);
   const res = await pool.query(
@@ -201,7 +222,7 @@ export async function listCreatorApplicationsForOrganiser(organizationId: string
      ORDER BY created_at DESC LIMIT 250`,
     [organizationId]
   );
-  return res.rows.map(mapCreatorAppRow);
+  return res.rows.map(mapCreatorAppRow).map(redactUnclaimedApplication);
 }
 
 export async function reviewCreatorApplication(
@@ -250,6 +271,11 @@ export async function reviewCreatorApplication(
       actor
     );
     promoterId = promoter.id;
+
+    // The promoter portal requires promoter:portal:read, which only the
+    // promoter_partner role carries. Approval must grant it (scoped to this
+    // organisation) or every approved influencer gets 403 on /promoter.
+    await grantPromoterPortalRole(app.userId, input.organizationId, actor.id);
 
     // Assign to selected events without deleting any historical records
     for (const evtId of input.eventIds) {
@@ -318,6 +344,40 @@ export async function reviewCreatorApplication(
   return { application: mapCreatorAppRow(upd.rows[0]), promoterId };
 }
 
+/** Idempotently grant the org-scoped promoter_partner role (portal access). */
+export async function grantPromoterPortalRole(userId: string, organizationId: string, grantedBy: string): Promise<void> {
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const exists = store.roleAssignments.some(
+      (r) => r.userId === userId && r.role === "promoter_partner" && r.organizationId === organizationId
+    );
+    if (!exists) {
+      store.roleAssignments.push({
+        id: `ra_${crypto.randomUUID().slice(0, 12)}`,
+        userId,
+        role: "promoter_partner",
+        organizationId,
+        venueSlug: null,
+        eventId: null,
+        grantedBy,
+        createdAt: new Date().toISOString()
+      });
+    }
+    return;
+  }
+  await ensureSchemaBootstrapped(pool);
+  await pool.query(
+    `INSERT INTO role_assignments (id, user_id, role, organization_id, granted_by)
+     SELECT $1, $2, 'promoter_partner', $3, $4
+     WHERE NOT EXISTS (
+       SELECT 1 FROM role_assignments
+       WHERE user_id = $2 AND role = 'promoter_partner' AND organization_id = $3
+     )`,
+    [`ra_${crypto.randomUUID().slice(0, 12)}`, userId, organizationId, grantedBy]
+  );
+}
+
 export async function assignPromoterToEvent(params: {
   promoterId: string;
   organizationId: string;
@@ -332,6 +392,11 @@ export async function assignPromoterToEvent(params: {
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
+    const promoterOk = store.promoters.some((p) => p.id === params.promoterId && p.organizationId === params.organizationId);
+    const eventOk = store.events.some((e) => e.id === params.eventId && e.organizationId === params.organizationId);
+    if (!promoterOk || !eventOk) {
+      throw new Error("Forbidden: promoter and event must belong to this organization.");
+    }
     const existing = store.promoterEventAssignments.find(
       (a) => a.promoterId === params.promoterId && a.eventId === params.eventId
     );
@@ -360,6 +425,17 @@ export async function assignPromoterToEvent(params: {
     return;
   }
   await ensureSchemaBootstrapped(pool);
+  // Tenant isolation: both ids must belong to the acting organisation, and an
+  // existing assignment owned by another organisation is never rewritten.
+  const own = await pool.query(
+    `SELECT
+       EXISTS(SELECT 1 FROM promoters WHERE id = $1 AND organization_id = $3) AS promoter_ok,
+       EXISTS(SELECT 1 FROM events WHERE id = $2 AND organization_id = $3) AS event_ok`,
+    [params.promoterId, params.eventId, params.organizationId]
+  );
+  if (!own.rows[0]?.promoter_ok || !own.rows[0]?.event_ok) {
+    throw new Error("Forbidden: promoter and event must belong to this organization.");
+  }
   await pool.query(
     `INSERT INTO promoter_event_assignments (
        id, promoter_id, organization_id, event_id, commission_mode, commission_percent,
@@ -371,7 +447,8 @@ export async function assignPromoterToEvent(params: {
        commission_mode = EXCLUDED.commission_mode,
        commission_percent = EXCLUDED.commission_percent,
        commission_flat_inr = EXCLUDED.commission_flat_inr,
-       max_redemptions = EXCLUDED.max_redemptions`,
+       max_redemptions = EXCLUDED.max_redemptions
+     WHERE promoter_event_assignments.organization_id = EXCLUDED.organization_id`,
     [
       id,
       params.promoterId,
