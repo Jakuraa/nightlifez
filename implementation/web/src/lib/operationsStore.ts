@@ -1597,6 +1597,9 @@ export async function moderateTarget(
     }
     const before = { status: user.status };
     user.status = input.decision === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
+    if (user.status === "SUSPENDED") {
+      store.sessions = store.sessions.filter((s) => s.userId !== user.id);
+    }
     await recordAuditLog({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -1648,6 +1651,10 @@ export async function moderateTarget(
       }
 
       await client.query("UPDATE users SET status = $2 WHERE id = $1", [input.targetId, nextStatus]);
+      if (nextStatus === "SUSPENDED") {
+        // Suspension takes effect immediately on every device.
+        await client.query("DELETE FROM sessions WHERE user_id = $1", [input.targetId]);
+      }
       await recordAuditLog(
         {
           actorUserId: actor.id,
@@ -1891,14 +1898,44 @@ export async function upsertFeatureFlag(
   return flags.find((f) => f.key === input.key)!;
 }
 
+/**
+ * Notifications visible to one signed-in user: rows addressed to them, plus
+ * untargeted USER-audience broadcasts. Untargeted ORGANISER / STAFF / PLATFORM
+ * rows carry no organisation id (they include buyer names, amounts and UTRs from
+ * UPI claims), so they can never be served to an arbitrary user. Anonymous
+ * callers get nothing - previously they received every notification row.
+ */
 export async function listNotifications(userId?: string | null): Promise<PlatformNotification[]> {
+  if (!userId) return [];
   const pool = getPool();
   if (!pool) {
-    return getMemoryStore().notifications.filter((n) => !n.userId || (userId && n.userId === userId));
+    return getMemoryStore().notifications.filter(
+      (n) => n.userId === userId || (!n.userId && n.audience === "USER")
+    );
   }
-  const res = userId
-    ? await pool.query("SELECT * FROM notifications WHERE user_id IS NULL OR user_id = $1 ORDER BY created_at DESC LIMIT 50", [userId])
-    : await pool.query("SELECT * FROM notifications ORDER BY created_at DESC LIMIT 50");
+  const res = await pool.query(
+    `SELECT * FROM notifications
+     WHERE user_id = $1 OR (user_id IS NULL AND audience = 'USER')
+     ORDER BY created_at DESC LIMIT 50`,
+    [userId]
+  );
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    userId: r.user_id ? String(r.user_id) : null,
+    audience: r.audience as PlatformNotification["audience"],
+    title: String(r.title),
+    body: String(r.body),
+    kind: r.kind as PlatformNotification["kind"],
+    isRead: Boolean(r.is_read),
+    createdAt: new Date(String(r.created_at)).toISOString()
+  }));
+}
+
+/** Platform-wide feed. Callers must already hold a platform permission (admin overview). */
+export async function listPlatformNotifications(): Promise<PlatformNotification[]> {
+  const pool = getPool();
+  if (!pool) return getMemoryStore().notifications.slice(0, 50);
+  const res = await pool.query("SELECT * FROM notifications ORDER BY created_at DESC LIMIT 50");
   return res.rows.map((r) => ({
     id: String(r.id),
     userId: r.user_id ? String(r.user_id) : null,

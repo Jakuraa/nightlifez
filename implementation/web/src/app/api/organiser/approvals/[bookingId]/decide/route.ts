@@ -17,7 +17,7 @@ export async function POST(
   }
 
   const auth = assertAuthorized(session, "org:approvals:decide", {
-    organizationId: target.organizationId ?? undefined,
+    organizationId: target.organizationId ?? null,
     eventId: target.eventId
   });
   if (!auth.ok) return auth.response;

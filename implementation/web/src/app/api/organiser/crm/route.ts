@@ -3,6 +3,7 @@ import { hasPermission, type AttendeeSegmentKey } from "@nightlifez/shared";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { getOrganizerCrmProfiles, recordCommunicationConsent } from "@/lib/crmCommsService";
+import { csvRow } from "@/lib/csv";
 
 export async function GET(request: Request) {
   const session = await getSessionFromRequest(request);
@@ -37,17 +38,17 @@ export async function GET(request: Request) {
     const csvLines = [
       ["Name", "Email", "Phone", "PaidBookings", "Tickets", "Attended", "LifetimeSpendInr", "Segments", "MarketingConsent"].join(","),
       ...data.profiles.map((p) =>
-        [
-          `"${p.fullName.replace(/"/g, '""')}"`,
+        csvRow([
+          p.fullName,
           p.rawEmail ?? p.maskedEmail,
           p.rawPhone ?? p.maskedPhone ?? "",
-          String(p.paidBookings),
-          String(p.totalTickets),
-          String(p.attendedTickets),
-          String(p.lifetimeSpendInr),
-          `"${p.segments.join("|")}"`,
+          p.paidBookings,
+          p.totalTickets,
+          p.attendedTickets,
+          p.lifetimeSpendInr,
+          p.segments.join("|"),
           p.marketingConsent
-        ].join(",")
+        ])
       )
     ];
     return new NextResponse(csvLines.join("\n"), {

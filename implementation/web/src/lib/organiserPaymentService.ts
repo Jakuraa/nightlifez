@@ -425,7 +425,7 @@ export interface PaymentVerificationActor {
 
 function assertPaymentManagePermission(actor: PaymentVerificationActor, organizationId: string | null | undefined): void {
   if (actor.roleAssignments && actor.roleAssignments.length > 0) {
-    if (!hasPermission(actor.roleAssignments, "org:payments:manage", { organizationId: organizationId ?? undefined })) {
+    if (!hasPermission(actor.roleAssignments, "org:payments:manage", { organizationId: organizationId ?? null })) {
       throw new Error("Forbidden: missing org:payments:manage permission for this organization.");
     }
     return;

@@ -25,6 +25,7 @@ import { listOrganizations } from "./operationsStore.ts";
 import { executeDemoPaymentAdapter } from "./paymentAdapter.ts";
 import { getEventDetail, listBookings, listCitiesAndEvents } from "./repository.ts";
 import { assertDemoDatabaseIsolation, isDemoMode } from "./runtimeEnv.ts";
+import { csvCell, csvRow } from "./csv.ts";
 
 export interface PublicStorefrontView {
   organization: {
@@ -1214,7 +1215,7 @@ export async function exportEventGuestList(eventId: string) {
   ];
 
   const csvLines = [
-    header.map((h) => `"${h.replace(/"/g, '""')}"`).join(","),
+    csvRow(header),
     ...rows.map((r) =>
       [
         r.referenceCode,
@@ -1232,9 +1233,7 @@ export async function exportEventGuestList(eventId: string) {
           const val = r.answers[q.id];
           return Array.isArray(val) ? val.join("; ") : val === undefined ? "" : String(val);
         })
-      ]
-        .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
-        .join(",")
+      ].map(csvCell).join(",")
     )
   ];
 
