@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import jsQR from "jsqr";
 import { PNG } from "pngjs";
+import { bookTicketsToPay, claimPaid } from "./checkout-e2e-helpers.mjs";
 import { launchPortableChromium } from "./e2e-browser.mjs";
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3100";
@@ -134,41 +135,27 @@ async function runOrganizerOsE2E() {
     const visitorCookie = cookies.find((c) => c.name === "nlz_ref_visitor");
     assert.ok(visitorCookie && visitorCookie.httpOnly, "Expected HttpOnly nlz_ref_visitor first-party cookie");
 
-    // Proceed to book page
+    // Linear checkout: picker with the organiser's coupon → phone OTP → pay screen
     const eventSlug = new URL(attPage.url()).pathname.split("/").pop();
-    await attPage.goto(`${BASE_URL}/events/${eventSlug}/book`, { waitUntil: "networkidle" });
+    const booked = await bookTicketsToPay(attPage, {
+      baseUrl: BASE_URL,
+      eventSlug,
+      qty: 1,
+      phone: "+919876500001",
+      promoCode: couponCode
+    });
+    assert.equal(booked.booking?.booking?.offerCode, couponCode.toUpperCase(), "coupon carried into the booking");
 
-    // Apply coupon
-    await attPage.getByLabel("Promo code").fill(couponCode);
-    await attPage.getByRole("button", { name: "Apply", exact: true }).click();
-    await attPage.getByRole("button", { name: "1", exact: true }).click();
-    await attPage.getByRole("button", { name: "Proceed", exact: true }).click();
-
-    await attPage.getByPlaceholder("Asha Rao").fill("Secret VIP Buyer");
-    await attPage.getByPlaceholder("asha@example.com").fill(`secret.vip.${uniq}@private-e2e.test`);
-    await attPage.getByLabel(/Payment Method/i).selectOption("ORGANISER_UPI");
-    await attPage.getByTestId("booking-submit-btn").click();
-    await attPage.getByTestId("checkout-otp-phone-input").fill("+919876500001");
-    await attPage.getByTestId("checkout-otp-send-btn").click();
-    await attPage.getByTestId("checkout-otp-synthetic-otp").click();
-    await attPage.getByTestId("checkout-otp-verify-btn").click();
-
-    // Verify Direct UPI panel, decodable QR, zero pre-verification tickets, submit UTR claim
-    await attPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
-    const qrSrc = await attPage.getByTestId("upi-qr-img").getAttribute("src");
+    // Pay screen: decodable QR, no upi:// links, zero pre-verification tickets; I've paid with a UTR
+    const qrSrc = await attPage.getByTestId("pay-qr").getAttribute("src");
     assert.equal(await attPage.locator('a[href^="upi:"]').count(), 0, "no upi:// intent links (Phase 1)");
     const qrPng = PNG.sync.read(Buffer.from(qrSrc.replace(/^data:image\/png;base64,/, ""), "base64"));
     const decoded = jsQR(new Uint8ClampedArray(qrPng.data), qrPng.width, qrPng.height);
     assert.ok(decoded?.data.startsWith("upi://pay?pa="), "QR decodes to a static P2P UPI request");
-    assert.equal(await attPage.getByText(/Issued Digital QR Passes/i).count(), 0);
-
-    const refHeading = await attPage.locator("h2", { hasText: "Reference:" }).textContent();
-    const referenceCode = refHeading?.replace("Reference:", "").trim();
+    assert.equal(booked.checkout.tickets.length, 0);
+    const referenceCode = booked.referenceCode;
     assert.ok(referenceCode);
-
-    await attPage.getByTestId("upi-utr-input").fill(`UTROS${uniq}8899`);
-    await attPage.getByTestId("upi-submit-utr-btn").click();
-    await attPage.getByTestId("upi-submit-message").waitFor({ timeout: 10000 });
+    await claimPaid(attPage, { payerName: "Secret VIP Buyer", utr: `UTROS${uniq}8899` });
 
     // 8. Organiser approves UPI payment -> commission accrued & ticket issued
     await orgPage.reload({ waitUntil: "networkidle" });
@@ -205,10 +192,16 @@ async function runOrganizerOsE2E() {
     // 10. Promoter portal shows attributed paid booking & commission, AND strictly zero attendee PII!
     await promoPage.reload({ waitUntil: "networkidle" });
     const portalBody = await promoPage.locator("body").innerText();
-    assert.equal(portalBody.includes("Secret VIP Buyer"), false, "Promoter portal UI must never reveal attendee name");
-    assert.equal(portalBody.includes(`secret.vip.${uniq}`), false, "Promoter portal UI must never reveal attendee email");
+    // The linear checkout takes the attendee's identity from their verified account; the
+    // payer name ("Secret VIP Buyer") is what they typed for the organiser's bank match.
+    const buyerName = booked.booking?.booking?.attendeeName;
+    const buyerEmail = booked.booking?.booking?.attendeeEmail;
+    assert.ok(buyerName, "booking carries the attendee's name");
     const portalApiJson = await (await promoPage.request.get(`${BASE_URL}/api/promoter/portal`)).json();
-    assert.equal(JSON.stringify(portalApiJson).includes("Secret VIP Buyer"), false, "Promoter API JSON must never reveal attendee PII");
+    for (const pii of ["Secret VIP Buyer", buyerName, buyerEmail].filter(Boolean)) {
+      assert.equal(portalBody.includes(pii), false, `Promoter portal UI must never reveal attendee PII (${pii})`);
+      assert.equal(JSON.stringify(portalApiJson).includes(pii), false, `Promoter API JSON must never reveal attendee PII (${pii})`);
+    }
 
     // 11. Attendee CRM tab shows masked attendee email + segment pills
     await orgPage.getByRole("button", { name: /attendee crm/i }).click();
@@ -249,7 +242,8 @@ async function runOrganizerOsE2E() {
     const lookupRes = await (
       await staffPage.request.get(`${BASE_URL}/api/staff/lookup?eventId=${encodeURIComponent(evtOptVal)}`)
     ).json();
-    const guestTicket = (lookupRes.tickets ?? []).find((t) => t.holderEmail === `secret.vip.${uniq}@private-e2e.test`);
+    // Tickets carry the internal booking id (RSVP rows carry the reference code).
+    const guestTicket = (lookupRes.tickets ?? []).find((t) => t.bookingId === booked.bookingId || t.bookingId === referenceCode);
     assert.ok(guestTicket?.qrToken, "Expected issued QR ticket for approved UPI booking");
     const checkInRes = await (
       await staffPage.request.post(`${BASE_URL}/api/staff/scan`, {

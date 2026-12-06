@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { bookTicketsToPay, checkoutView, passOtpGate } from "./checkout-e2e-helpers.mjs";
 import { launchOptionalCrossBrowser, launchPortableChromium } from "./e2e-browser.mjs";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
@@ -21,16 +22,25 @@ async function runPhase2to11E2E() {
     assert.equal(primaryNavText.includes("Profile"), false, "Secondary nav must NOT duplicate Profile tab");
 
     // 2. Phone-only checkout WITHOUT Name/Email (desktop retains QR when Direct UPI or confirms sandbox)
+    // The linear checkout never asks for a name or email: the verified phone is the identity.
     await page.goto(`${BASE_URL}/events/solstice-soundwave-bengaluru-2026/book`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "1", exact: true }).click();
-    await page.getByRole("button", { name: "Proceed", exact: true }).click();
-    // Deliberately leave Attendee Name and Attendee Email EMPTY!
-    await page.getByRole("button", { name: /Verify Phone.*Book|Confirm Demo Reservation/i }).click();
-    await page.getByTestId("checkout-otp-phone-input").fill("+919876500001");
-    await page.getByTestId("checkout-otp-send-btn").click();
-    await page.getByTestId("checkout-otp-synthetic-otp").click();
-    await page.getByTestId("checkout-otp-verify-btn").click();
-    await page.getByText(/DEMO RESERVATION CONFIRMED|Awaiting Organiser UPI Verification/i).waitFor({ timeout: 10000 });
+    await page.getByTestId("ticket-picker").waitFor({ timeout: 10000 });
+    assert.equal(await page.getByTestId("ticket-picker").locator('input[type="email"], input[autocomplete="name"]').count(), 0, "no name/email fields");
+    if (await page.getByTestId("picker-continue").isEnabled()) {
+      await page.getByTestId("picker-continue").click();
+      await passOtpGate(page, "checkout-otp", "+919876500001");
+      await page.getByTestId("checkout-pay").waitFor({ timeout: 10000 });
+    } else {
+      // Organiser has no Direct UPI here: Continue stays off; sign in for the wallet step below.
+      await page.getByTestId("picker-unavailable").waitFor({ timeout: 5000 });
+      await page.goto(`${BASE_URL}/account`, { waitUntil: "networkidle" });
+      await page.locator("#nlz-phone-input").fill("+919876500001");
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      const otp = await page.getByTestId("preview-synthetic-otp").innerText();
+      await page.locator("#nlz-otp-input").fill(otp.trim());
+      await page.getByRole("button", { name: "Verify & Continue", exact: true }).click();
+      await page.getByText(/Sign Out/i).waitFor({ timeout: 10000 });
+    }
 
     // 3. Exclusive Access discovery + wallet protected links (signed in from phone OTP above)
     await page.goto(`${BASE_URL}/exclusive-access`, { waitUntil: "networkidle" });
@@ -125,31 +135,22 @@ async function runPhase2to11E2E() {
       userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
     });
     const androidPage = await androidCtx.newPage();
-    await androidPage.goto(`${BASE_URL}/events/solstice-soundwave-bengaluru-2026/book`, { waitUntil: "networkidle" });
-    await androidPage.getByRole("button", { name: "1", exact: true }).click();
-    await androidPage.getByRole("button", { name: "Proceed", exact: true }).click();
-    await androidPage.getByLabel(/Payment Method/i).selectOption("ORGANISER_UPI");
-    await androidPage.getByTestId("booking-submit-btn").click();
-    await androidPage.getByTestId("checkout-otp-phone-input").fill("+919876500001");
-    await androidPage.getByTestId("checkout-otp-send-btn").click();
-    await androidPage.getByTestId("checkout-otp-synthetic-otp").click();
-    await androidPage.getByTestId("checkout-otp-verify-btn").click();
-    await androidPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
-    // Phase 1: copy-first manual Direct UPI on Android — no upi:// intent link at all.
-    await androidPage.getByTestId("upi-mobile-layout").waitFor({ timeout: 5000 });
-    assert.equal(await androidPage.getByTestId("upi-desktop-layout").isVisible(), false, "Large desktop QR hidden on mobile");
-    const primaryText = await androidPage.getByTestId("upi-primary-copy-btn").innerText();
-    assert.ok(/Copy UPI ID & Amount/i.test(primaryText), "Mobile primary CTA must be Copy UPI ID & Amount");
+    const booked = await bookTicketsToPay(androidPage, {
+      baseUrl: BASE_URL,
+      eventSlug: "solstice-soundwave-bengaluru-2026",
+      qty: 1,
+      phone: "+919876500001"
+    });
+    // Phone: copy-first "Pay to UPI ID"; the QR is folded away for a second phone; no upi:// link.
+    await androidPage.getByTestId("pay-upi-id-copy").waitFor({ timeout: 5000 });
+    await androidPage.getByTestId("pay-amount-row-copy").waitFor({ timeout: 5000 });
+    assert.equal(await androidPage.getByTestId("pay-qr").isVisible(), false, "Large QR hidden on mobile");
     assert.equal(await androidPage.locator('a[href^="upi:"]').count(), 0, "Android checkout must NOT render a upi:// intent link");
-    await androidPage.getByTestId("upi-copy-vpa-btn").waitFor({ timeout: 3000 });
-    await androidPage.getByTestId("upi-copy-amount-btn").waitFor({ timeout: 3000 });
-    await androidPage.getByTestId("upi-copy-ref-btn").waitFor({ timeout: 3000 });
     // Leaving for a UPI app and coming back never confirms anything.
     await androidPage.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const panelStatus = await androidPage.getByTestId("upi-payment-panel").getAttribute("data-payment-status");
-    assert.equal(panelStatus, "PENDING_PAYMENT", "Returning to the page must stay PENDING_PAYMENT");
-    await androidPage.getByTestId("upi-mobile-qr-toggle").click();
-    await androidPage.getByTestId("upi-save-qr-link").waitFor({ timeout: 3000 });
+    assert.equal((await checkoutView(androidPage, BASE_URL, "ticket", booked.bookingId)).checkout.state, "PAY", "Returning to the page must stay unpaid");
+    await androidPage.getByTestId("pay-qr-toggle").click();
+    await androidPage.getByTestId("pay-qr-mobile").waitFor({ timeout: 3000 });
     await androidCtx.close();
 
     // Disable Direct UPI back cleanly

@@ -168,7 +168,7 @@ test("event tickets: claim never issues tickets; organiser approval issues exact
   assert.ok(store.auditLogs.some((a) => a.targetId === booking.id && /VERIF|APPROV/.test(a.action)), "approval audited");
 });
 
-test("event tickets: rejection releases the UTR and issues nothing; no approval without a UTR", async () => {
+test("event tickets: rejection releases the UTR and issues nothing; approval needs the bank-credit confirmation, not a UTR", async () => {
   const ctx = await setup();
   const store = getMemoryStore();
   const booking = await newEventBooking(ctx, "usr-p1-reject");
@@ -193,10 +193,16 @@ test("event tickets: rejection releases the UTR and issues nothing; no approval 
   const again = await newEventBooking(ctx, "usr-p1-reject");
   await submitAttendeeUpiClaim(again.id, { claimedPaid: true, transactionRef: u }, "usr-p1-reject");
 
-  // A booking with no buyer UTR needs the organiser to type the UTR from their bank.
+  // The UTR is optional: the organiser's bank-credit confirmation is what approves.
   const noClaim = await newEventBooking(ctx, "usr-p1-noclaim");
   const base = { amountInr: noClaim.totalInr, referenceCode: noClaim.referenceCode, utr: null };
-  await assert.rejects(() => decidePaymentClaim(ctx.orgId, "EVENT_TICKET", noClaim.id, approve(base), OWNER), /UTR/);
+  const { bankCreditConfirmed: _unticked, ...unticked } = approve(base);
+  await assert.rejects(
+    () => decidePaymentClaim(ctx.orgId, "EVENT_TICKET", noClaim.id, unticked, OWNER),
+    /money reached your bank account/,
+    "no approval without the bank-credit checkbox"
+  );
+  assert.equal(ticketsFor(noClaim.id), 0);
   await assert.rejects(
     () => decidePaymentClaim(ctx.orgId, "EVENT_TICKET", noClaim.id, approve(base, { organiserUtr: u }), OWNER),
     /Duplicate UTR/,
@@ -204,6 +210,20 @@ test("event tickets: rejection releases the UTR and issues nothing; no approval 
   );
   const ok = await decidePaymentClaim(ctx.orgId, "EVENT_TICKET", noClaim.id, approve(base, { organiserUtr: utr("BANK") }), OWNER);
   assert.equal(ok.outcome, "APPROVED");
+
+  // Buyer said "I've paid" with only their UPI name, no UTR: the organiser can still confirm.
+  const nameOnly = await newEventBooking(ctx, "usr-p1-nameonly");
+  await submitAttendeeUpiClaim(nameOnly.id, { claimedPaid: true, transactionRef: null, payerName: "Asha K" }, "usr-p1-nameonly");
+  assert.equal(ticketsFor(nameOnly.id), 0, "I've paid issues nothing");
+  const byName = await decidePaymentClaim(
+    ctx.orgId,
+    "EVENT_TICKET",
+    nameOnly.id,
+    approve({ amountInr: nameOnly.totalInr, referenceCode: nameOnly.referenceCode, utr: null }),
+    OWNER
+  );
+  assert.equal(byName.outcome, "APPROVED");
+  assert.ok(ticketsFor(nameOnly.id) > 0, "only the organiser's Confirm issues tickets");
 });
 
 test("expired bookings: an unclaimed booking expires; a claimed booking never expires out of the inbox; expired cannot be claimed", async () => {

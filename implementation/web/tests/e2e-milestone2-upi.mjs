@@ -29,33 +29,27 @@ async function runDesktopFlow(browser) {
   await page.getByRole("button", { name: /Save Payment Settings/i }).click();
   await page.getByText(/Direct UPI settings saved/i).waitFor({ timeout: 10000 });
 
-  // 2. Attendee books using Direct UPI on /events/solstice-soundwave-bengaluru-2026/book
+  // 2. Attendee books on the linear checkout: picker → phone OTP → pay screen
   const attendeeContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await attendeeContext.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(BASE_URL).origin });
   const attPage = await attendeeContext.newPage();
-  await attPage.goto(`${BASE_URL}/events/solstice-soundwave-bengaluru-2026/book`, { waitUntil: "networkidle" });
+  const booked = await bookTicketsToPay(attPage, {
+    baseUrl: BASE_URL,
+    eventSlug: "solstice-soundwave-bengaluru-2026",
+    qty: 1,
+    phone: "+919876500001"
+  });
+  const referenceCode = booked.referenceCode;
+  assert.ok(referenceCode, "Expected booking reference code");
 
-  await attPage.getByRole("button", { name: "1", exact: true }).click();
-  await attPage.getByRole("button", { name: "Proceed", exact: true }).click();
-  await attPage.getByPlaceholder("Asha Rao").fill("UPI E2E Attendee");
-  await attPage.getByPlaceholder("asha@example.com").fill("upi.e2e@nightlifez.test");
-
-  // Select Direct UPI payment option (defaults to ORGANISER_UPI when enabled)
-  await attPage.getByLabel(/Payment Method/i).selectOption("ORGANISER_UPI");
-  await attPage.getByTestId("booking-submit-btn").click();
-  await attPage.getByTestId("checkout-otp-phone-input").fill("+919876500001");
-  await attPage.getByTestId("checkout-otp-send-btn").click();
-  await attPage.getByTestId("checkout-otp-synthetic-otp").click();
-  await attPage.getByTestId("checkout-otp-verify-btn").click();
-
-  // 3. Attendee sees the Phase 1 manual Direct UPI panel (copy controls + large QR,
-  //    no upi:// intent link), NO issued tickets yet, submits the UTR.
-  await attPage.getByTestId("direct-upi-panel").waitFor({ timeout: 10000 });
-  await attPage.getByTestId("upi-copy-vpa-btn").waitFor({ timeout: 5000 });
-  await attPage.getByTestId("upi-copy-amount-btn").waitFor({ timeout: 5000 });
-  await attPage.getByTestId("upi-copy-ref-btn").waitFor({ timeout: 5000 });
-  const qrImg = attPage.getByTestId("upi-qr-img");
+  // 3. The pay screen: the organiser's UPI ID and the exact amount with copy buttons, a QR
+  //    image (no upi:// link), NO tickets yet. "I've paid" with a UTR.
+  await attPage.getByTestId("pay-upi-id-copy").waitFor({ timeout: 5000 });
+  await attPage.getByTestId("pay-amount-row-copy").waitFor({ timeout: 5000 });
+  assert.equal((await attPage.getByTestId("pay-upi-id-value").innerText()).trim(), "nightlifez.org@okicici");
+  const qrImg = attPage.getByTestId("pay-qr");
   await qrImg.waitFor({ timeout: 5000 });
-  assert.equal(await attPage.locator('a[href^="upi:"]').count(), 0, "Phase 1: no upi:// intent links in buyer UI");
+  assert.equal(await attPage.locator('a[href^="upi:"]').count(), 0, "no upi:// links in buyer UI");
 
   const qrSrc = await qrImg.getAttribute("src");
   assert.ok(qrSrc?.startsWith("data:image/png;base64,"), "Expected PNG data URL for genuine QR");
@@ -63,17 +57,10 @@ async function runDesktopFlow(browser) {
   const decodedQr = jsQR(new Uint8ClampedArray(qrPng.data), qrPng.width, qrPng.height);
   assert.ok(decodedQr, "Expected rendered QR image to be decodable");
   assert.ok(decodedQr.data.startsWith("upi://pay?pa=nightlifez.org@okicici"), "QR must pay the organiser's UPI ID");
+  assert.equal(booked.checkout.tickets.length, 0, "Tickets must not exist before verification");
 
-  assert.equal(await attPage.getByText(/Issued Digital QR Passes/i).count(), 0, "Tickets must not exist before verification");
-
-  const refHeading = await attPage.locator("h2", { hasText: "Reference:" }).textContent();
-  const referenceCode = refHeading?.replace("Reference:", "").trim();
-  assert.ok(referenceCode, "Expected booking reference code");
-
-  await attPage.getByTestId("upi-utr-input").fill("UTR412988776655");
-  await attPage.getByTestId("upi-submit-utr-btn").click();
-  await attPage.getByTestId("upi-submit-message").waitFor({ timeout: 10000 });
-  assert.equal(await attPage.getByText(/Issued Digital QR Passes/i).count(), 0, "UTR claim must not auto-issue passes");
+  await claimPaid(attPage, { payerName: "UPI E2E Attendee", utr: "UTR412988776655" });
+  assert.equal((await checkoutView(attPage, BASE_URL, "ticket", booked.bookingId)).checkout.tickets.length, 0, "I've paid must not issue tickets");
 
   // 4. Organiser verifies in the Direct UPI payment inbox (confirmation required)
   await page.reload({ waitUntil: "networkidle" });
@@ -87,6 +74,8 @@ async function runDesktopFlow(browser) {
   await dialog.getByTestId("dialog-bank-confirm").check();
   await dialog.getByTestId("dialog-approve").click();
   await page.getByText(new RegExp(`Verified .* for ${referenceCode}`, "i")).waitFor({ timeout: 10000 });
+  // The buyer's waiting screen turns into the ticket on its own.
+  await attPage.getByTestId("checkout-confirmed").waitFor({ timeout: 20000 });
 
   // 5. Unauthenticated ?email=, ?walletToken=, and x-wallet-token header must be rejected (401)
   const unauthRes = await fetch(
@@ -110,8 +99,11 @@ async function runDesktopFlow(browser) {
   });
   assert.equal(recoverRes.status, 503, "wallet-recover must fail closed when email provider is unconfigured");
 
-  const walletHref = await attPage.getByTestId("view-wallet-link").getAttribute("href");
-  assert.ok(walletHref?.startsWith("/bookings#walletToken="), "Expected fragment #walletToken= link for guest booking");
+  // Guest wallet: the booking response's walletToken opens the wallet in a browser with no session.
+  const walletToken = booked.booking?.walletToken;
+  assert.ok(walletToken, "booking response carries a walletToken");
+  await attendeeContext.clearCookies();
+  const walletHref = `/bookings#walletToken=${encodeURIComponent(walletToken)}`;
   await attPage.goto(`${BASE_URL}${walletHref}`, { waitUntil: "domcontentloaded" });
   await attPage.getByText(referenceCode).waitFor({ timeout: 10000 });
   await attPage.getByTestId(`booking-status-badge-${referenceCode}`).getByText("PAID / PAYMENT VERIFIED").waitFor({ timeout: 5000 });
@@ -142,6 +134,7 @@ async function runDesktopFlow(browser) {
 }
 
 import { launchPortableChromium } from "./e2e-browser.mjs";
+import { bookTicketsToPay, checkoutView, claimPaid } from "./checkout-e2e-helpers.mjs";
 
 const browser = await launchPortableChromium();
 try {

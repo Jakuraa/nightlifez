@@ -94,19 +94,14 @@ async function run() {
     const reqLink = page.getByRole("link", { name: "Request Spot" }).first();
     await reqLink.click();
     await page.waitForURL("**/events/**/book");
-    await page.getByRole("button", { name: "1", exact: true }).click();
-    await page.getByRole("button", { name: "Proceed", exact: true }).click();
-    await page.getByPlaceholder("Asha Rao").fill("Approval E2E Requester");
-    await page.getByPlaceholder("asha@example.com").fill(`approval.e2e.${Date.now()}@nightlifez.test`);
-    if (await page.getByText("Attendee Details & Questions").isVisible().catch(() => false)) {
-      const textInputs = page.locator('form input[type="text"]');
-      const count = await textInputs.count();
-      if (count > 2) {
-        await textInputs.last().fill("@e2e.requester");
-      }
-    }
-    await page.getByRole("button", { name: /Request Spot \(Approval Required/i }).click();
-    await page.getByText(/REQUEST SUBMITTED · AWAITING ORGANISER APPROVAL/i).waitFor({ timeout: 8000 });
+    // Linear checkout picker: an approval-required event sends a request instead of holding tickets.
+    await page.getByTestId("ticket-picker").waitFor({ timeout: 10000 });
+    const answers = page.getByTestId("ticket-picker").locator('input[type="text"]:not([data-testid^="picker-promo"])');
+    if (await answers.count()) await answers.last().fill("@e2e.requester");
+    const requestBtn = page.getByTestId("picker-continue");
+    assert.match(await requestBtn.innerText(), /Request tickets/);
+    await requestBtn.click();
+    await page.getByTestId("picker-requested").waitFor({ timeout: 10000 });
 
     await page.goto(`${BASE_URL}/organiser`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "approvals", exact: true }).click();
