@@ -173,3 +173,57 @@ export function bankLimitHelp(i: DirectUpiPaymentInstructions): { title: string;
     ]
   };
 }
+
+/**
+ * Android app launch without a payment request.
+ *
+ * Device evidence (6 Dec 2026): upi://pay links to the organiser (a personal ID, or a small
+ * merchant registered to an individual) are blocked by NPCI OC-76A, but "Pay to UPI ID"
+ * entered by hand works. So on Android we only OPEN the buyer's UPI app on its home screen,
+ * after copying the UPI ID; the buyer pastes it and types the amount. The launch URL is a
+ * plain Chrome intent for the app's launcher: no UPI scheme, no payee, no amount, no UPI ID.
+ */
+export type UpiLaunchApp = "gpay" | "phonepe" | "paytm" | "bhim";
+
+export interface UpiAppLauncher {
+  id: UpiLaunchApp;
+  label: string;
+  androidPackage: string;
+}
+
+export const UPI_APP_LAUNCHERS: readonly UpiAppLauncher[] = Object.freeze([
+  { id: "gpay", label: "Google Pay", androidPackage: "com.google.android.apps.nbu.paisa.user" },
+  { id: "phonepe", label: "PhonePe", androidPackage: "com.phonepe.app" },
+  { id: "paytm", label: "Paytm", androidPackage: "net.one97.paytm" },
+  { id: "bhim", label: "BHIM", androidPackage: "in.org.npci.upiapp" }
+]);
+
+function launcherFor(app: UpiLaunchApp): UpiAppLauncher {
+  const found = UPI_APP_LAUNCHERS.find((a) => a.id === app);
+  if (!found) throw new Error(`Unknown UPI app: ${String(app)}`);
+  return found;
+}
+
+/** Chrome-on-Android intent that opens the app's launcher activity. Carries no payment data. */
+export function androidAppLaunchUrl(app: UpiLaunchApp): string {
+  const { androidPackage } = launcherFor(app);
+  return `intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${androidPackage};end`;
+}
+
+/** App buttons are offered on Android only; iOS and desktop keep the copy + QR flow. */
+export function canLaunchUpiApps(userAgent: string | null | undefined): boolean {
+  return /Android/i.test(String(userAgent ?? ""));
+}
+
+/** One-line hint shown (and announced) after the UPI ID is copied and the app is opened. */
+export function appLaunchAnnouncement(app: UpiLaunchApp, i: DirectUpiPaymentInstructions): string {
+  return `UPI ID copied. In ${launcherFor(app).label}: tap Pay UPI ID → paste → enter ${formatExactInr(i.amountInr)} → pay.`;
+}
+
+/** Shown next to the UTR field when the buyer comes back from their UPI app. */
+export const RETURN_TO_TAB_UTR_HINT = "Paid? Paste the 12-digit UPI transaction ID from your UPI app.";
+
+/** UPI transaction IDs (UTRs) are 12 digits; anything else only gets a soft, non-blocking hint. */
+export function looksLikeUpiTransactionId(raw: string): boolean {
+  return /^\d{12}$/.test(String(raw ?? "").replace(/\s+/g, ""));
+}
