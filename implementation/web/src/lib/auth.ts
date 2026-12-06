@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import {
   hasPermission,
+  resolveGrantingRole,
+  sortRolesByPrivilege,
   type AppRole,
   type AuthSessionView,
   type Permission,
@@ -118,14 +120,16 @@ export function extractRolesFromAssignments(assignments: readonly RoleAssignment
   const set = new Set<AppRole>();
   for (const a of assignments) set.add(a.role);
   if (set.size === 0) set.add("attendee");
-  return Array.from(set);
+  // Most privileged first: callers use roles[0] as the effective/audit role,
+  // and assignment insertion order puts the signup "attendee" role first.
+  return sortRolesByPrivilege(Array.from(set));
 }
 
 export function assertAuthorized(
   session: AuthSessionView,
   permission: Permission,
   scope?: RoleScope
-): { ok: true } | { ok: false; response: Response } {
+): { ok: true; role: AppRole } | { ok: false; response: Response } {
   if (!session.user) {
     return {
       ok: false,
@@ -138,7 +142,8 @@ export function assertAuthorized(
       response: Response.json({ error: "Account is suspended." }, { status: 403 })
     };
   }
-  if (!hasPermission(session.assignments, permission, scope)) {
+  const grantingRole = resolveGrantingRole(session.assignments, permission, scope);
+  if (!grantingRole || !hasPermission(session.assignments, permission, scope)) {
     return {
       ok: false,
       response: Response.json(
@@ -147,5 +152,6 @@ export function assertAuthorized(
       )
     };
   }
-  return { ok: true };
+  // The role that actually authorised this action; use it as the audit actor role.
+  return { ok: true, role: grantingRole };
 }

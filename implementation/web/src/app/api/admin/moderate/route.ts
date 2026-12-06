@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
+import { isDemoPersonaId } from "@/lib/demoService";
 import { moderateTarget } from "@/lib/operationsStore";
+import { isDemoMode } from "@/lib/runtimeEnv";
 
 export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
@@ -28,10 +30,18 @@ export async function POST(request: Request) {
     const auth = assertAuthorized(session, perm);
     if (!auth.ok) return auth.response;
 
+    // Shared demo personas must stay usable for every visitor of the demo.
+    if (isDemoMode() && targetType === "user" && body?.decision === "SUSPEND" && isDemoPersonaId(String(body?.targetId ?? ""))) {
+      return NextResponse.json(
+        { error: "Demo personas are shared practice accounts and cannot be suspended." },
+        { status: 400 }
+      );
+    }
+
     const result = await moderateTarget(body, {
       id: session.user!.id,
       email: session.user!.email,
-      role: session.roles[0] ?? "platform_operations"
+      role: auth.role
     });
     return NextResponse.json({ result });
   } catch (err) {

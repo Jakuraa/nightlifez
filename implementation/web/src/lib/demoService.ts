@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
 import {
+  SEED_EVENTS,
+  SEED_ORGANIZATIONS,
+  SEED_VENUES,
   SYNTHETIC_QA_IDENTITIES,
   type AuthSessionView,
   type QaIdentitySpec
@@ -37,6 +40,99 @@ function assertDemoEnvironmentAllowed(): void {
     throw new Error("Forbidden: demo operations are strictly restricted to isolated DEMO mode.");
   }
   assertDemoDatabaseIsolation();
+}
+
+export function isDemoPersonaId(userId: string): boolean {
+  return (DEMO_PERSONA_IDS as readonly string[]).includes(userId);
+}
+
+/**
+ * Restore login access for the seven public demo personas.
+ *
+ * Root cause this repairs: the Production bootstrap branch suspends every
+ * synthetic QA identity (status=SUSPENDED, phone=NULL, roles deleted). If that
+ * branch ever ran against the demo database (any process classified as a
+ * production runtime, e.g. NODE_ENV=production without NIGHTLIFEZ_DEMO_MODE),
+ * the non-production bootstrap never undoes it: it is keyed once per database
+ * and its upsert only restores phone. A practice super-admin suspending a
+ * persona has the same lasting effect. The personas then show the DEMO banner
+ * but every request fails with "This account has been suspended."
+ *
+ * Strictly demo-only: assertDemoEnvironmentAllowed() refuses production runtime
+ * and proves the database is not the production database before any write.
+ * Only DEMO_PERSONA_IDS are touched; platform/finance/support QA identities are
+ * never re-activated here.
+ */
+export async function restoreDemoPersonaAccess(): Promise<{ restored: string[] }> {
+  assertDemoEnvironmentAllowed();
+  const personas = listDemoPersonas();
+  const pool = getPool();
+
+  if (!pool) {
+    const store = getMemoryStore();
+    const restored: string[] = [];
+    for (const persona of personas) {
+      const user = store.users.find((u) => u.id === persona.id);
+      if (user && user.status !== "ACTIVE") {
+        user.status = "ACTIVE";
+        restored.push(persona.id);
+      }
+    }
+    return { restored };
+  }
+
+  await ensureSchemaBootstrapped(pool);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const restoredRes = await client.query(
+      `UPDATE users SET status = 'ACTIVE'
+       WHERE id = ANY($1::text[]) AND status <> 'ACTIVE'
+       RETURNING id`,
+      [personas.map((p) => p.id)]
+    );
+    for (const persona of personas) {
+      // Re-attach the persona phone only if no other account has claimed it.
+      await client.query(
+        `UPDATE users SET phone = $2, phone_verified_at = COALESCE(phone_verified_at, NOW())
+         WHERE id = $1 AND phone IS NULL
+           AND NOT EXISTS (SELECT 1 FROM users other WHERE other.phone = $2 AND other.id <> $1)`,
+        [persona.id, persona.phone]
+      );
+      for (const r of persona.roles) {
+        await client.query(
+          `INSERT INTO role_assignments (id, user_id, role, organization_id, venue_slug, event_id, granted_by)
+           VALUES ($1,$2,$3,$4,$5,$6,'usr-super-admin') ON CONFLICT (id) DO NOTHING`,
+          [r.id, persona.id, r.role, r.organizationId, r.venueSlug, r.eventId]
+        );
+      }
+    }
+    // Same incident hides the demo catalogue: the production bootstrap branch
+    // sets seed events to DRAFT/PRIVATE and seed organisations/venues to PENDING.
+    // Restore only rows sitting in exactly that suppressed state.
+    await client.query(
+      `UPDATE events SET lifecycle_status = 'PUBLISHED', visibility = 'PUBLIC'
+       WHERE id = ANY($1::text[]) AND lifecycle_status = 'DRAFT' AND visibility = 'PRIVATE'`,
+      [SEED_EVENTS.map((e) => e.id)]
+    );
+    await client.query(
+      `UPDATE organizations SET approval_status = 'APPROVED'
+       WHERE id = ANY($1::text[]) AND approval_status = 'PENDING'`,
+      [SEED_ORGANIZATIONS.filter((o) => o.approvalStatus === "APPROVED").map((o) => o.id)]
+    );
+    await client.query(
+      `UPDATE venues SET approval_status = 'APPROVED'
+       WHERE slug = ANY($1::text[]) AND approval_status = 'PENDING'`,
+      [SEED_VENUES.map((v) => v.slug)]
+    );
+    await client.query("COMMIT");
+    return { restored: restoredRes.rows.map((row) => String(row.id)) };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function verifyDemoEnvironmentReadiness(): Promise<{
@@ -93,7 +189,24 @@ export async function verifyDemoEnvironmentReadiness(): Promise<{
   try {
     await ensureSchemaBootstrapped(pool);
     await pool.query("SELECT 1");
+    await restoreDemoPersonaAccess();
     await seedRealisticDemoData();
+    const blocked = await pool.query(
+      "SELECT COUNT(*)::int AS cnt FROM users WHERE id = ANY($1::text[]) AND status <> 'ACTIVE'",
+      [listDemoPersonas().map((p) => p.id)]
+    );
+    const blockedPersonas = Number(blocked.rows[0]?.cnt ?? 0);
+    if (blockedPersonas > 0) {
+      return {
+        ready: false,
+        demoMode: true,
+        isolated: true,
+        database: "postgres-connected",
+        personasCount,
+        canFullReset,
+        error: `${blockedPersonas} demo persona(s) cannot sign in (account not ACTIVE).`
+      };
+    }
     return {
       ready: personasCount === 7,
       demoMode: true,
@@ -133,11 +246,15 @@ export async function switchDemoPersona(personaId: string): Promise<{
   const orgs = await listOrganizations();
   const orgMap = new Map(orgs.map((o) => [o.id, o.name]));
 
+  // Never hand out a session for an account the server will then reject.
+  await restoreDemoPersonaAccess();
+
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
     const user = store.users.find((u) => u.id === persona.id);
     if (!user) throw new Error("Demo user missing from store.");
+    if (user.status !== "ACTIVE") throw new Error("Demo persona is not active.");
     store.sessions.push({
       id: sessionId,
       userId: user.id,
@@ -163,6 +280,7 @@ export async function switchDemoPersona(personaId: string): Promise<{
   await ensureSchemaBootstrapped(pool);
   const uRes = await pool.query("SELECT * FROM users WHERE id = $1 LIMIT 1", [persona.id]);
   if (uRes.rowCount === 0) throw new Error("Demo persona user not seeded in database.");
+  if (String(uRes.rows[0].status) !== "ACTIVE") throw new Error("Demo persona is not active.");
   await pool.query(
     "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4)",
     [sessionId, persona.id, tokenHash, expiresAt]
@@ -191,7 +309,7 @@ export async function switchDemoPersona(personaId: string): Promise<{
         phoneVerifiedAt: r.phone_verified_at ? new Date(String(r.phone_verified_at)).toISOString() : null,
         preferredCitySlug: String(r.preferred_city_slug ?? "bengaluru"),
         favoriteCategories: (r.favorite_categories_json as string[]) ?? [],
-        status: "ACTIVE",
+        status: String(r.status) === "ACTIVE" ? "ACTIVE" : "SUSPENDED",
         createdAt: new Date(String(r.created_at)).toISOString()
       },
       assignments,
@@ -636,5 +754,6 @@ export async function resetDemoDatabase(): Promise<{ ok: true; seededSummary: Re
   }
 
   const seeded = await seedRealisticDemoData();
+  await restoreDemoPersonaAccess();
   return { ok: true, seededSummary: seeded.summary };
 }
