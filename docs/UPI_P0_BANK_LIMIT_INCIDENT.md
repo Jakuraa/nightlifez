@@ -134,6 +134,19 @@ To record a URI, long-press the payment button and choose Copy link, or decode t
 - **Row 6 also fails:** the beneficiary account or bank is the cause (credit limits, frozen account, KYC). Contact the bank.
 - **Only row 4a fails:** the iOS GPay scheme is wrong for the installed version. Customers can still use the QR or manual payment. Revisit `UPI_APP_SCHEME_PREFIX.GOOGLE_PAY`.
 
+## 6 Dec 2026 device evidence
+
+Real Android device, Google Pay as the payer app. Organiser accounts: personal UPI ID `rb***@okicici` and PhonePe merchant ID `Q1***@ybl` (Google Pay shows its holder as an individual's name, i.e. a small merchant registered to an individual).
+
+| # | Payee | Entry path | Parameters | Result |
+|---|---|---|---|---|
+| 1 | Personal ID `rb***@okicici` | `upi://pay` link | `pa, pn, am, cu, tn` | **Declined**: "You've exceeded the bank limit" (no debit) |
+| 2 | Merchant ID `Q1***@ybl` | `upi://pay` link | `pa, pn, am, cu, tn` | **Declined**: "Payment to this receiver was declined by the UPI network" |
+| 3 | Merchant ID `Q1***@ybl` | `upi://pay` link | `+ mc=0000&mode=02&purpose=00` | **Declined**: same network decline |
+| 4 | Merchant ID `Q1***@ybl` | Manual "Pay to UPI ID" in Google Pay | typed UPI ID + amount | **Credited ₹1**. Visible in the PhonePe Business dashboard. Its *Transaction Reference* `634094802760` equals the buyer's UPI transaction ID (UTR). |
+
+**Conclusion.** NPCI OC-76A blocks link-initiated (intent) payments to this payee, whether personal or small-merchant. No URI parameter changes that, so a pre-filled one-tap UPI payment is impossible without a payment gateway. The no-gateway checkout is therefore **app launch + manual entry**. On Android, the buyer taps an app button: the UPI ID is copied and the app opens on its home screen through a launcher intent that carries no payment data. The buyer then taps "Pay UPI ID", pastes the ID, types the exact amount, pays, returns and submits the UTR. The organiser verifies the UTR against *Transaction Reference* in PhonePe Business (or the bank statement) before passes are issued. A true one-tap payment needs a payment gateway.
+
 ## Sources
 
 - Google Pay India developer docs: [in-app payments](https://developers.google.com/pay/india/api/android/in-app-payments), [create payment method](https://developers.google.com/pay/india/api/web/create-payment-method), [business](https://developers.google.com/pay/india/api/web/googlepay-business)

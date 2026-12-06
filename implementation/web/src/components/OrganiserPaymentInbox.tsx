@@ -625,6 +625,9 @@ function PaymentDecisionDialog({
                 </li>
                 <li>Approve only if the money has actually reached your account.</li>
               </ol>
+              <p className="mt-2 font-semibold" data-testid="dialog-utr-search-hint">
+                Search this UTR in your bank or PhonePe Business app → Transactions. Transaction Reference = UTR.
+              </p>
             </div>
             {needsOrganiserUtr ? (
               <label className="block text-xs font-bold text-[#111319]">
