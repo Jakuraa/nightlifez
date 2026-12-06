@@ -485,13 +485,14 @@ export async function submitTripAdvanceUpiClaim(
     );
     updated = mapTripBookingRow(upd.rows[0]);
     await client.query(
-      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
-       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4)`,
+      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at, organization_id)
+       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4,$5)`,
       [
         `ntf_${crypto.randomUUID().slice(0, 10)}`,
         `Trip advance claim submitted: ${current.referenceCode}`,
         `${current.travellerName} marked ₹${current.advanceInr} as paid (Ref: ${ref}). Verify credit in your bank before approving.`,
-        nowIso
+        nowIso,
+        current.organizationId ?? null
       ]
     );
     await client.query("COMMIT");
@@ -1689,13 +1690,14 @@ export async function submitMembershipUpiClaim(
     );
     updated = mapMembershipRow({ ...upd.rows[0], plan_name: row.plan_name }, false);
     await client.query(
-      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
-       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4)`,
+      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at, organization_id)
+       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4,$5)`,
       [
         `ntf_${crypto.randomUUID().slice(0, 10)}`,
         `Exclusive Access claim submitted: ${current.referenceCode}`,
         `${payerName ?? current.memberName} marked ₹${updated.amountInr ?? Number(row.plan_price_inr)} as paid${ref ? ` (Ref: ${ref})` : ""}. Verify credit in your bank before approving.`,
-        nowIso
+        nowIso,
+        current.organizationId ?? null
       ]
     );
     // Written in the claim transaction: the organiser inbox reads the payer name from here.

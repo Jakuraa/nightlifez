@@ -17,11 +17,13 @@ import { hasPermission } from "../../shared/src/roles.ts";
 import { getMemoryStore } from "../src/lib/memoryStore.ts";
 import {
   assignPromoterToEvent,
+  derivePromoterPortalAccess,
   listCreatorApplicationsForOrganiser,
   reviewCreatorApplication,
   submitCreatorApplication
 } from "../src/lib/creatorService.ts";
 import {
+  createReferralLink,
   getPromoterPortalData,
   isLinkPreviewOrBot,
   listOrganiserPromoters,
@@ -249,6 +251,12 @@ test("D5: crawlers are not clicks and repeat taps are deduped", async () => {
     false,
     "Instagram in-app browser is a real visitor"
   );
+  assert.equal(
+    isLinkPreviewOrBot("Mozilla/5.0 (Linux; Android 13; CUBOT P80) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"),
+    false,
+    "CUBOT phones are real visitors"
+  );
+  assert.equal(isLinkPreviewOrBot("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"), true);
 
   await upsertPromoter(
     { organizationId: ORG_ID, promoterType: "INFLUENCER", name: "Tap", email: "tap@p.test", referralCode: "TAPD5", commissionMode: "FLAT", commissionPercent: 0, commissionFlatInr: 10, holdDays: 0 },
@@ -284,4 +292,37 @@ test("D8: an unverified email matching a promoter does not open that promoter's 
   const owner = { ...attacker, id: "usr-victim-d8", phoneVerifiedAt: new Date().toISOString() };
   const ownPortal = await getPromoterPortalData(owner);
   assert.equal(ownPortal.promoters.length, 1, "OTP-verified phone still resolves the promoter");
+});
+
+test("D5b: dedupe is per link and event, so a second link's click still counts", async () => {
+  const { a, b } = await orgEvents();
+  const promoter = await upsertPromoter(
+    { organizationId: ORG_ID, promoterType: "INFLUENCER", name: "TwoLinks", email: "twolinks@p.test", referralCode: "TWOLNK5", commissionMode: "FLAT", commissionPercent: 0, commissionFlatInr: 10, holdDays: 0 },
+    OWNER
+  );
+  const linkA = await createReferralLink({ organizationId: ORG_ID, promoterId: promoter.id, eventId: a.id, vanitySlug: `twolinks-a-${crypto.randomBytes(2).toString("hex")}`, placement: "ig_story" }, OWNER);
+  const linkB = await createReferralLink({ organizationId: ORG_ID, promoterId: promoter.id, eventId: b.id, vanitySlug: `twolinks-b-${crypto.randomBytes(2).toString("hex")}`, placement: "ig_bio" }, OWNER);
+  const visitorToken = `vis_${crypto.randomBytes(6).toString("hex")}`;
+  const before = getMemoryStore().referralTouchpoints.length;
+  await recordReferralTouchpoint({ code: linkA.vanitySlug!, touchType: "CLICK" }, { visitorToken });
+  await recordReferralTouchpoint({ code: linkB.vanitySlug!, touchType: "CLICK" }, { visitorToken });
+  await recordReferralTouchpoint({ code: linkB.vanitySlug!, touchType: "CLICK" }, { visitorToken });
+  assert.equal(getMemoryStore().referralTouchpoints.length - before, 2);
+});
+
+test("Organiser-added promoters get org-scoped portal access from their verified record only", async () => {
+  await upsertPromoter(
+    { organizationId: ORG_ID, promoterType: "INFLUENCER", name: "Direct Add", email: "direct@p.test", phone: "+919700000077", referralCode: "DIRECT77", commissionMode: "FLAT", commissionPercent: 0, commissionFlatInr: 10, holdDays: 0 },
+    OWNER
+  );
+  const unverified = { id: "usr-direct-unverified", phone: "+919700000077", phoneVerifiedAt: null, status: "ACTIVE" };
+  assert.deepEqual(await derivePromoterPortalAccess(unverified), [], "unverified phone proves nothing");
+  const suspended = { id: "usr-direct-suspended", phone: "+919700000077", phoneVerifiedAt: new Date().toISOString(), status: "SUSPENDED" };
+  assert.deepEqual(await derivePromoterPortalAccess(suspended), []);
+
+  const verified = { id: "usr-direct-verified", phone: "+919700000077", phoneVerifiedAt: new Date().toISOString(), status: "ACTIVE" };
+  assert.deepEqual(await derivePromoterPortalAccess(verified), [ORG_ID]);
+  const grants = getMemoryStore().roleAssignments.filter((r) => r.userId === verified.id);
+  assert.ok(hasPermission(grants, "promoter:portal:read", { organizationId: ORG_ID }));
+  assert.ok(!hasPermission(grants, "promoter:portal:read", { organizationId: "org-someone-else" }));
 });

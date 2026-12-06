@@ -1009,7 +1009,7 @@ export async function resolveReferralDestination(codeOrVanity: string): Promise<
 }
 
 const LINK_PREVIEW_OR_BOT_UA =
-  /bot|crawler|spider|preview|facebookexternalhit|facebookcatalog|whatsapp|instagram.*(bot|crawler)|twitterbot|slackbot|telegrambot|discordbot|linkedinbot|embedly|skypeuripreview|pinterest|googleother|headless|curl\/|wget\/|python-requests|go-http-client/i;
+  /(?<!cu)bot\b|bot\/|crawler|spider|preview|facebookexternalhit|facebookcatalog|whatsapp\/|twitterbot|slackbot|telegrambot|discordbot|linkedinbot|pinterestbot|embedly|skypeuripreview|googleother|headlesschrome|curl\/|wget\/|python-requests|go-http-client/i;
 
 /** True for link-preview fetchers and automated clients that must not count as clicks. */
 export function isLinkPreviewOrBot(userAgent: string | null | undefined): boolean {
@@ -1059,6 +1059,8 @@ export async function recordReferralTouchpoint(
           t.touchType === "CLICK" &&
           t.visitorTokenHash === visitorTokenHash &&
           t.promoterId === promoter.id &&
+          (t.linkId ?? null) === (touch.linkId ?? null) &&
+          (t.eventId ?? null) === (touch.eventId ?? null) &&
           t.createdAt >= dedupeSinceIso
       );
       if (dup) return dup;
@@ -1071,8 +1073,9 @@ export async function recordReferralTouchpoint(
     const dup = await pool.query(
       `SELECT id FROM referral_touchpoints
        WHERE touch_type = 'CLICK' AND visitor_token_hash = $1 AND promoter_id = $2 AND created_at >= $3
+         AND link_id IS NOT DISTINCT FROM $4 AND event_id IS NOT DISTINCT FROM $5
        LIMIT 1`,
-      [visitorTokenHash, promoter.id, dedupeSinceIso]
+      [visitorTokenHash, promoter.id, dedupeSinceIso, touch.linkId, touch.eventId]
     );
     if ((dup.rowCount ?? 0) > 0) return { ...touch, id: String(dup.rows[0].id) };
   }

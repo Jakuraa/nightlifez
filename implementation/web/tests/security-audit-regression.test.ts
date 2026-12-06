@@ -33,23 +33,41 @@ function issueSession(userId: string): string {
 test("F1: notifications are never served anonymously or across tenants", async () => {
   const store = getMemoryStore();
   const now = new Date().toISOString();
+  const base = { kind: "SYSTEM" as const, isRead: false, createdAt: now };
   store.notifications.unshift(
-    { id: "ntf-org-utr", userId: null, audience: "ORGANISER", title: "UPI claim submitted", body: "Asha marked ₹999 paid (Ref: UTR123)", kind: "SYSTEM", isRead: false, createdAt: now },
-    { id: "ntf-mine", userId: "usr-attendee-demo", audience: "USER", title: "Your ticket", body: "Ticket confirmed", kind: "SYSTEM", isRead: false, createdAt: now },
-    { id: "ntf-theirs", userId: "usr-someone-else", audience: "USER", title: "Their ticket", body: "Private", kind: "SYSTEM", isRead: false, createdAt: now },
-    { id: "ntf-broadcast", userId: null, audience: "USER", title: "Welcome", body: "Platform news", kind: "SYSTEM", isRead: false, createdAt: now }
+    { ...base, id: "ntf-org-a-utr", userId: null, audience: "ORGANISER", organizationId: "org-a", title: "UPI claim", body: "Asha marked ₹999 paid (Ref: UTR123)" },
+    { ...base, id: "ntf-legacy-untagged", userId: null, audience: "ORGANISER", title: "Old claim", body: "Untagged legacy row" },
+    { ...base, id: "ntf-guest-user", userId: null, audience: "USER", title: "Payment verified", body: "Guest booking verified" },
+    { ...base, id: "ntf-mine", userId: "usr-attendee-demo", audience: "USER", title: "Your ticket", body: "Ticket confirmed" },
+    { ...base, id: "ntf-theirs", userId: "usr-someone-else", audience: "USER", title: "Their ticket", body: "Private" },
+    { ...base, id: "ntf-bc-user", userId: null, audience: "USER", isBroadcast: true, title: "Welcome", body: "Platform news" },
+    { ...base, id: "ntf-bc-org", userId: null, audience: "ORGANISER", isBroadcast: true, title: "Payout schedule", body: "Settlements run Fridays" }
   );
+  const ra = (role: string, organizationId: string | null = null, eventId: string | null = null) =>
+    ({ role, organizationId, venueSlug: null, eventId }) as never;
+  const ids = async (userId: string, assignments: never[]) => (await listNotifications(userId, assignments)).map((n) => n.id);
 
   assert.deepEqual(await listNotifications(null), [], "anonymous callers get nothing");
 
-  const ids = (await listNotifications("usr-attendee-demo")).map((n) => n.id);
-  assert.ok(ids.includes("ntf-mine"));
-  assert.ok(ids.includes("ntf-broadcast"));
-  assert.ok(!ids.includes("ntf-theirs"), "another user's notification");
-  assert.ok(!ids.includes("ntf-org-utr"), "untargeted organiser row with buyer PII");
+  const attendee = await ids("usr-attendee-demo", [ra("attendee")]);
+  assert.deepEqual(attendee.sort(), ["ntf-bc-user", "ntf-mine"]);
+
+  const ownerA = await ids("usr-owner-a", [ra("attendee"), ra("organiser_owner", "org-a")]);
+  assert.ok(ownerA.includes("ntf-org-a-utr"), "org A team sees its own claim");
+  assert.ok(ownerA.includes("ntf-bc-org"), "organiser broadcast reaches organisers");
+  assert.ok(!ownerA.includes("ntf-legacy-untagged"), "untagged organiser rows are not guessable per tenant");
+  assert.ok(!ownerA.includes("ntf-guest-user"), "guest USER rows are not broadcasts");
+
+  const ownerB = await ids("usr-owner-b", [ra("organiser_owner", "org-b")]);
+  assert.ok(!ownerB.includes("ntf-org-a-utr"), "another organisation never sees org A's buyer data");
+  assert.ok(ownerB.includes("ntf-bc-org"));
+
+  const eventMgrA = await ids("usr-evt-a", [ra("event_manager", "org-a", "evt-1")]);
+  assert.ok(!eventMgrA.includes("ntf-org-a-utr"), "org-wide payment rows stay with org-wide owners/admins");
 
   // Platform feed (admin overview, already behind platform:kpi:read) keeps full visibility.
-  assert.ok((await listPlatformNotifications()).some((n) => n.id === "ntf-org-utr"));
+  const platform = (await listPlatformNotifications()).map((n) => n.id);
+  assert.ok(platform.includes("ntf-org-a-utr") && platform.includes("ntf-legacy-untagged"));
 });
 
 test("F2: suspension revokes sessions and a suspended principal holds no privileges", async () => {
@@ -104,3 +122,45 @@ test("F5: CSV cells neutralise spreadsheet formulas but keep phone numbers", () 
   assert.equal(csvCell(null), "\"\"");
   assert.equal(csvRow(["a", 1, "=1"]), "\"a\",\"1\",\"'=1\"");
 });
+
+const TEST_DB_URL = process.env.TEST_DATABASE_URL?.trim();
+
+test(
+  "F1 (Postgres): tenant-scoped notification SQL on a freshly migrated schema",
+  { skip: !TEST_DB_URL ? "Set TEST_DATABASE_URL to an isolated test Postgres DB to run" : false },
+  async () => {
+    const saved = { ...process.env };
+    const { resetPoolForTests, getPool } = await import("../src/lib/db.ts");
+    const { ensureSchemaBootstrapped } = await import("../src/lib/bootstrapDb.ts");
+    try {
+      delete process.env.NIGHTLIFEZ_DEMO_MODE;
+      process.env.NIGHTLIFEZ_ENV = "test";
+      process.env.DATABASE_URL = TEST_DB_URL;
+      await resetPoolForTests();
+      await getPool()!.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+      await resetPoolForTests();
+      const pool = getPool()!;
+      await ensureSchemaBootstrapped(pool);
+      await pool.query(
+        `INSERT INTO notifications (id, user_id, audience, title, body, kind, organization_id, is_broadcast) VALUES
+         ('n-org-a', NULL, 'ORGANISER', 't', 'UTR123', 'BOOKING', 'org-a', FALSE),
+         ('n-legacy', NULL, 'ORGANISER', 't', 'old', 'BOOKING', NULL, FALSE),
+         ('n-guest', NULL, 'USER', 't', 'guest verified', 'BOOKING', NULL, FALSE),
+         ('n-mine', 'u-1', 'USER', 't', 'mine', 'BOOKING', NULL, FALSE),
+         ('n-bc-user', NULL, 'USER', 't', 'news', 'SYSTEM', NULL, TRUE),
+         ('n-bc-org', NULL, 'ORGANISER', 't', 'payouts', 'SYSTEM', NULL, TRUE)`
+      );
+      const ra = (role: string, organizationId: string | null = null) =>
+        ({ role, organizationId, venueSlug: null, eventId: null }) as never;
+      const ids = async (u: string, a: never[]) => (await listNotifications(u, a)).map((n) => n.id).sort();
+      assert.deepEqual(await ids("u-1", [ra("attendee")]), ["n-bc-user", "n-mine"]);
+      assert.deepEqual(await ids("u-owner-a", [ra("organiser_owner", "org-a")]), ["n-bc-org", "n-bc-user", "n-org-a"]);
+      assert.deepEqual(await ids("u-owner-b", [ra("organiser_owner", "org-b")]), ["n-bc-org", "n-bc-user"]);
+      assert.deepEqual(await listNotifications(null), []);
+    } finally {
+      await resetPoolForTests();
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+    }
+  }
+);

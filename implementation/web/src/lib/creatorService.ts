@@ -378,6 +378,53 @@ export async function grantPromoterPortalRole(userId: string, organizationId: st
   );
 }
 
+/**
+ * Organisations in which this account is a promoter. Ownership is the account id
+ * or an OTP-verified phone only (never self-asserted email).
+ */
+export async function promoterOrganizationIdsForUser(user: {
+  id: string;
+  phone?: string | null;
+  phoneVerifiedAt?: string | null;
+}): Promise<string[]> {
+  const verifiedPhone = user.phoneVerifiedAt && user.phone ? user.phone : null;
+  const pool = getPool();
+  if (!pool) {
+    const orgs = getMemoryStore()
+      .promoters.filter((p) => p.userId === user.id || (verifiedPhone !== null && p.phone === verifiedPhone))
+      .map((p) => p.organizationId);
+    return [...new Set(orgs)];
+  }
+  await ensureSchemaBootstrapped(pool);
+  const res = await pool.query(
+    `SELECT DISTINCT organization_id FROM promoters
+     WHERE user_id = $1 OR ($2::text IS NOT NULL AND phone = $2)`,
+    [user.id, verifiedPhone]
+  );
+  return res.rows.map((r) => String(r.organization_id));
+}
+
+/**
+ * Promoters added directly by an organiser (POST /api/organiser/promoters) never
+ * went through creator approval, so they hold no promoter_partner role and got
+ * 403 on the portal. The organiser's promoter record, matched by account id or
+ * OTP-verified phone, is the server-side proof: grant the org-scoped portal role
+ * for exactly those organisations. Suspended accounts never qualify.
+ */
+export async function derivePromoterPortalAccess(user: {
+  id: string;
+  phone?: string | null;
+  phoneVerifiedAt?: string | null;
+  status: string;
+}): Promise<string[]> {
+  if (user.status !== "ACTIVE") return [];
+  const orgIds = await promoterOrganizationIdsForUser(user);
+  for (const orgId of orgIds) {
+    await grantPromoterPortalRole(user.id, orgId, "system:organiser-promoter-record");
+  }
+  return orgIds;
+}
+
 export async function assignPromoterToEvent(params: {
   promoterId: string;
   organizationId: string;

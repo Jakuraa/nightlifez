@@ -1340,6 +1340,7 @@ export async function createDemoBooking(
         id: `ntf_${crypto.randomUUID().slice(0, 10)}`,
         userId: null,
         audience: "ORGANISER",
+        organizationId: event.organizationId ?? null,
         title: `Approval request: ${event.title}`,
         body: `${input.attendeeName} (${refCode}) requested ${breakdown.totalQuantity} pass(es).`,
         kind: "BOOKING",
@@ -1629,13 +1630,14 @@ export async function createDemoBooking(
       );
     } else {
       await client.query(
-        `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
-         VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4)`,
+        `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at, organization_id)
+         VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4,$5)`,
         [
           `ntf_${crypto.randomUUID().slice(0, 10)}`,
           `Approval request: ${event.title}`,
           `${safeName} (${refCode}) requested ${breakdown.totalQuantity} pass(es).`,
-          nowIso
+          nowIso,
+          event.organizationId ?? null
         ]
       );
     }
