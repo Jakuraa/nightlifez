@@ -156,6 +156,11 @@ test(
       assert.deepEqual(await ids("u-1", [ra("attendee")]), ["n-bc-user", "n-mine"]);
       assert.deepEqual(await ids("u-owner-a", [ra("organiser_owner", "org-a")]), ["n-bc-org", "n-bc-user", "n-org-a"]);
       assert.deepEqual(await ids("u-owner-b", [ra("organiser_owner", "org-b")]), ["n-bc-org", "n-bc-user"]);
+      const ownerRows = await listNotifications("u-owner-a", [ra("organiser_owner", "org-a")]);
+      const orgRow = ownerRows.find((n) => n.id === "n-org-a")!;
+      assert.equal(orgRow.organizationId, "org-a", "API exposes the tenant tag it filtered on");
+      assert.equal(orgRow.isBroadcast, false);
+      assert.equal(ownerRows.find((n) => n.id === "n-bc-org")!.isBroadcast, true);
       assert.deepEqual(await listNotifications(null), []);
     } finally {
       await resetPoolForTests();

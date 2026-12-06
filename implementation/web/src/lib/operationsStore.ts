@@ -1966,6 +1966,8 @@ export async function listNotifications(
     body: String(r.body),
     kind: r.kind as PlatformNotification["kind"],
     isRead: Boolean(r.is_read),
+    organizationId: r.organization_id ? String(r.organization_id) : null,
+    isBroadcast: Boolean(r.is_broadcast),
     createdAt: new Date(String(r.created_at)).toISOString()
   }));
 }
@@ -1983,6 +1985,8 @@ export async function listPlatformNotifications(): Promise<PlatformNotification[
     body: String(r.body),
     kind: r.kind as PlatformNotification["kind"],
     isRead: Boolean(r.is_read),
+    organizationId: r.organization_id ? String(r.organization_id) : null,
+    isBroadcast: Boolean(r.is_broadcast),
     createdAt: new Date(String(r.created_at)).toISOString()
   }));
 }
