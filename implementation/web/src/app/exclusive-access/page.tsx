@@ -1,17 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  formatInr,
-  normalizeMembershipPaymentStatus,
-  SEED_CITIES,
-  type DirectUpiPaymentInstructions,
-  type MembershipPlan,
-  type MembershipRecord
-} from "@nightlifez/shared";
+import { formatInr, SEED_CITIES, type MembershipPlan, type MembershipRecord } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
-import { DirectUpiPaymentPanel } from "@/components/DirectUpiPaymentPanel";
 import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "@/components/InlinePhoneOtpGate";
 
 function DownloadableAccessPass({ m }: { m: MembershipRecord }) {
@@ -61,17 +54,7 @@ export default function ExclusiveAccessPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedColour, setSelectedColour] = useState<string>("all");
   const [verifiedUser, setVerifiedUser] = useState<VerifiedPhoneUser | null>(null);
-  const [pendingPlanId, setPendingPlanId] = useState<string | null>(null);
-  const [checkoutPlan, setCheckoutPlan] = useState<MembershipPlan | null>(null);
-  const [createdOrder, setCreatedOrder] = useState<{
-    membership: MembershipRecord;
-    /** Server-built manual Direct UPI instructions; null for free or demo passes. */
-    paymentInstructions: DirectUpiPaymentInstructions | null;
-  } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -122,58 +105,6 @@ export default function ExclusiveAccessPage() {
       return true;
     });
   }, [plans, selectedCategory, selectedColour]);
-
-  const initiateCheckout = useCallback(
-    async (planId: string, simulateDemo = false) => {
-      setBusy(true);
-      setError(null);
-      setNotice(null);
-      try {
-        const res = await fetch("/api/exclusive-access", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            planId,
-            simulateDemoSuccess: simulateDemo
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          if (res.status === 401 || data.code === "PHONE_VERIFICATION_REQUIRED") {
-            setPendingPlanId(planId);
-            return;
-          }
-          throw new Error(data.error ?? "Unable to join Exclusive Access.");
-        }
-        setCreatedOrder({ membership: data.membership, paymentInstructions: data.paymentInstructions ?? null });
-        setPendingPlanId(null);
-        setNotice(
-          data.membership?.status === "ACTIVE"
-            ? "Exclusive Access activated! Your protected community links are unlocked below."
-            : "Exclusive Access pass reserved! Complete payment verification to unlock group links."
-        );
-        await loadData();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not complete checkout.");
-      } finally {
-        setBusy(false);
-      }
-    },
-    [loadData]
-  );
-
-  async function submitMembershipUtr(utr: string) {
-    if (!createdOrder?.membership?.referenceCode) return;
-    const res = await fetch("/api/exclusive-access", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ referenceCode: createdOrder.membership.referenceCode, upiTxRef: utr })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error ?? "Could not submit the UTR.");
-    if (data.membership) setCreatedOrder({ ...createdOrder, membership: data.membership });
-    await loadData();
-  }
 
   return (
     <div className="min-h-screen pb-16">
@@ -246,101 +177,6 @@ export default function ExclusiveAccessPage() {
           </div>
         </section>
 
-        {error ? (
-          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
-            {error}
-          </div>
-        ) : null}
-        {notice ? (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">
-            {notice}
-          </div>
-        ) : null}
-
-        {pendingPlanId && !verifiedUser ? (
-          <section className="rounded-3xl border border-[#5b3df5]/30 bg-white p-5 shadow-sm">
-            <InlinePhoneOtpGate
-              title="Verify your mobile number to join Exclusive Access"
-              subtitle="One-step phone verification unlocks your digital pass and private circle links."
-              actionLabel="Verify Phone & Join"
-              verifiedUser={verifiedUser}
-              onVerified={(u) => {
-                setVerifiedUser(u);
-                const id = pendingPlanId;
-                setPendingPlanId(null);
-                void initiateCheckout(id, demoMode);
-              }}
-              testIdPrefix="exclusive-otp"
-            />
-          </section>
-        ) : null}
-
-        {createdOrder ? (
-          <section
-            className="rounded-3xl border border-amber-200 bg-[#fffbeb] p-6 shadow-sm"
-            data-testid="exclusive-access-checkout-result"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-                  {createdOrder.membership.status}
-                </span>
-                <h2 className="mt-1 text-lg font-extrabold text-[#111322]">
-                  Pass Reference {createdOrder.membership.referenceCode}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCreatedOrder(null)}
-                className="text-xs font-semibold text-slate-600 underline"
-              >
-                Close
-              </button>
-            </div>
-
-            {createdOrder.membership.status === "ACTIVE" &&
-            createdOrder.membership.accessLinks &&
-            createdOrder.membership.accessLinks.length > 0 ? (
-              <div className="mt-4 space-y-2 rounded-2xl border border-emerald-200 bg-white p-4">
-                <p className="text-xs font-bold uppercase text-emerald-800">
-                  Unlocked Private Community Links
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {createdOrder.membership.accessLinks.map((lnk) => (
-                    <a
-                      key={lnk.id}
-                      href={lnk.inviteUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white"
-                    >
-                      Join {lnk.label} ({lnk.platform.replace(/_/g, " ")}) →
-                    </a>
-                  ))}
-                </div>
-              </div>
-            ) : createdOrder.paymentInstructions ? (
-              <DirectUpiPaymentPanel
-                instructions={createdOrder.paymentInstructions}
-                status={normalizeMembershipPaymentStatus(createdOrder.membership)}
-                productNoun="Exclusive Access pass and private community links"
-                submittedUtr={createdOrder.membership.upiTxRef ?? null}
-                rejectionReason={createdOrder.membership.paymentRejectionReason ?? null}
-                onSubmitUtr={submitMembershipUtr}
-                testIdPrefix="exclusive-upi"
-              />
-            ) : createdOrder.membership.status === "PENDING_PAYMENT" ? (
-              <div
-                className="mt-4 rounded-2xl border border-amber-300 bg-white p-4 text-xs text-amber-900"
-                data-testid="exclusive-payment-unavailable"
-              >
-                Direct UPI checkout is currently unavailable because this organiser has not configured a verified UPI ID.
-              </div>
-            ) : null}
-          </section>
-        ) : null}
-
-        {/* Exclusive Access Plans Grid */}
         <section className="space-y-4">
           <h2 className="text-lg font-extrabold text-[#111322]">Available Exclusive Access Circles</h2>
           {loading ? (
@@ -397,33 +233,19 @@ export default function ExclusiveAccessPage() {
                         {(plan.accessLinks?.length ?? 1)} protected group link{(plan.accessLinks?.length ?? 1) > 1 ? "s" : ""}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      disabled={busy || (productionMode && !demoMode && plan.priceInr > 0 && !plan.directUpiConfigured)}
-                      onClick={() => {
-                        setCheckoutPlan(plan);
-                        if (!verifiedUser) {
-                          setPendingPlanId(plan.id);
-                          return;
-                        }
-                        void initiateCheckout(plan.id, demoMode);
-                      }}
-                      data-testid={`join-plan-${plan.id}`}
-                      className="mt-3 w-full rounded-xl bg-[#5b3df5] py-2.5 text-sm font-bold text-white transition hover:bg-[#4b2fe0] disabled:cursor-not-allowed disabled:bg-slate-300"
-                    >
-                      {productionMode && !demoMode && plan.priceInr > 0 && !plan.directUpiConfigured
-                        ? "Direct UPI Unavailable (Not Configured)"
-                        : verifiedUser
-                          ? demoMode
-                            ? `Join in Demo (${formatInr(plan.priceInr)})`
-                            : `Get Exclusive Access (${formatInr(plan.priceInr)})`
-                          : "Verify Mobile via WhatsApp OTP & Join"}
-                    </button>
-                    {checkoutPlan?.id === plan.id && demoMode ? (
-                      <p className="mt-1.5 text-center text-[10px] font-semibold text-amber-800">
-                        DEMO DATA: Simulated activation only
+                    {productionMode && !demoMode && plan.priceInr > 0 && !plan.directUpiConfigured ? (
+                      <p className="mt-3 rounded-xl bg-slate-100 py-3 text-center text-sm font-bold text-slate-500">
+                        Online payment not set up yet
                       </p>
-                    ) : null}
+                    ) : (
+                      <Link
+                        href={`/exclusive-access/join/${encodeURIComponent(plan.id)}`}
+                        data-testid={`join-plan-${plan.id}`}
+                        className="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl bg-[#5b3df5] text-sm font-bold text-white transition hover:bg-[#4b2fe0]"
+                      >
+                        Join · {formatInr(plan.priceInr)}
+                      </Link>
+                    )}
                   </div>
                 </article>
               ))}
@@ -540,15 +362,22 @@ export default function ExclusiveAccessPage() {
                             ? `Access revoked${m.revokedReason ? `: ${m.revokedReason}` : "."}`
                             : "Private group links remain locked until payment is verified."}
                         </p>
-                        {(m.status === "EXPIRED" || m.status === "REJECTED") ? (
-                          <button
-                            type="button"
-                            onClick={() => void initiateCheckout(m.planId, demoMode)}
-                            className="rounded-xl bg-[#111322] px-3 py-1.5 text-xs font-bold text-white"
+                        {m.status === "PENDING_PAYMENT" || m.status === "AWAITING_VERIFICATION" ? (
+                          <Link
+                            href={`/checkout/pass/${encodeURIComponent(m.id)}`}
+                            data-testid={`continue-pass-${m.id}`}
+                            className="inline-flex min-h-11 items-center rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white"
+                          >
+                            {m.status === "PENDING_PAYMENT" ? "Continue to pay" : "See status"}
+                          </Link>
+                        ) : (
+                          <Link
+                            href={`/exclusive-access/join/${encodeURIComponent(m.planId)}`}
+                            className="inline-flex min-h-11 items-center rounded-xl bg-[#111322] px-4 text-sm font-bold text-white"
                           >
                             Renew Exclusive Access
-                          </button>
-                        ) : null}
+                          </Link>
+                        )}
                       </div>
                     )}
                   </div>

@@ -339,6 +339,7 @@ export function OrganiserPaymentInbox({
             <tr>
               <th className="px-3 py-2">Submitted</th>
               <th className="px-3 py-2">Buyer</th>
+              <th className="px-3 py-2">Paid from (UPI name)</th>
               <th className="px-3 py-2">Reference</th>
               <th className="px-3 py-2">For</th>
               <th className="px-3 py-2 text-right">Exact amount</th>
@@ -352,7 +353,7 @@ export function OrganiserPaymentInbox({
           <tbody className="divide-y divide-[#eef0f6]">
             {data && data.items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-center text-[#5e6473]" data-testid="inbox-empty">
+                <td colSpan={9} className="px-3 py-8 text-center text-[#5e6473]" data-testid="inbox-empty">
                   {status === "AWAITING_ORGANISER_VERIFICATION" && !q
                     ? "No payments waiting for verification. New UTR submissions appear here."
                     : "No payments match these filters."}
@@ -370,6 +371,9 @@ export function OrganiserPaymentInbox({
                 <td className="px-3 py-2">
                   <p className="font-bold text-[#111319]">{it.buyerName}</p>
                   <p className="text-[11px] text-[#5e6473]">{it.buyerPhone ?? it.buyerEmail ?? ""}</p>
+                </td>
+                <td className="px-3 py-2 font-semibold text-[#111319]" data-testid="inbox-payer-name">
+                  {it.payerName ?? <span className="text-[#9aa0ad]">—</span>}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 font-mono font-bold">{it.referenceCode}</td>
                 <td className="px-3 py-2">
@@ -473,7 +477,6 @@ function PaymentDecisionDialog({
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const decidable = item.status === "AWAITING_ORGANISER_VERIFICATION" || item.status === "PENDING_PAYMENT";
-  const needsOrganiserUtr = !item.utr;
 
   useEffect(() => {
     dialogRef.current?.focus();
@@ -511,17 +514,13 @@ function PaymentDecisionDialog({
       setError("Tick the confirmation once you have seen this exact credit in your bank account.");
       return;
     }
-    if (needsOrganiserUtr && organiserUtr.trim().length < 6) {
-      setError("Enter the UTR from your bank statement for this credit.");
-      return;
-    }
     void send(
       {
         decision: "APPROVE",
         bankCreditConfirmed: true,
         expectedAmountInr: item.amountInr,
         expectedReferenceCode: item.referenceCode,
-        ...(item.utr ? { expectedUtr: item.utr } : { organiserUtr: organiserUtr.trim() })
+        ...(item.utr ? { expectedUtr: item.utr } : organiserUtr.trim() ? { organiserUtr: organiserUtr.trim() } : {})
       },
       `Verified ${formatExactInr(item.amountInr)} for ${item.referenceCode}. ${
         item.kind === "EVENT_TICKET" ? "Tickets issued." : item.kind === "EXCLUSIVE_ACCESS" ? "Pass activated." : "Seat confirmed."
@@ -566,6 +565,10 @@ function PaymentDecisionDialog({
         <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-1.5 rounded-2xl bg-[#f6f7fb] p-3 text-xs">
           <dt className="text-[#5e6473]">Buyer</dt>
           <dd className="col-span-2 font-bold">{item.buyerName}</dd>
+          <dt className="text-[#5e6473]">Paid from</dt>
+          <dd className="col-span-2 font-bold" data-testid="dialog-payer-name">
+            {item.payerName ?? "Not given"}
+          </dd>
           <dt className="text-[#5e6473]">Contact</dt>
           <dd className="col-span-2">{[item.buyerPhone, item.buyerEmail].filter(Boolean).join(" · ") || "—"}</dd>
           <dt className="text-[#5e6473]">For</dt>
@@ -576,7 +579,7 @@ function PaymentDecisionDialog({
           </dd>
           <dt className="text-[#5e6473]">UTR</dt>
           <dd className="col-span-2 font-mono font-bold" data-testid="dialog-utr">
-            {item.utr ?? "Not submitted by buyer"}
+            {item.utr ?? "Not given (optional)"}
           </dd>
           <dt className="text-[#5e6473]">Submitted</dt>
           <dd className="col-span-2">{fmtTime(item.submittedAt)}</dd>
@@ -615,7 +618,13 @@ function PaymentDecisionDialog({
               <ol className="mt-1 list-decimal space-y-0.5 pl-4">
                 <li>Open your bank or UPI app (not an SMS or a screenshot from the buyer).</li>
                 <li>
-                  Find a credit of exactly <strong>{formatExactInr(item.amountInr)}</strong>
+                  Find a credit of exactly <strong>{formatExactInr(item.amountInr)}</strong> around{" "}
+                  <strong>{fmtTime(item.submittedAt ?? item.createdAt)}</strong>
+                  {item.payerName ? (
+                    <>
+                      {" "}from <strong>{item.payerName}</strong>
+                    </>
+                  ) : null}
                   {item.utr ? (
                     <>
                       {" "}with UTR <strong className="font-mono">{item.utr}</strong>
@@ -626,12 +635,12 @@ function PaymentDecisionDialog({
                 <li>Approve only if the money has actually reached your account.</li>
               </ol>
               <p className="mt-2 font-semibold" data-testid="dialog-utr-search-hint">
-                Search this UTR in your bank or PhonePe Business app → Transactions. Transaction Reference = UTR.
+                Check your bank SMS or PhonePe Business → Transactions for this amount and time.
               </p>
             </div>
-            {needsOrganiserUtr ? (
+            {!item.utr ? (
               <label className="block text-xs font-bold text-[#111319]">
-                UTR from your bank statement for this credit
+                UTR / Transaction Reference (optional)
                 <input
                   type="text"
                   value={organiserUtr}
@@ -667,7 +676,7 @@ function PaymentDecisionDialog({
                 className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50"
                 data-testid="dialog-approve"
               >
-                {busy ? "Verifying…" : `Verify & Activate · ${formatExactInr(item.amountInr)}`}
+                {busy ? "Confirming…" : `Confirm · ${formatExactInr(item.amountInr)}`}
               </button>
               <button
                 type="button"
@@ -679,7 +688,7 @@ function PaymentDecisionDialog({
                 className="rounded-xl border border-red-300 bg-white px-4 py-2.5 text-sm font-bold text-red-700"
                 data-testid="dialog-reject-start"
               >
-                Reject…
+                Reject
               </button>
             </div>
           </div>
