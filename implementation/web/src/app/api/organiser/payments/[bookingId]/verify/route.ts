@@ -23,6 +23,13 @@ export async function POST(
 
   try {
     const body = await request.json();
+    // Same rule as the payment inbox: Confirm needs the organiser's bank-credit confirmation.
+    if (body?.decision === "APPROVE" && body?.bankCreditConfirmed !== true) {
+      return NextResponse.json(
+        { error: "Confirm that the money reached your bank account before approving." },
+        { status: 400 }
+      );
+    }
     const booking = await verifyOrganiserUpiPayment(bookingId, body, {
       id: session.user!.id,
       email: session.user!.email,

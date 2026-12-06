@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import {
+  CHECKOUT_HOLD_MINUTES,
+  CHECKOUT_HOLD_MS,
   normalizeUtr,
   type DirectUpiPaymentInstructions,
   type MembershipPlan,
@@ -1295,6 +1297,67 @@ export async function manageMembershipAccessLink(params: {
   return linksRes.rows.map(mapAccessLinkRow);
 }
 
+/** A pass request that still takes a capacity spot: active, claimed, or unpaid within the hold. */
+function holdsPassSpot(m: MembershipRecord): boolean {
+  if (m.revokedAt) return false;
+  if (m.status === "ACTIVE" || m.status === "AWAITING_VERIFICATION") return true;
+  return m.status === "PENDING_PAYMENT" && Date.parse(m.createdAt) + CHECKOUT_HOLD_MS > Date.now();
+}
+
+/**
+ * Releases pass requests whose buyer never said "I've paid" within the hold. A request
+ * the buyer has claimed waits for the organiser and never expires here.
+ */
+export async function expireStalePassRequests(): Promise<number> {
+  const pool = getPool();
+  if (!pool) {
+    let n = 0;
+    for (const m of getMemoryStore().memberships) {
+      if (m.status === "PENDING_PAYMENT" && !m.revokedAt && Date.parse(m.createdAt) + CHECKOUT_HOLD_MS <= Date.now()) {
+        m.status = "EXPIRED";
+        n++;
+      }
+    }
+    return n;
+  }
+  await ensureSchemaBootstrapped(pool);
+  const res = await pool.query(
+    `UPDATE memberships SET status = 'EXPIRED'
+      WHERE status = 'PENDING_PAYMENT' AND revoked_at IS NULL
+        AND created_at <= NOW() - make_interval(mins => $1)`,
+    [CHECKOUT_HOLD_MINUTES]
+  );
+  return res.rowCount ?? 0;
+}
+
+/** Spots left on a pass plan (null = no capacity limit). Advisory: the request re-checks under lock. */
+export async function getPassSpotsLeft(planId: string): Promise<{ capacity: number | null; spotsLeft: number | null } | null> {
+  await expireStalePassRequests();
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const plan = store.membershipPlans.find((p) => p.id === planId);
+    if (!plan) return null;
+    const capacity = plan.capacity ?? null;
+    if (capacity === null) return { capacity, spotsLeft: null };
+    const taken = store.memberships.filter((m) => m.planId === planId && holdsPassSpot(m)).length;
+    return { capacity, spotsLeft: Math.max(0, capacity - taken) };
+  }
+  await ensureSchemaBootstrapped(pool);
+  const res = await pool.query(
+    `SELECT mp.capacity,
+            (SELECT COUNT(*)::int FROM memberships m
+              WHERE m.plan_id = mp.id AND m.revoked_at IS NULL
+                AND (m.status IN ('ACTIVE', 'AWAITING_VERIFICATION')
+                     OR (m.status = 'PENDING_PAYMENT' AND m.created_at > NOW() - make_interval(mins => $2)))) AS taken
+       FROM membership_plans mp WHERE mp.id = $1`,
+    [planId, CHECKOUT_HOLD_MINUTES]
+  );
+  if (!res.rowCount) return null;
+  const capacity = res.rows[0].capacity === null || res.rows[0].capacity === undefined ? null : Number(res.rows[0].capacity);
+  return { capacity, spotsLeft: capacity === null ? null : Math.max(0, capacity - Number(res.rows[0].taken ?? 0)) };
+}
+
 export async function createMembershipRequest(input: {
   planId: string;
   userId?: string | null;
@@ -1315,9 +1378,9 @@ export async function createMembershipRequest(input: {
   const cleanName = input.memberName?.trim() || "Verified Member";
   const cleanEmail = input.memberEmail?.trim().toLowerCase() || "";
 
+  await expireStalePassRequests();
   const pool = getPool();
   let plan: MembershipPlan | null = null;
-  let activeCount = 0;
 
   if (!pool) {
     const store = getMemoryStore();
@@ -1329,7 +1392,6 @@ export async function createMembershipRequest(input: {
         ...found,
         accessLinks: store.membershipAccessLinks.filter((l) => l.planId === found.id)
       };
-      activeCount = store.memberships.filter((m) => m.planId === found.id && m.status === "ACTIVE").length;
     }
   } else {
     await ensureSchemaBootstrapped(pool);
@@ -1343,17 +1405,9 @@ export async function createMembershipRequest(input: {
         [input.planId]
       );
       plan = mapPlanRow(res.rows[0], linksRes.rows.map(mapAccessLinkRow));
-      const cntRes = await pool.query(
-        "SELECT COUNT(*)::int AS cnt FROM memberships WHERE plan_id = $1 AND status = 'ACTIVE'",
-        [input.planId]
-      );
-      activeCount = Number(cntRes.rows[0]?.cnt ?? 0);
     }
   }
   if (!plan) throw new Error("Exclusive Access plan not found or unpublished.");
-  if (plan.capacity !== null && plan.capacity !== undefined && activeCount >= plan.capacity) {
-    throw new Error("This Exclusive Access plan has reached full capacity.");
-  }
 
   const ref = makeRef("MEM");
   const passCode = `NLZ-PASS-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
@@ -1361,6 +1415,8 @@ export async function createMembershipRequest(input: {
   const nowIso = now.toISOString();
   const demoConfirm = isDemoMode() && Boolean(input.simulateDemoSuccess);
   const expIso = demoConfirm ? new Date(now.getTime() + plan.durationDays * 86_400_000).toISOString() : null;
+  // The pass request holds one spot for CHECKOUT_HOLD_MINUTES until the buyer says "I've paid".
+  const payByIso = demoConfirm ? null : new Date(now.getTime() + CHECKOUT_HOLD_MS).toISOString();
 
   const membership: MembershipRecord = {
     id: `mem_${crypto.randomUUID().slice(0, 10)}`,
@@ -1411,16 +1467,38 @@ export async function createMembershipRequest(input: {
   }
   // Build (and validate) the Direct UPI instructions before persisting the membership.
   const paymentInstructions = !isDemoMode()
-    ? await buildOrgDirectUpiInstructions(plan.organizationId, plan.priceInr, ref)
+    ? await buildOrgDirectUpiInstructions(plan.organizationId, plan.priceInr, ref, payByIso)
     : null;
   if (isProductionRuntime() && !demoConfirm && plan.priceInr > 0 && !paymentInstructions) {
     throw new Error("Organiser Direct UPI is not configured for this Exclusive Access circle yet.");
   }
 
+  const capacity = plan.capacity ?? null;
+  const fullMessage = "This Exclusive Access plan has reached full capacity.";
   if (!pool) {
-    getMemoryStore().memberships.unshift(membership);
+    const store = getMemoryStore();
+    // No await between the count and the insert: atomic on the single-threaded store.
+    if (capacity !== null && store.memberships.filter((m) => m.planId === plan!.id && holdsPassSpot(m)).length >= capacity) {
+      throw new Error(fullMessage);
+    }
+    store.memberships.unshift(membership);
   } else {
-    await pool.query(
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      // Serialise requests for one plan, then count every spot that is taken or held.
+      await client.query("SELECT id FROM membership_plans WHERE id = $1 FOR UPDATE", [plan.id]);
+      if (capacity !== null) {
+        const cntRes = await client.query(
+          `SELECT COUNT(*)::int AS cnt FROM memberships
+            WHERE plan_id = $1 AND revoked_at IS NULL
+              AND (status IN ('ACTIVE', 'AWAITING_VERIFICATION')
+                   OR (status = 'PENDING_PAYMENT' AND created_at > NOW() - make_interval(mins => $2)))`,
+          [plan.id, CHECKOUT_HOLD_MINUTES]
+        );
+        if (Number(cntRes.rows[0]?.cnt ?? 0) >= capacity) throw new Error(fullMessage);
+      }
+      await client.query(
       `INSERT INTO memberships (
          id, plan_id, organization_id, user_id, reference_code, pass_code,
          member_name, member_email, member_phone, status, upi_tx_ref, starts_at, expires_at, created_at, amount_inr
@@ -1442,7 +1520,14 @@ export async function createMembershipRequest(input: {
         membership.createdAt,
         plan.priceInr
       ]
-    );
+      );
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   return {
@@ -1527,10 +1612,14 @@ function assertMembershipOwner(
  */
 export async function submitMembershipUpiClaim(
   referenceCode: string,
-  upiTxRef: string,
-  actor: { userId?: string | null; phone?: string | null }
+  upiTxRef: string | null | undefined,
+  actor: { userId?: string | null; phone?: string | null },
+  opts: { payerName?: string | null } = {}
 ): Promise<MembershipRecord> {
-  const ref = normalizeUtr(upiTxRef);
+  await expireStalePassRequests();
+  // Optional: blank means the buyer did not give one.
+  const ref = upiTxRef && upiTxRef.trim() ? normalizeUtr(upiTxRef) : null;
+  const payerName = opts.payerName?.trim() || null;
   const cleanReference = referenceCode.trim().toUpperCase();
   const nowIso = new Date().toISOString();
   const pool = getPool();
@@ -1542,7 +1631,7 @@ export async function submitMembershipUpiClaim(
     if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(m.status) || m.revokedAt) {
       throw new Error(`Exclusive Access pass is in state ${m.status} and cannot accept a UPI claim.`);
     }
-    if (findActiveUtrClaimInMemory(m.organizationId, ref, { kind: "EXCLUSIVE_ACCESS", id: m.id })) {
+    if (ref && findActiveUtrClaimInMemory(m.organizationId, ref, { kind: "EXCLUSIVE_ACCESS", id: m.id })) {
       throw new Error(DUPLICATE_UTR_MESSAGE);
     }
     m.upiTxRef = ref;
@@ -1559,6 +1648,7 @@ export async function submitMembershipUpiClaim(
         referenceCode: m.referenceCode,
         organizationId: m.organizationId,
         submittedRef: ref,
+        payerName,
         amountInr: m.amountInr ?? null
       }
     });
@@ -1584,9 +1674,11 @@ export async function submitMembershipUpiClaim(
     if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(String(row.status)) || row.revoked_at) {
       throw new Error(`Exclusive Access pass is in state ${current.status} and cannot accept a UPI claim.`);
     }
-    await lockUtrForOrg(client, current.organizationId, ref);
-    if (await findActiveUtrClaim(client, current.organizationId, ref, { kind: "EXCLUSIVE_ACCESS", id: current.id })) {
-      throw new Error(DUPLICATE_UTR_MESSAGE);
+    if (ref) {
+      await lockUtrForOrg(client, current.organizationId, ref);
+      if (await findActiveUtrClaim(client, current.organizationId, ref, { kind: "EXCLUSIVE_ACCESS", id: current.id })) {
+        throw new Error(DUPLICATE_UTR_MESSAGE);
+      }
     }
     const upd = await client.query(
       `UPDATE memberships
@@ -1602,9 +1694,28 @@ export async function submitMembershipUpiClaim(
       [
         `ntf_${crypto.randomUUID().slice(0, 10)}`,
         `Exclusive Access claim submitted: ${current.referenceCode}`,
-        `${current.memberName} marked ₹${updated.amountInr ?? Number(row.plan_price_inr)} as paid (Ref: ${ref}). Verify credit in your bank before approving.`,
+        `${payerName ?? current.memberName} marked ₹${updated.amountInr ?? Number(row.plan_price_inr)} as paid${ref ? ` (Ref: ${ref})` : ""}. Verify credit in your bank before approving.`,
         nowIso
       ]
+    );
+    // Written in the claim transaction: the organiser inbox reads the payer name from here.
+    await recordAuditLog(
+      {
+        actorUserId: actor.userId ?? null,
+        actorEmail: updated.memberEmail || null,
+        actorRole: "attendee",
+        action: "PAYMENT_CLAIM_SUBMITTED",
+        targetType: "membership",
+        targetId: updated.id,
+        afterJson: {
+          referenceCode: updated.referenceCode,
+          organizationId: updated.organizationId,
+          submittedRef: ref,
+          payerName,
+          amountInr: updated.amountInr ?? null
+        }
+      },
+      client
     );
     await client.query("COMMIT");
   } catch (err) {
@@ -1614,20 +1725,6 @@ export async function submitMembershipUpiClaim(
   } finally {
     client.release();
   }
-  await recordAuditLog({
-    actorUserId: actor.userId ?? null,
-    actorEmail: updated.memberEmail || null,
-    actorRole: "attendee",
-    action: "PAYMENT_CLAIM_SUBMITTED",
-    targetType: "membership",
-    targetId: updated.id,
-    afterJson: {
-      referenceCode: updated.referenceCode,
-      organizationId: updated.organizationId,
-      submittedRef: ref,
-      amountInr: updated.amountInr ?? null
-    }
-  });
   return updated;
 }
 
@@ -1673,7 +1770,7 @@ export async function decideMembershipPayment(
     if (input.organiserUtr && input.organiserUtr.trim()) {
       return { outcome: "APPROVED", organiserUtr: normalizeUtr(input.organiserUtr) };
     }
-    if (amountInr > 0) throw new Error(UTR_REQUIRED_MESSAGE);
+    // No UTR on record: the organiser's bank-credit confirmation is the evidence.
     return { outcome: "APPROVED", organiserUtr: null };
   };
 
