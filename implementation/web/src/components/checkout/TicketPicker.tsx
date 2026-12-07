@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { formatExactInr, formatInr, type BookingQuestion, type PulseEvent } from "@nightlifez/shared";
 import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "@/components/InlinePhoneOtpGate";
 import { PrimaryButton, ScreenCard } from "./ui";
+import { useSessionUser } from "./useSessionUser";
 
 /**
  * Step 2: pick a ticket type and quantity. Remaining stock and the total come from the
@@ -55,7 +56,7 @@ export function TicketPicker({ event, payReady }: { event: PulseEvent; payReady:
   const [promo, setPromo] = useState<string | null>(null);
   const [questions, setQuestions] = useState<BookingQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<number, Record<string, Answer>>>({});
-  const [user, setUser] = useState<VerifiedPhoneUser | null>(null);
+  const { user, setUser, resolveUser } = useSessionUser();
   const [needOtp, setNeedOtp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,19 +117,17 @@ export function TicketPicker({ event, payReady }: { event: PulseEvent; payReady:
       .then((r) => r.json())
       .then((d) => Array.isArray(d?.questions) && setQuestions(d.questions))
       .catch(() => {});
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d?.user?.phone && setUser(d.user as VerifiedPhoneUser))
-      .catch(() => {});
   }, [event.slug]);
 
-  async function book(verified: VerifiedPhoneUser | null) {
+  async function book(known: VerifiedPhoneUser | null) {
     if (!tier || qty < 1) return;
+    setBusy(true);
+    const verified = await resolveUser(known);
     if (!verified?.phone) {
+      setBusy(false);
       setNeedOtp(true);
       return;
     }
-    setBusy(true);
     setError(null);
     try {
       const attendees =

@@ -426,7 +426,22 @@ async function main() {
     // ── Exclusive Access pass end to end ──────────────────────────────────────────────────
     {
       const where = `${VARIANT} pass`;
+      // Regression: a signed-in buyer who taps Continue before /api/auth/me answers must go
+      // straight to the hold, never through the phone OTP gate (it used to flash and swallow
+      // the tap). Slow the lookup down and record whether the gate ever renders.
+      await buyer.addInitScript(() => {
+        new MutationObserver(() => {
+          if (document.querySelector('[data-testid$="otp-phone-input"]')) window.__nlzOtpGateSeen = true;
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await buyer.route("**/api/auth/me", async (route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      });
       const p = await joinPassToPay(buyer, { baseUrl: BASE_URL, planId, phone: BUYER });
+      await buyer.unroute("**/api/auth/me");
+      assert.notEqual(await buyer.evaluate(() => window.__nlzOtpGateSeen === true), true, `${where}: OTP gate shown to a signed-in buyer`);
+      log(`${where}: signed-in buyer tapping Continue before the session lookup lands skips the OTP gate`);
       assert.equal(amountTextOf(await buyer.getByTestId("pay-amount").innerText()), "1.00");
       await claimPaid(buyer, { payerName: "Asha Pass" });
       await organiserConfirm(org, BASE_URL, p.referenceCode);
