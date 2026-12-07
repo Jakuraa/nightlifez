@@ -27,6 +27,8 @@ interface PortalPayload {
     id: string;
     eventId?: string;
     totalCommissionInr: number;
+    reversedCommissionInr?: number;
+    netCommissionInr?: number;
     baseCommissionInr: number;
     bonusCommissionInr: number;
     status: string;
@@ -79,7 +81,7 @@ export default function PromoterSelfServicePortalPage() {
     for (const c of filteredCommissions) {
       const day = new Date(c.createdAt).toISOString().slice(0, 10);
       if (c.status !== "REVERSED") {
-        byDay.set(day, (byDay.get(day) ?? 0) + c.totalCommissionInr);
+        byDay.set(day, (byDay.get(day) ?? 0) + (c.netCommissionInr ?? c.totalCommissionInr));
       }
     }
     return Array.from(byDay.entries())
@@ -90,7 +92,7 @@ export default function PromoterSelfServicePortalPage() {
   const commissionByStatus = useMemo(() => {
     const groups = new Map<string, number>();
     for (const c of filteredCommissions) {
-      groups.set(c.status, (groups.get(c.status) ?? 0) + c.totalCommissionInr);
+      groups.set(c.status, (groups.get(c.status) ?? 0) + (c.netCommissionInr ?? c.totalCommissionInr));
     }
     return Array.from(groups.entries()).map(([label, value]) => ({ label, value }));
   }, [filteredCommissions]);

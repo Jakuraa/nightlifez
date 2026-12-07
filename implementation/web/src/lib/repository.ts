@@ -1974,7 +1974,11 @@ export async function decideRefundRequest(
           note: `Demo refund processed for ${booking.referenceCode}`,
           createdAt: now
         });
-        await reverseCommissionForBookingTx(booking.id, `Refund processed (${refund.id})`);
+        await reverseCommissionForBookingTx(booking.id, `Refund processed (${refund.id})`, undefined, {
+          refundedInr: refund.amountInr,
+          paidInr: booking.totalInr,
+          refundKey: `refund:${refund.id}`
+        });
       } else if (input.status === "REJECTED") {
         const isPaid =
           booking.paymentChannel === "ORGANISER_UPI" ||
@@ -2040,7 +2044,12 @@ export async function decideRefundRequest(
           `Demo refund processed (${refundId})`
         ]
       );
-      await reverseCommissionForBookingTx(bookingId, `Refund processed (${refundId})`, client);
+      const paidRes = await client.query("SELECT total_inr FROM bookings WHERE id = $1", [bookingId]);
+      await reverseCommissionForBookingTx(bookingId, `Refund processed (${refundId})`, client, {
+        refundedInr: Number(row.amount_inr),
+        paidInr: Number(paidRes.rows[0]?.total_inr ?? row.amount_inr),
+        refundKey: `refund:${refundId}`
+      });
     } else if (input.status === "REJECTED") {
       await client.query(
         `UPDATE bookings

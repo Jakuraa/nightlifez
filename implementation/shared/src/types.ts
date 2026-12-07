@@ -459,6 +459,10 @@ export interface PromoterCommissionRecord {
   baseCommissionInr: number;
   bonusCommissionInr: number;
   totalCommissionInr: number;
+  /** Commission reversed so far by refunds (partial or full). */
+  reversedCommissionInr?: number;
+  /** Cumulative buyer refund applied to this commission. */
+  refundedInr?: number;
   status: CommissionStatus;
   eligibleAt: string | null;
   approvedBy: string | null;
@@ -719,6 +723,8 @@ export interface PaymentOrderRecord {
   providerPaymentId: string | null;
   amountInr: number;
   currency: string;
+  /** Cumulative amount refunded against this order (bank reconciliation). */
+  refundedInr?: number;
   status: "CREATED" | "PENDING" | "CAPTURED" | "FAILED" | "REFUNDED" | "EXPIRED";
   upiIntentUri: string | null;
   signatureVerified: boolean;

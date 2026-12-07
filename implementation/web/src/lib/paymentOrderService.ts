@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { PoolClient } from "pg";
 import {
   buildUpiPaymentUri,
   canTransitionBookingStatus,
@@ -499,7 +500,18 @@ export async function confirmMembershipFromVerifiedPayment(params: {
   }
 }
 
-export async function revokeMembershipFromRefundWebhook(membershipId: string, reason: string): Promise<void> {
+export async function revokeMembershipFromRefundWebhook(
+  membershipId: string,
+  reason: string,
+  client?: PoolClient
+): Promise<void> {
+  if (client) {
+    await client.query(
+      `UPDATE memberships SET status = 'REJECTED', revoked_at = NOW(), revoked_reason = $2 WHERE id = $1`,
+      [membershipId, reason]
+    );
+    return;
+  }
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
@@ -518,12 +530,59 @@ export async function revokeMembershipFromRefundWebhook(membershipId: string, re
   );
 }
 
+export type PaymentWebhookOutcome = "PROCESSED" | "DUPLICATE_IGNORED" | "IGNORED_STALE" | "IGNORED_NO_ORDER";
+
+interface ParsedPaymentWebhook {
+  id?: string;
+  event?: string;
+  payload?: {
+    payment?: {
+      entity?: {
+        id?: string;
+        order_id?: string;
+        amount?: number;
+        currency?: string;
+        status?: string;
+        notes?: Record<string, string>;
+      };
+    };
+    refund?: { entity?: { id?: string; amount?: number } };
+  };
+  orderRef?: string;
+  providerOrderId?: string;
+  providerPaymentId?: string;
+  amountInr?: number;
+  currency?: string;
+  refundId?: string;
+  refundAmountInr?: number;
+}
+
+/**
+ * Event identity is derived ONLY from signed material. The HMAC covers the raw
+ * body, not headers, so an unsigned x-nightlifez-event-id header must never be
+ * the dedupe key (a captured body could be replayed under a fresh header). The
+ * header is accepted only as a consistency check against the signed body id.
+ */
+export function resolveWebhookEventId(parsed: { id?: unknown }, payloadHash: string, eventIdHeader?: string | null): string {
+  const bodyId = typeof parsed.id === "string" && parsed.id.trim() ? parsed.id.trim() : null;
+  const headerId = eventIdHeader?.trim() || null;
+  if (bodyId && headerId && bodyId !== headerId) {
+    throw new Error("Webhook event id header does not match the signed payload.");
+  }
+  return bodyId ?? `sha256:${payloadHash}`;
+}
+
+/** Order statuses in which a provider "payment.failed" may still apply. */
+const FAILABLE_ORDER_STATUSES = new Set(["CREATED", "PENDING"]);
+/** Booking payment states that mean the organiser already verified the money. */
+const ORGANISER_VERIFIED_BOOKING = new Set(["CONFIRMED", "FULLY_PAID", "ADVANCE_PAID"]);
+
 export async function processRawPaymentWebhook(params: {
   provider: "DIRECT_UPI";
   rawBody: string;
   signatureHeader: string | null;
   eventIdHeader?: string | null;
-}): Promise<{ ok: true; status: "PROCESSED" | "DUPLICATE_IGNORED"; eventId: string }> {
+}): Promise<{ ok: true; status: PaymentWebhookOutcome; eventId: string }> {
   const secret = getWebhookSecret();
   if (!secret || !verifyRawWebhookSignature(params.rawBody, params.signatureHeader, secret)) {
     await recordOpsEvent({
@@ -535,36 +594,20 @@ export async function processRawPaymentWebhook(params: {
     throw new Error("Invalid webhook signature.");
   }
 
-  let parsed: {
-    id?: string;
-    event?: string;
-    payload?: {
-      payment?: {
-        entity?: {
-          id?: string;
-          order_id?: string;
-          amount?: number;
-          currency?: string;
-          status?: string;
-          notes?: Record<string, string>;
-        };
-      };
-    };
-    orderRef?: string;
-    providerOrderId?: string;
-    providerPaymentId?: string;
-    amountInr?: number;
-    currency?: string;
-  };
+  let parsed: ParsedPaymentWebhook;
   try {
     parsed = JSON.parse(params.rawBody);
   } catch {
     throw new Error("Malformed webhook JSON payload.");
   }
+  if (!parsed || typeof parsed !== "object") throw new Error("Malformed webhook JSON payload.");
 
   const payloadHash = crypto.createHash("sha256").update(params.rawBody, "utf8").digest("hex");
-  const eventId = params.eventIdHeader?.trim() || parsed.id?.trim() || `evt_${payloadHash.slice(0, 20)}`;
+  const eventId = resolveWebhookEventId(parsed, payloadHash, params.eventIdHeader);
   const eventType = parsed.event?.trim() || "payment.captured";
+  if (!["payment.captured", "payment.failed", "payment.refunded"].includes(eventType)) {
+    throw new Error(`Unsupported webhook event type: ${eventType}`);
+  }
   const entity = parsed.payload?.payment?.entity;
   const providerOrderId = entity?.order_id || parsed.providerOrderId || null;
   const providerPaymentId = entity?.id || parsed.providerPaymentId || `wh_${eventId}`;
@@ -577,23 +620,32 @@ export async function processRawPaymentWebhook(params: {
       : typeof parsed.amountInr === "number"
       ? parsed.amountInr
       : null;
+  const refundEntity = parsed.payload?.refund?.entity;
+  const refundAmountInr =
+    typeof refundEntity?.amount === "number"
+      ? refundEntity.amount / 100
+      : typeof parsed.refundAmountInr === "number"
+      ? parsed.refundAmountInr
+      : null;
+  if (refundAmountInr !== null && (!Number.isInteger(refundAmountInr) || refundAmountInr <= 0)) {
+    throw new Error("Refund amount must be a positive whole-rupee amount.");
+  }
+  // One refund = one commission reversal, however many times it is delivered.
+  const refundKey = `refund:${refundEntity?.id || parsed.refundId || eventId}`;
 
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
-    if (store.webhookEvents.some((w) => w.provider === params.provider && w.eventId === eventId)) {
+    const memRefundKey = eventType === "payment.refunded" ? refundKey : null;
+    if (
+      store.webhookEvents.some(
+        (w) =>
+          w.provider === params.provider &&
+          (w.eventId === eventId || (memRefundKey !== null && w.refundKey === memRefundKey))
+      )
+    ) {
       return { ok: true, status: "DUPLICATE_IGNORED", eventId };
     }
-    store.webhookEvents.unshift({
-      id: `whk_${crypto.randomUUID().slice(0, 12)}`,
-      provider: params.provider,
-      eventId,
-      eventType,
-      signatureValid: true,
-      payloadHash,
-      status: "PROCESSED",
-      createdAt: new Date().toISOString()
-    });
     const order = store.paymentOrders.find(
       (o) =>
         (providerOrderId && o.providerOrderId === providerOrderId) ||
@@ -604,7 +656,28 @@ export async function processRawPaymentWebhook(params: {
       if (amountInr !== null && amountInr !== order.amountInr) {
         throw new Error(`Amount mismatch: expected ₹${order.amountInr}, got ₹${amountInr}.`);
       }
-      if (eventType === "payment.captured") {
+    }
+    const whRecord = {
+      id: `whk_${crypto.randomUUID().slice(0, 12)}`,
+      provider: params.provider,
+      eventId,
+      eventType,
+      signatureValid: true,
+      payloadHash,
+      refundKey: memRefundKey,
+      status: "PROCESSED" as string,
+      createdAt: new Date().toISOString()
+    };
+    store.webhookEvents.unshift(whRecord);
+    if (!order) {
+      whRecord.status = "IGNORED_NO_ORDER";
+      return { ok: true, status: "IGNORED_NO_ORDER", eventId };
+    }
+    let outcome: PaymentWebhookOutcome = "PROCESSED";
+    if (eventType === "payment.captured") {
+      if (order.status === "REFUNDED") {
+        outcome = "IGNORED_STALE";
+      } else {
         // Phase 1 rule: only the organiser, after seeing the credit in their own
         // bank account, can confirm a Direct UPI payment. A webhook is recorded
         // for the organiser's inbox but never issues tickets or activates access.
@@ -617,38 +690,79 @@ export async function processRawPaymentWebhook(params: {
           message: "Payment webhook capture recorded; Direct UPI requires organiser verification in the payment inbox.",
           metadata: { eventId, orderRef: order.orderRef, providerPaymentId, amountInr }
         });
-      } else if (eventType === "payment.failed") {
+      }
+    } else if (eventType === "payment.failed") {
+      const booking = order.bookingId ? store.bookings.find((b) => b.id === order.bookingId) : undefined;
+      if (!FAILABLE_ORDER_STATUSES.has(order.status) || (booking && ORGANISER_VERIFIED_BOOKING.has(String(booking.paymentStatus ?? "")))) {
+        outcome = "IGNORED_STALE";
+      } else {
         order.status = "FAILED";
         order.updatedAt = new Date().toISOString();
-      } else if (eventType === "payment.refunded") {
-        order.status = "REFUNDED";
+      }
+    } else {
+      const already = order.refundedInr ?? 0;
+      const refundInr = refundAmountInr ?? order.amountInr - already;
+      if (order.status === "FAILED" || order.status === "EXPIRED" || refundInr <= 0 || already + refundInr > order.amountInr) {
+        outcome = "IGNORED_STALE";
+      } else {
+        const cumulative = already + refundInr;
+        const full = cumulative >= order.amountInr;
+        order.refundedInr = cumulative;
+        if (full) order.status = "REFUNDED";
         order.updatedAt = new Date().toISOString();
         if (order.bookingId) {
-          await reverseCommissionForBookingTx(order.bookingId, "Payment gateway refund webhook");
+          await reverseCommissionForBookingTx(order.bookingId, "Payment refund webhook", undefined, {
+            refundedInr: refundInr,
+            paidInr: order.amountInr,
+            refundKey
+          });
         }
-        if (order.membershipId) {
-          await revokeMembershipFromRefundWebhook(order.membershipId, "Payment gateway refund webhook");
+        if (full && order.membershipId) {
+          await revokeMembershipFromRefundWebhook(order.membershipId, "Payment refund webhook");
         }
       }
     }
-    return { ok: true, status: "PROCESSED", eventId };
+    whRecord.status = outcome;
+    if (outcome === "IGNORED_STALE") {
+      await recordOpsEvent({
+        category: "WEBHOOK_BACKLOG",
+        severity: "WARN",
+        message: `Stale or contradictory ${eventType} webhook ignored for order ${order.orderRef}.`,
+        metadata: { eventId, orderStatus: order.status }
+      });
+    }
+    return { ok: true, status: outcome, eventId };
   }
 
   await ensureSchemaBootstrapped(pool);
   const client = await pool.connect();
+  let auditAfterCommit: { orderId: string } | null = null;
+  let staleOrderRef: string | null = null;
   try {
     await client.query("BEGIN");
+    // Concurrent deliveries of the same event serialize on this unique key: the
+    // loser waits for the winner's COMMIT and then sees a conflict (duplicate),
+    // or proceeds if the winner rolled back. Nothing below runs twice.
     const whIns = await client.query(
-      `INSERT INTO webhook_events (id, provider, event_id, event_type, signature_valid, payload_hash, status, processed_at)
-       VALUES ($1,$2,$3,$4,TRUE,$5,'PROCESSED',NOW())
-       ON CONFLICT (provider, event_id) DO NOTHING
+      `INSERT INTO webhook_events (id, provider, event_id, event_type, signature_valid, payload_hash, status, processed_at, refund_key)
+       VALUES ($1,$2,$3,$4,TRUE,$5,'PROCESSING',NOW(),$6)
+       ON CONFLICT DO NOTHING
        RETURNING id`,
-      [`whk_${crypto.randomUUID().slice(0, 12)}`, params.provider, eventId, eventType, payloadHash]
+      [
+        `whk_${crypto.randomUUID().slice(0, 12)}`,
+        params.provider,
+        eventId,
+        eventType,
+        payloadHash,
+        // The same refund re-sent under a new event id is also a duplicate.
+        eventType === "payment.refunded" ? refundKey : null
+      ]
     );
     if ((whIns.rowCount ?? 0) === 0) {
       await client.query("COMMIT");
       return { ok: true, status: "DUPLICATE_IGNORED", eventId };
     }
+    const whId = String(whIns.rows[0].id);
 
     const orderRes = await client.query(
       `SELECT * FROM payment_orders
@@ -658,56 +772,106 @@ export async function processRawPaymentWebhook(params: {
       [providerOrderId, parsed.orderRef ?? null]
     );
 
-    if ((orderRes.rowCount ?? 0) > 0) {
+    let outcome: PaymentWebhookOutcome = "PROCESSED";
+    let orderId: string | null = null;
+    if ((orderRes.rowCount ?? 0) === 0) {
+      outcome = "IGNORED_NO_ORDER";
+    } else {
       const ord = orderRes.rows[0];
+      orderId = String(ord.id);
+      const orderStatus = String(ord.status);
+      const orderAmount = Number(ord.amount_inr);
       if (currency !== String(ord.currency || "INR")) {
         throw new Error(`Currency mismatch: expected ${String(ord.currency)}, got ${currency}.`);
       }
-      if (amountInr !== null && amountInr !== Number(ord.amount_inr)) {
-        throw new Error(`Amount mismatch: expected ₹${Number(ord.amount_inr)}, got ₹${amountInr}.`);
+      if (amountInr !== null && amountInr !== orderAmount) {
+        throw new Error(`Amount mismatch: expected ₹${orderAmount}, got ₹${amountInr}.`);
       }
 
       if (eventType === "payment.captured") {
-        // Phase 1 rule: recorded for the organiser's inbox only. The order status is
-        // left unchanged and no booking or membership is confirmed here.
-        await client.query(
-          `UPDATE payment_orders
-           SET provider_payment_id = $2, signature_verified = TRUE, updated_at = NOW()
-           WHERE id = $1`,
-          [String(ord.id), providerPaymentId]
-        );
-        await client.query("COMMIT");
-        await recordAuditLog({
-          actorUserId: null,
-          actorEmail: `webhook:${params.provider}`,
-          actorRole: "system",
-          action: "PAYMENT_WEBHOOK_RECORDED_REQUIRES_ORGANISER_VERIFICATION",
-          targetType: "payment_order",
-          targetId: String(ord.id),
-          afterJson: { eventId, providerPaymentId, amountInr }
-        });
-        return { ok: true, status: "PROCESSED", eventId };
-      } else if (eventType === "payment.failed") {
-        await client.query(
-          `UPDATE payment_orders SET status = 'FAILED', updated_at = NOW() WHERE id = $1`,
-          [String(ord.id)]
-        );
-      } else if (eventType === "payment.refunded") {
-        await client.query(
-          `UPDATE payment_orders SET status = 'REFUNDED', updated_at = NOW() WHERE id = $1`,
-          [String(ord.id)]
-        );
-        if (ord.booking_id) {
-          await reverseCommissionForBookingTx(String(ord.booking_id), "Payment gateway refund webhook");
+        if (orderStatus === "REFUNDED") {
+          outcome = "IGNORED_STALE";
+        } else {
+          // Phase 1 rule: recorded for the organiser's inbox only. The order status is
+          // left unchanged and no booking, ticket, membership or commission is created.
+          await client.query(
+            `UPDATE payment_orders
+             SET provider_payment_id = $2, signature_verified = TRUE, updated_at = NOW()
+             WHERE id = $1`,
+            [orderId, providerPaymentId]
+          );
+          auditAfterCommit = { orderId };
         }
-        if (ord.membership_id) {
-          await revokeMembershipFromRefundWebhook(String(ord.membership_id), "Payment gateway refund webhook");
+      } else if (eventType === "payment.failed") {
+        let verified = false;
+        if (ord.booking_id) {
+          const b = await client.query("SELECT payment_status FROM bookings WHERE id = $1", [String(ord.booking_id)]);
+          verified = ORGANISER_VERIFIED_BOOKING.has(String(b.rows[0]?.payment_status ?? ""));
+        }
+        if (!FAILABLE_ORDER_STATUSES.has(orderStatus) || verified) {
+          outcome = "IGNORED_STALE";
+        } else {
+          await client.query(`UPDATE payment_orders SET status = 'FAILED', updated_at = NOW() WHERE id = $1`, [orderId]);
+        }
+      } else {
+        const already = Number(ord.refunded_inr ?? 0);
+        const refundInr = refundAmountInr ?? orderAmount - already;
+        if (orderStatus === "FAILED" || orderStatus === "EXPIRED" || refundInr <= 0 || already + refundInr > orderAmount) {
+          outcome = "IGNORED_STALE";
+        } else {
+          const cumulative = already + refundInr;
+          const full = cumulative >= orderAmount;
+          await client.query(
+            `UPDATE payment_orders
+             SET refunded_inr = $2, status = CASE WHEN $3::boolean THEN 'REFUNDED' ELSE status END, updated_at = NOW()
+             WHERE id = $1`,
+            [orderId, cumulative, full]
+          );
+          if (ord.booking_id) {
+            await reverseCommissionForBookingTx(String(ord.booking_id), "Payment refund webhook", client, {
+              refundedInr: refundInr,
+              paidInr: orderAmount,
+              refundKey
+            });
+          }
+          if (full && ord.membership_id) {
+            await revokeMembershipFromRefundWebhook(String(ord.membership_id), "Payment refund webhook", client);
+          }
         }
       }
+      if (outcome === "IGNORED_STALE") staleOrderRef = String(ord.order_ref);
     }
+
+    await client.query(`UPDATE webhook_events SET status = $2, order_id = $3, processed_at = NOW() WHERE id = $1`, [
+      whId,
+      outcome,
+      orderId
+    ]);
     await client.query("COMMIT");
-    return { ok: true, status: "PROCESSED", eventId };
+
+    if (auditAfterCommit) {
+      await recordAuditLog({
+        actorUserId: null,
+        actorEmail: `webhook:${params.provider}`,
+        actorRole: "system",
+        action: "PAYMENT_WEBHOOK_RECORDED_REQUIRES_ORGANISER_VERIFICATION",
+        targetType: "payment_order",
+        targetId: auditAfterCommit.orderId,
+        afterJson: { eventId, providerPaymentId, amountInr }
+      });
+    }
+    if (staleOrderRef) {
+      await recordOpsEvent({
+        category: "WEBHOOK_BACKLOG",
+        severity: "WARN",
+        message: `Stale or contradictory ${eventType} webhook ignored for order ${staleOrderRef}.`,
+        metadata: { eventId }
+      });
+    }
+    return { ok: true, status: outcome, eventId };
   } catch (err) {
+    // Nothing is persisted on failure (including the event id), so a provider
+    // retry is processed from scratch once the cause is fixed.
     await client.query("ROLLBACK").catch(() => {});
     await recordOpsEvent({
       category: "PAYMENT_FAILURE",

@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import {
+  commissionNetInr,
+  commissionReversedInr,
+  computeCommissionReversal,
   createCampaignAssetSchema,
   createReferralLinkSchema,
   normalizePhoneNumber,
@@ -105,6 +108,8 @@ function mapCommissionRow(r: Record<string, unknown>): PromoterCommissionRecord 
     baseCommissionInr: Number(r.base_commission_inr),
     bonusCommissionInr: Number(r.bonus_commission_inr ?? 0),
     totalCommissionInr: Number(r.total_commission_inr),
+    reversedCommissionInr: Number(r.reversed_commission_inr ?? 0),
+    refundedInr: Number(r.refunded_inr ?? 0),
     status: r.status as CommissionStatus,
     eligibleAt: r.eligible_at ? new Date(String(r.eligible_at)).toISOString() : null,
     approvedBy: r.approved_by ? String(r.approved_by) : null,
@@ -454,7 +459,7 @@ export async function listOrganiserPromoters(
       const activeComms = pComms.filter((c) => c.status !== "REVERSED" && c.status !== "NON_PAYABLE_DEMO");
       const earnedCommissionInr = activeComms
         .filter((c) => ["ON_HOLD", "ELIGIBLE", "PAID", "HELD_REVIEW"].includes(c.status))
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .reduce((s, c) => s + commissionNetInr(c), 0);
       const pendingCommissionInr = activeComms
         .filter(
           (c) =>
@@ -462,7 +467,7 @@ export async function listOrganiserPromoters(
             c.status === "PENDING_PAYMENT" ||
             (c.status === "ON_HOLD" && (!c.eligibleAt || new Date(c.eligibleAt).getTime() > nowMs))
         )
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .reduce((s, c) => s + commissionNetInr(c), 0);
       const matureOrApproved = activeComms
         .filter(
           (c) =>
@@ -470,17 +475,20 @@ export async function listOrganiserPromoters(
             c.status === "PAID" ||
             (c.status === "ON_HOLD" && c.eligibleAt && new Date(c.eligibleAt).getTime() <= nowMs)
         )
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .reduce((s, c) => s + commissionNetInr(c), 0);
       const reversedCommissionInr = pComms
-        .filter((c) => c.status === "REVERSED")
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .filter((c) => c.status !== "NON_PAYABLE_DEMO")
+        .reduce((s, c) => s + commissionReversedInr(c), 0);
+      // Reported only: reversals on already-paid commissions. Not subtracted again
+      // below, because a reversed/partially reversed paid commission already drops
+      // out of (or shrinks within) matureOrApproved while its payout stays in paid.
       const reversedPaidClawback = pComms
-        .filter((c) => c.status === "REVERSED" && Boolean(c.payoutId))
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .filter((c) => Boolean(c.payoutId))
+        .reduce((s, c) => s + commissionReversedInr(c), 0);
       const paidCommissionInr = payouts
         .filter((pay) => pay.promoterId === p.id && pay.status !== "REVERSED")
         .reduce((s, pay) => s + pay.amountInr, 0);
-      const availableCommissionInr = Math.max(0, matureOrApproved - paidCommissionInr - reversedPaidClawback);
+      const availableCommissionInr = Math.max(0, matureOrApproved - paidCommissionInr);
 
       return {
         ...p,
@@ -618,7 +626,7 @@ export async function listOrganiserPromoters(
       const activeComms = pComms.filter((c) => c.status !== "REVERSED" && c.status !== "NON_PAYABLE_DEMO");
       const earnedCommissionInr = activeComms
         .filter((c) => ["ON_HOLD", "ELIGIBLE", "PAID", "HELD_REVIEW"].includes(c.status))
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .reduce((s, c) => s + commissionNetInr(c), 0);
       const pendingCommissionInr = activeComms
         .filter(
           (c) =>
@@ -626,7 +634,7 @@ export async function listOrganiserPromoters(
             c.status === "PENDING_PAYMENT" ||
             (c.status === "ON_HOLD" && (!c.eligibleAt || new Date(c.eligibleAt).getTime() > nowMs))
         )
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .reduce((s, c) => s + commissionNetInr(c), 0);
       const matureOrApproved = activeComms
         .filter(
           (c) =>
@@ -634,17 +642,20 @@ export async function listOrganiserPromoters(
             c.status === "PAID" ||
             (c.status === "ON_HOLD" && c.eligibleAt && new Date(c.eligibleAt).getTime() <= nowMs)
         )
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .reduce((s, c) => s + commissionNetInr(c), 0);
       const reversedCommissionInr = pComms
-        .filter((c) => c.status === "REVERSED")
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .filter((c) => c.status !== "NON_PAYABLE_DEMO")
+        .reduce((s, c) => s + commissionReversedInr(c), 0);
+      // Reported only: reversals on already-paid commissions. Not subtracted again
+      // below, because a reversed/partially reversed paid commission already drops
+      // out of (or shrinks within) matureOrApproved while its payout stays in paid.
       const reversedPaidClawback = pComms
-        .filter((c) => c.status === "REVERSED" && Boolean(c.payoutId))
-        .reduce((s, c) => s + c.totalCommissionInr, 0);
+        .filter((c) => Boolean(c.payoutId))
+        .reduce((s, c) => s + commissionReversedInr(c), 0);
       const paidCommissionInr = payouts
         .filter((pay) => pay.promoterId === p.id && pay.status !== "REVERSED")
         .reduce((s, pay) => s + pay.amountInr, 0);
-      const availableCommissionInr = Math.max(0, matureOrApproved - paidCommissionInr - reversedPaidClawback);
+      const availableCommissionInr = Math.max(0, matureOrApproved - paidCommissionInr);
 
       return {
         ...p,
@@ -1697,49 +1708,142 @@ export async function evaluateCommissionForBookingTx(
   return (insRes.rowCount ?? 0) > 0 ? mapCommissionRow(insRes.rows[0]) : null;
 }
 
+export interface CommissionReversalOptions {
+  /** Amount refunded to the buyer by this refund. Omit for a full reversal. */
+  refundedInr?: number;
+  /** Amount the buyer paid: the denominator for a proportional reversal. */
+  paidInr?: number;
+  /** Idempotency key (refund id / provider refund event). Replays of the same key are no-ops. */
+  refundKey?: string;
+}
+
+/**
+ * Reverse a booking's promoter commission, fully (cancel, reject, full refund) or
+ * in proportion to a partial refund (see computeCommissionReversal). Idempotent
+ * per (commission, refundKey); the original commission row is preserved and each
+ * reversal writes its own reversal record and PROMOTER_REVERSAL ledger entry for
+ * the delta only.
+ *
+ * Without a client it opens its own transaction when a database is configured;
+ * it only falls back to the in-memory store when no database exists.
+ */
 export async function reverseCommissionForBookingTx(
   bookingId: string,
   reason: string,
-  client?: PoolClient
-): Promise<void> {
+  client?: PoolClient,
+  options: CommissionReversalOptions = {}
+): Promise<{ reversedInr: number; fullyReversed: boolean }> {
   const nowIso = new Date().toISOString();
+  const partial = options.refundedInr !== undefined && (options.paidInr ?? 0) > 0;
+  const refundKey = options.refundKey ?? "full";
+
   if (!client) {
+    const pool = getPool();
+    if (pool) {
+      await ensureSchemaBootstrapped(pool);
+      const own = await pool.connect();
+      try {
+        await own.query("BEGIN");
+        const out = await reverseCommissionForBookingTx(bookingId, reason, own, options);
+        await own.query("COMMIT");
+        return out;
+      } catch (err) {
+        await own.query("ROLLBACK").catch(() => {});
+        throw err;
+      } finally {
+        own.release();
+      }
+    }
     const store = getMemoryStore();
+    let reversedInr = 0;
+    let fullyReversed = false;
     for (const c of store.promoterCommissions) {
-      if (c.bookingId === bookingId && c.status !== "REVERSED" && c.status !== "NON_PAYABLE_DEMO") {
+      if (c.bookingId !== bookingId || c.status === "REVERSED" || c.status === "NON_PAYABLE_DEMO") continue;
+      if (store.promoterCommissionReversals.some((r) => r.commissionId === c.id && r.refundKey === refundKey)) continue;
+      const calc = computeCommissionReversal({
+        totalCommissionInr: c.totalCommissionInr,
+        previousReversedInr: c.reversedCommissionInr ?? 0,
+        previousRefundedInr: c.refundedInr ?? 0,
+        paidInr: partial ? options.paidInr! : 0,
+        refundedInr: partial ? options.refundedInr : undefined
+      });
+      store.promoterCommissionReversals.push({ commissionId: c.id, refundKey, deltaInr: calc.deltaInr, createdAt: nowIso });
+      c.reversedCommissionInr = calc.targetReversedInr;
+      c.refundedInr = calc.cumulativeRefundedInr;
+      if (calc.fullyReversed) {
         c.status = "REVERSED";
         c.reversedReason = reason;
         c.reversedAt = nowIso;
-        if (c.totalCommissionInr > 0) {
-          store.ledger.unshift({
-            id: `led_${crypto.randomUUID().slice(0, 10)}`,
-            organizationId: c.organizationId,
-            bookingId,
-            refundId: null,
-            settlementId: null,
-            entryType: "PROMOTER_REVERSAL",
-            amountInr: c.totalCommissionInr,
-            currency: "INR",
-            mode: "DEMO_LEDGER",
-            note: `Promoter commission reversed (${reason})`,
-            createdAt: nowIso
-          });
-        }
       }
+      if (calc.deltaInr > 0) {
+        store.ledger.unshift({
+          id: `led_${crypto.randomUUID().slice(0, 10)}`,
+          organizationId: c.organizationId,
+          bookingId,
+          refundId: null,
+          settlementId: null,
+          entryType: "PROMOTER_REVERSAL",
+          amountInr: calc.deltaInr,
+          currency: "INR",
+          mode: "DEMO_LEDGER",
+          note: `Promoter commission ${calc.fullyReversed ? "reversed" : "partially reversed"} (${reason})`,
+          createdAt: nowIso
+        });
+      }
+      reversedInr += calc.deltaInr;
+      fullyReversed = calc.fullyReversed;
     }
-    return;
+    return { reversedInr, fullyReversed };
   }
 
   const res = await client.query(
-    `UPDATE promoter_commissions
-     SET status = 'REVERSED', reversed_reason = $2, reversed_at = $3
+    `SELECT * FROM promoter_commissions
      WHERE booking_id = $1 AND status NOT IN ('REVERSED', 'NON_PAYABLE_DEMO')
-     RETURNING *`,
-    [bookingId, reason, nowIso]
+     FOR UPDATE`,
+    [bookingId]
   );
+  let reversedInr = 0;
+  let fullyReversed = false;
   for (const row of res.rows) {
-    const amt = Number(row.total_commission_inr ?? 0);
-    if (amt > 0) {
+    const calc = computeCommissionReversal({
+      totalCommissionInr: Number(row.total_commission_inr ?? 0),
+      previousReversedInr: Number(row.reversed_commission_inr ?? 0),
+      previousRefundedInr: Number(row.refunded_inr ?? 0),
+      paidInr: partial ? options.paidInr! : 0,
+      refundedInr: partial ? options.refundedInr : undefined
+    });
+    const ins = await client.query(
+      `INSERT INTO promoter_commission_reversals
+         (id, commission_id, booking_id, refund_key, refunded_inr, paid_inr,
+          cumulative_refunded_inr, reversed_commission_inr, delta_inr, reason)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+       ON CONFLICT (commission_id, refund_key) DO NOTHING
+       RETURNING id`,
+      [
+        `pcr_${crypto.randomUUID().slice(0, 12)}`,
+        String(row.id),
+        bookingId,
+        refundKey,
+        partial ? Math.trunc(options.refundedInr!) : 0,
+        partial ? Math.trunc(options.paidInr!) : 0,
+        calc.cumulativeRefundedInr,
+        calc.targetReversedInr,
+        calc.deltaInr,
+        reason
+      ]
+    );
+    if ((ins.rowCount ?? 0) === 0) continue; // replay of an already-applied refund
+    await client.query(
+      `UPDATE promoter_commissions
+       SET reversed_commission_inr = $2,
+           refunded_inr = $3,
+           status = CASE WHEN $4::boolean THEN 'REVERSED' ELSE status END,
+           reversed_reason = CASE WHEN $4::boolean THEN $5 ELSE reversed_reason END,
+           reversed_at = CASE WHEN $4::boolean THEN $6::timestamptz ELSE reversed_at END
+       WHERE id = $1`,
+      [String(row.id), calc.targetReversedInr, calc.cumulativeRefundedInr, calc.fullyReversed, reason, nowIso]
+    );
+    if (calc.deltaInr > 0) {
       await client.query(
         `INSERT INTO ledger_entries (id, organization_id, booking_id, entry_type, amount_inr, note)
          VALUES ($1,$2,$3,'PROMOTER_REVERSAL',$4,$5)`,
@@ -1747,12 +1851,15 @@ export async function reverseCommissionForBookingTx(
           `led_${crypto.randomUUID().slice(0, 10)}`,
           String(row.organization_id),
           bookingId,
-          amt,
-          `Promoter commission reversed (${reason})`
+          calc.deltaInr,
+          `Promoter commission ${calc.fullyReversed ? "reversed" : "partially reversed"} (${reason})`
         ]
       );
     }
+    reversedInr += calc.deltaInr;
+    fullyReversed = calc.fullyReversed;
   }
+  return { reversedInr, fullyReversed };
 }
 
 export async function approvePromoterCommission(
@@ -1864,10 +1971,11 @@ export async function recordPromoterPayout(
       .filter((c) => c.organizationId === input.organizationId && c.promoterId === input.promoterId && c.status === "ELIGIBLE" && !c.payoutId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     for (const c of sortedElig) {
-      if (c.totalCommissionInr <= rem) {
+      const net = commissionNetInr(c);
+      if (net <= rem) {
         c.status = "PAID";
         c.payoutId = payout.id;
-        rem -= c.totalCommissionInr;
+        rem -= net;
       }
     }
     store.ledger.unshift({
@@ -1951,15 +2059,10 @@ export async function recordPromoterPayout(
     const balRes = await client.query(
       `SELECT
          COALESCE((
-           SELECT SUM(total_commission_inr)
+           SELECT SUM(total_commission_inr - reversed_commission_inr)
            FROM promoter_commissions
            WHERE organization_id = $1 AND promoter_id = $2 AND status IN ('ELIGIBLE', 'PAID')
          ), 0)::int AS eligible_total,
-         COALESCE((
-           SELECT SUM(total_commission_inr)
-           FROM promoter_commissions
-           WHERE organization_id = $1 AND promoter_id = $2 AND status = 'REVERSED' AND payout_id IS NOT NULL
-         ), 0)::int AS reversed_paid,
          COALESCE((
            SELECT SUM(amount_inr)
            FROM promoter_payouts
@@ -1967,10 +2070,9 @@ export async function recordPromoterPayout(
          ), 0)::int AS paid_total`,
       [input.organizationId, input.promoterId]
     );
-    const available = Math.max(
-      0,
-      Number(balRes.rows[0].eligible_total) - Number(balRes.rows[0].paid_total) - Number(balRes.rows[0].reversed_paid)
-    );
+    // Net of partial reversals; a fully reversed paid commission drops out of
+    // eligible_total while its payout stays in paid_total (counted once).
+    const available = Math.max(0, Number(balRes.rows[0].eligible_total) - Number(balRes.rows[0].paid_total));
     if (input.amountInr > available) {
       throw new Error(`Payout exceeds available payable balance (₹${available}).`);
     }
@@ -1993,7 +2095,7 @@ export async function recordPromoterPayout(
 
     // Mark covered ELIGIBLE commissions as PAID up to payout amount
     const eligComms = await client.query(
-      `SELECT id, total_commission_inr FROM promoter_commissions
+      `SELECT id, total_commission_inr - reversed_commission_inr AS total_commission_inr FROM promoter_commissions
        WHERE organization_id = $1 AND promoter_id = $2 AND status = 'ELIGIBLE' AND payout_id IS NULL
        ORDER BY created_at ASC FOR UPDATE`,
       [input.organizationId, input.promoterId]
@@ -2057,6 +2159,8 @@ export async function getPromoterPortalData(user: UserAccount): Promise<{
   commissions: {
     id: string;
     totalCommissionInr: number;
+    reversedCommissionInr: number;
+    netCommissionInr: number;
     baseCommissionInr: number;
     bonusCommissionInr: number;
     status: CommissionStatus;
@@ -2118,6 +2222,8 @@ export async function getPromoterPortalData(user: UserAccount): Promise<{
       commissions: allComms.map((c) => ({
         id: c.id,
         totalCommissionInr: c.totalCommissionInr,
+        reversedCommissionInr: commissionReversedInr(c),
+        netCommissionInr: commissionNetInr(c),
         baseCommissionInr: c.baseCommissionInr,
         bonusCommissionInr: c.bonusCommissionInr,
         status: c.status,
@@ -2195,6 +2301,8 @@ export async function getPromoterPortalData(user: UserAccount): Promise<{
     commissions: allComms.map((c) => ({
       id: c.id,
       totalCommissionInr: c.totalCommissionInr,
+      reversedCommissionInr: commissionReversedInr(c),
+      netCommissionInr: commissionNetInr(c),
       baseCommissionInr: c.baseCommissionInr,
       bonusCommissionInr: c.bonusCommissionInr,
       status: c.status,
