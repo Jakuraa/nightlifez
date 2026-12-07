@@ -21,7 +21,7 @@ export function parseCheckoutPayVariant(raw: string | null | undefined): Checkou
 }
 
 /** An unpaid (not yet "I've paid") booking or pass request holds stock for this long. */
-export const CHECKOUT_HOLD_MINUTES = 30;
+export const CHECKOUT_HOLD_MINUTES = 5;
 export const CHECKOUT_HOLD_MS = CHECKOUT_HOLD_MINUTES * 60 * 1000;
 
 /** Waiting screen poll interval. */

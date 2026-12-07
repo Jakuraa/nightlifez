@@ -1,7 +1,7 @@
 "use client";
 
 import QRCode from "qrcode";
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 
 /** One per screen. Full width, 56px tall. */
 export function PrimaryButton({
@@ -117,9 +117,14 @@ export function QrImage({ payload, size, alt, testId }: { payload: string; size:
   return <img src={url} alt={alt} width={size} height={size} className="rounded-xl" data-testid={testId} />;
 }
 
-/** mm:ss until `iso`, ticking every second. Calls onDone once at zero. */
+/** mm:ss until `iso`, ticking every second and recalculating on tab wake. Calls onDone once at zero. */
 export function useCountdown(iso: string | null, onDone?: () => void): number | null {
-  const [left, setLeft] = useState<number | null>(null);
+  const [left, setLeft] = useState<number | null>(() =>
+    iso ? Math.max(0, Math.floor((Date.parse(iso) - Date.now()) / 1000)) : null
+  );
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
   useEffect(() => {
     if (!iso) {
       setLeft(null);
@@ -127,21 +132,35 @@ export function useCountdown(iso: string | null, onDone?: () => void): number | 
     }
     let fired = false;
     const tick = () => {
-      const s = Math.max(0, Math.floor((Date.parse(iso) - Date.now()) / 1000));
+      const targetMs = Date.parse(iso);
+      const s = Number.isNaN(targetMs) ? 0 : Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
       setLeft(s);
       if (s === 0 && !fired) {
         fired = true;
-        onDone?.();
+        onDoneRef.current?.();
       }
     };
     tick();
     const t = window.setInterval(tick, 1000);
-    return () => window.clearInterval(t);
+    const onWake = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("focus", tick);
+    window.addEventListener("pageshow", tick);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("focus", tick);
+      window.removeEventListener("pageshow", tick);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [iso]);
   return left;
 }
 
 export function formatClock(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }

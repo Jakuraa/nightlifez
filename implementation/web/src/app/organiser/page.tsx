@@ -178,7 +178,7 @@ export default function OrganiserPortalPage() {
           : null;
       const validUrlOrg =
         urlOrg && json.organizations?.some((o: Organization) => o.id === urlOrg) ? urlOrg : null;
-      const chosenOrgId = validUrlOrg || selectedOrgId || json.organizations?.[0]?.id || "";
+      const chosenOrgId = selectedOrgId || validUrlOrg || json.organizations?.[0]?.id || "";
       if (chosenOrgId && chosenOrgId !== selectedOrgId) {
         setSelectedOrgId(chosenOrgId);
       }

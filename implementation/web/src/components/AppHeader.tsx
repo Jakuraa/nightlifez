@@ -64,7 +64,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
       pathname === "/search"
         ? pathname
         : "/";
-    router.push(slug === "all" ? base : `${base}?city=${encodeURIComponent(slug)}`);
+    router.push(slug === "all" ? `${base}?city=all` : `${base}?city=${encodeURIComponent(slug)}`);
   }
 
   function handleSearchSubmit(e: React.FormEvent) {

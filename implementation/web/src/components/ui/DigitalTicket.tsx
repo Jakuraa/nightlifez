@@ -359,7 +359,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
 
             <div className="mt-4 hidden md:block">
               <Link
-                href={isTicket ? "/bookings" : "/exclusive-access/wallet"}
+                href={isTicket ? "/bookings" : "/bookings?tab=passes"}
                 data-primary="true"
                 data-testid="confirmed-bookings-link"
                 className="flex min-h-12 w-full items-center justify-center rounded-full bg-[#5b3df5] text-sm font-bold text-white transition hover:bg-[#4629d9]"
@@ -374,7 +374,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
       {/* One-thumb sticky mobile action bar */}
       <MobileActionBar>
         <Link
-          href={isTicket ? "/bookings" : "/exclusive-access/wallet"}
+          href={isTicket ? "/bookings" : "/bookings?tab=passes"}
           data-primary="true"
           data-testid="confirmed-bookings-link-mobile"
           className="flex min-h-12 flex-1 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-sm font-bold text-white"

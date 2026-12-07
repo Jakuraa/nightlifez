@@ -24,11 +24,15 @@ export async function GET(request: Request) {
         { status: 401, headers: SECURITY_HEADERS }
       );
     }
-    const memberships = await listUserMemberships({
-      userId: session.user.id,
-      phone: session.user.phone
-    });
-    return NextResponse.json({ memberships }, { headers: SECURITY_HEADERS });
+    const [memberships, plans] = await Promise.all([
+      listUserMemberships({
+        userId: session.user.id,
+        phone: session.user.phone
+      }),
+      listActiveMembershipPlans()
+    ]);
+    const activePlanIds = plans.map((p) => p.id);
+    return NextResponse.json({ memberships, activePlanIds }, { headers: SECURITY_HEADERS });
   }
 
   const plans = await listActiveMembershipPlans({ category, colourTag });

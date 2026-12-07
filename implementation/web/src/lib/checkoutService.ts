@@ -218,7 +218,12 @@ export async function submitCheckoutPaid(
   const current = await getCheckoutView(kind, id, viewer);
   if (!current) throw new Error("Not found.");
   if (current.view.state === "WAITING") return current.view;
-  if (current.view.state !== "PAY") throw new Error(`This ${kind === "ticket" ? "booking" : "pass request"} can no longer be paid (${current.view.state.toLowerCase()}).`);
+  if (current.view.state !== "PAY") {
+    throw new Error(`This ${kind === "ticket" ? "booking" : "pass request"} can no longer be paid (${current.view.state.toLowerCase()}).`);
+  }
+  if (current.view.holdExpiresAt && Date.parse(current.view.holdExpiresAt) <= Date.now()) {
+    throw new Error(`This ${kind === "ticket" ? "booking" : "pass request"} hold expired. Please start checkout again.`);
+  }
   const utr = input.utr?.trim() || null;
   if (kind === "ticket") {
     await submitAttendeeUpiClaim(id, { claimedPaid: true, transactionRef: utr, payerName: input.payerName }, viewer.userId);

@@ -14,6 +14,7 @@ import {
   type RefundRequest
 } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { MembershipWalletView } from "@/components/ui/MembershipWalletView";
 
 function TicketQrGraphic({ code, token, eventTitle }: { code: string; token?: string; eventTitle?: string }) {
   const payload = token || code;
@@ -99,7 +100,8 @@ export default function BookingsPage() {
   const [rsvps, setRsvps] = useState<EventRsvpRecord[]>([]);
   const [refunds, setRefunds] = useState<RefundRequest[]>([]);
   const [passes, setPasses] = useState<MembershipRecord[]>([]);
-  const [tab, setTab] = useState<"upcoming" | "rsvps" | "past">("upcoming");
+  const [passesCount, setPassesCount] = useState<number | null>(null);
+  const [tab, setTab] = useState<"upcoming" | "passes" | "rsvps" | "past">("upcoming");
   const [loading, setLoading] = useState(true);
   const [refundReasonByBooking, setRefundReasonByBooking] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
@@ -118,7 +120,9 @@ export default function BookingsPage() {
         fetch("/api/rsvps", { cache: "no-store" }),
         fetch("/api/exclusive-access?scope=wallet", { cache: "no-store" })
       ]);
-      setPasses(pRes.ok ? ((await pRes.json()).memberships ?? []) : []);
+      const loadedPasses = pRes.ok ? ((await pRes.json()).memberships ?? []) : [];
+      setPasses(loadedPasses);
+      setPassesCount(loadedPasses.length);
       if (bRes.ok) {
         const bJson = await bRes.json();
         setBookings(bJson.bookings ?? []);
@@ -141,6 +145,10 @@ export default function BookingsPage() {
   }
 
   useEffect(() => {
+    const searchTab = new URLSearchParams(window.location.search).get("tab");
+    if (searchTab === "passes" || searchTab === "rsvps" || searchTab === "past" || searchTab === "upcoming") {
+      setTab(searchTab);
+    }
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const token = hashParams.get("walletToken");
     if (token) {
@@ -231,7 +239,7 @@ export default function BookingsPage() {
       <AppHeader cities={SEED_CITIES} />
 
       <main className="mx-auto max-w-4xl space-y-6 px-3 py-6 sm:px-6">
-        {passes.some((m) => m.status === "PENDING_PAYMENT" || m.status === "AWAITING_VERIFICATION") ? (
+        {tab !== "passes" && passes.some((m) => m.status === "PENDING_PAYMENT" || m.status === "AWAITING_VERIFICATION") ? (
           <section className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-white p-4" data-testid="passes-in-progress">
             <h2 className="text-sm font-extrabold text-[#111319]">Passes in progress</h2>
             {passes
@@ -252,51 +260,75 @@ export default function BookingsPage() {
               ))}
           </section>
         ) : null}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#111319]">My Tickets & Digital Passes</h1>
-            <p className="text-sm text-[#555c6e]">
-              Signed QR passes, Free RSVPs, validation statuses, receipts & refund requests.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-extrabold tracking-tight text-[#111319]">My Tickets &amp; Digital Passes</h1>
+              <p className="text-sm text-[#555c6e]">
+                Event tickets, Exclusive Access passes, Free RSVPs, and receipts in one place.
+              </p>
+            </div>
             <Link
-              href="/exclusive-access/wallet"
+              href="/exclusive-access"
               className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#e5e3f1] bg-white px-4 text-xs font-bold text-[#111319] transition hover:border-[#5b3df5] hover:text-[#5b3df5]"
             >
-              My Memberships →
+              Explore Exclusive Access →
             </Link>
-            <div className="flex flex-wrap rounded-full border border-[#e5e3f1] bg-white p-1 text-xs font-bold">
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Ticket and pass categories"
+            className="flex gap-1.5 overflow-x-auto rounded-2xl border border-[#e5e3f1] bg-white p-1.5 text-xs font-bold no-scrollbar"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "upcoming"}
+              data-testid="event-tickets-tab"
               onClick={() => setTab("upcoming")}
-              className={`rounded-full px-4 py-1.5 ${
-                tab === "upcoming" ? "bg-[#5b3df5] text-white" : "text-[#5e6473]"
+              className={`min-h-10 shrink-0 rounded-xl px-4 transition ${
+                tab === "upcoming" ? "bg-[#5b3df5] text-white" : "text-[#555c6e] hover:text-[#111319]"
               }`}
             >
-              Tickets ({bookings.filter((b) => isBookingConfirmedStatus(b.status) || b.status === "REFUND_PENDING" || b.status === "PENDING_APPROVAL" || b.status === "APPROVED_AWAITING_PAYMENT" || b.status === "AWAITING_PAYMENT_VERIFICATION").length})
+              Event Tickets ({bookings.filter((b) => isBookingConfirmedStatus(b.status) || b.status === "REFUND_PENDING" || b.status === "PENDING_APPROVAL" || b.status === "APPROVED_AWAITING_PAYMENT" || b.status === "AWAITING_PAYMENT_VERIFICATION").length})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "passes"}
+              data-testid="exclusive-passes-tab"
+              onClick={() => setTab("passes")}
+              className={`min-h-10 shrink-0 rounded-xl px-4 transition ${
+                tab === "passes" ? "bg-[#5b3df5] text-white" : "text-[#555c6e] hover:text-[#111319]"
+              }`}
+            >
+              Exclusive Access Passes{passesCount !== null ? ` (${passesCount})` : ""}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "rsvps"}
               onClick={() => setTab("rsvps")}
               data-testid="my-rsvps-tab"
-              className={`rounded-full px-4 py-1.5 ${
-                tab === "rsvps" ? "bg-[#5b3df5] text-white" : "text-[#5e6473]"
+              className={`min-h-10 shrink-0 rounded-xl px-4 transition ${
+                tab === "rsvps" ? "bg-[#5b3df5] text-white" : "text-[#555c6e] hover:text-[#111319]"
               }`}
             >
               My RSVPs ({rsvps.length})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "past"}
               onClick={() => setTab("past")}
-              className={`rounded-full px-4 py-1.5 ${
-                tab === "past" ? "bg-[#111319] text-white" : "text-[#5e6473]"
+              className={`min-h-10 shrink-0 rounded-xl px-4 transition ${
+                tab === "past" ? "bg-[#111319] text-white" : "text-[#555c6e] hover:text-[#111319]"
               }`}
             >
               Cancelled / Refunded
             </button>
           </div>
-        </div>
         </div>
 
         {notice ? (
@@ -305,54 +337,61 @@ export default function BookingsPage() {
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e4e6f0] bg-white px-4 py-3 text-xs text-[#5e6473]">
-          <span>Showing bookings for your signed-in account or secure guest wallet session.</span>
-          <button
-            type="button"
-            onClick={() => void loadBookings()}
-            className="rounded-xl bg-[#111319] px-4 py-2 text-xs font-bold text-white"
-          >
-            Refresh Wallet
-          </button>
-        </div>
-
-        <form onSubmit={handleRecoverWallet} className="flex flex-wrap gap-2 rounded-2xl border border-[#e4e6f0] bg-white p-3 text-xs">
-          <input
-            type="text"
-            value={recoverRef}
-            onChange={(e) => setRecoverRef(e.target.value)}
-            placeholder="Booking Ref (e.g. NLZ-123456)"
-            className="min-w-0 flex-1 rounded-xl border border-[#e4e6f0] px-3 py-2"
+        {tab === "passes" ? (
+          <MembershipWalletView
+            embedded
+            onCountChange={(count) => setPassesCount(count)}
           />
-          <input
-            type="email"
-            value={recoverEmail}
-            onChange={(e) => setRecoverEmail(e.target.value)}
-            placeholder="Booking email"
-            className="min-w-0 flex-1 rounded-xl border border-[#e4e6f0] px-3 py-2"
-          />
-          {recoverStep === "verify" ? (
-            <input
-              type="text"
-              value={recoverCode}
-              onChange={(e) => setRecoverCode(e.target.value)}
-              placeholder="6-digit email code"
-              className="w-40 rounded-xl border border-[#e4e6f0] px-3 py-2 font-mono"
-            />
-          ) : null}
-          <button
-            type="submit"
-            className="rounded-xl border border-[#e4e6f0] bg-[#f6f7fb] px-4 py-2 font-bold text-[#111319]"
-          >
-            {recoverStep === "verify" ? "Verify & Restore" : "Send Recovery Code"}
-          </button>
-        </form>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e4e6f0] bg-white px-4 py-3 text-xs text-[#5e6473]">
+              <span>Showing bookings for your signed-in account or secure guest wallet session.</span>
+              <button
+                type="button"
+                onClick={() => void loadBookings()}
+                className="rounded-xl bg-[#111319] px-4 py-2 text-xs font-bold text-white"
+              >
+                Refresh Wallet
+              </button>
+            </div>
 
-        {loading ? (
-          <div className="rounded-2xl border border-[#e4e6f0] bg-white p-8 text-center text-sm text-[#5e6473]">
-            Loading digital ticket wallet...
-          </div>
-        ) : tab === "rsvps" ? (
+            <form onSubmit={handleRecoverWallet} className="flex flex-wrap gap-2 rounded-2xl border border-[#e4e6f0] bg-white p-3 text-xs">
+              <input
+                type="text"
+                value={recoverRef}
+                onChange={(e) => setRecoverRef(e.target.value)}
+                placeholder="Booking Ref (e.g. NLZ-123456)"
+                className="min-w-0 flex-1 rounded-xl border border-[#e4e6f0] px-3 py-2"
+              />
+              <input
+                type="email"
+                value={recoverEmail}
+                onChange={(e) => setRecoverEmail(e.target.value)}
+                placeholder="Booking email"
+                className="min-w-0 flex-1 rounded-xl border border-[#e4e6f0] px-3 py-2"
+              />
+              {recoverStep === "verify" ? (
+                <input
+                  type="text"
+                  value={recoverCode}
+                  onChange={(e) => setRecoverCode(e.target.value)}
+                  placeholder="6-digit email code"
+                  className="w-40 rounded-xl border border-[#e4e6f0] px-3 py-2 font-mono"
+                />
+              ) : null}
+              <button
+                type="submit"
+                className="rounded-xl border border-[#e4e6f0] bg-[#f6f7fb] px-4 py-2 font-bold text-[#111319]"
+              >
+                {recoverStep === "verify" ? "Verify & Restore" : "Send Recovery Code"}
+              </button>
+            </form>
+
+            {loading ? (
+              <div className="rounded-2xl border border-[#e4e6f0] bg-white p-8 text-center text-sm text-[#5e6473]">
+                Loading digital ticket wallet...
+              </div>
+            ) : tab === "rsvps" ? (
           <section id="my-rsvps" className="space-y-4" data-testid="my-rsvps-section">
             {rsvps.length === 0 ? (
               <div className="rounded-3xl border border-[#e4e6f0] bg-white p-8 text-center">
@@ -623,6 +662,8 @@ export default function BookingsPage() {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </main>
     </div>

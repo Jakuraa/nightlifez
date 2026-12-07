@@ -3,6 +3,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { ArtistCard, EmptyState } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
 import { listArtists, listCitiesAndEvents } from "@/lib/repository";
+import { getPreferredCityFromCookies } from "@/lib/serverSession";
 import { findLocationBySlug, type EventQueryInput } from "@nightlifez/shared";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +55,8 @@ export default async function EventsPage({
   }>;
 }) {
   const sp = await searchParams;
-  const city = sp.city ?? "all";
+  const preferredCity = sp.city ? null : await getPreferredCityFromCookies();
+  const city = sp.city ?? preferredCity ?? "all";
   const category = sp.category ?? "all";
   const dateWindow = sp.dateWindow ?? "all";
   const maxPrice = sp.maxPrice ? Number(sp.maxPrice) : undefined;

@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import {
   buildUpiPaymentUri,
   canTransitionBookingStatus,
+  CHECKOUT_HOLD_MS,
   isBookingConfirmedStatus,
   isValidUpiVpa,
   type PaymentOrderRecord,
@@ -147,7 +148,7 @@ export async function createServerPaymentOrder(params: {
   const orderId = `ord_${crypto.randomUUID().slice(0, 12)}`;
   const orderRef = `NLZ-ORD-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
   const nowIso = new Date().toISOString();
-  const expiresAtIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  const expiresAtIso = new Date(Date.now() + CHECKOUT_HOLD_MS).toISOString();
 
   const providerOrderId: string | null =
     provider === "DEMO_SANDBOX" ? `demo_ord_${crypto.randomBytes(6).toString("hex")}` : null;

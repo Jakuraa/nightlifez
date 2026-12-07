@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { formatExactInr, type MembershipPlan } from "@nightlifez/shared";
+import { CHECKOUT_HOLD_MINUTES, formatExactInr, type MembershipPlan } from "@nightlifez/shared";
 import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "@/components/InlinePhoneOtpGate";
 import { PrimaryButton, ScreenCard } from "./ui";
 
@@ -128,7 +128,9 @@ export function PassPicker({ plan, payReady }: { plan: Omit<MembershipPlan, "pri
           {error}
         </p>
       ) : null}
-      <p className="text-center text-xs text-[#5e6473]">Your spot is held for 30 minutes while you pay.</p>
+      <p className="text-center text-xs text-[#5e6473]">
+        Your spot is held for {CHECKOUT_HOLD_MINUTES} minutes while you pay.
+      </p>
     </ScreenCard>
   );
 }

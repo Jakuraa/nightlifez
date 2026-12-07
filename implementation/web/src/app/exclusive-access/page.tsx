@@ -84,11 +84,11 @@ export default function ExclusiveAccessPage() {
             </p>
           </div>
           <Link
-            href="/exclusive-access/wallet"
+            href="/bookings?tab=passes"
             data-testid="open-memberships-wallet"
             className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 self-start rounded-full border border-[#e5e3f1] bg-white px-4 text-xs font-bold text-[#111319] shadow-xs transition hover:border-[#5b3df5] hover:text-[#5b3df5] sm:self-auto"
           >
-            <span>My Memberships</span>
+            <span>My Passes in Tickets</span>
             <span aria-hidden="true">→</span>
           </Link>
         </section>
@@ -231,21 +231,18 @@ export default function ExclusiveAccessPage() {
                           </span>
                         </div>
 
-                        <div>
-                          <h2 className="text-lg font-extrabold leading-snug text-[#111319]">
-                            {plan.name}
-                          </h2>
-                          {plan.organizationName ? (
-                            <div className="mt-1.5">
-                              <OrganiserIdentity
-                                name={plan.organizationName}
-                                slug={plan.organizationSlug}
-                                logoUrl={plan.organizationLogoUrl}
-                                size="sm"
-                              />
-                            </div>
-                          ) : null}
-                        </div>
+                        {plan.organizationName ? (
+                          <OrganiserIdentity
+                            name={plan.organizationName}
+                            slug={plan.organizationSlug}
+                            logoUrl={plan.organizationLogoUrl}
+                            size="sm"
+                          />
+                        ) : null}
+
+                        <h2 className="text-lg font-extrabold leading-snug text-[#111319]">
+                          {plan.name}
+                        </h2>
 
                         <p className="line-clamp-2 text-xs leading-relaxed text-[#555c6e]">
                           {plan.description}

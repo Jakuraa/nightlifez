@@ -16,6 +16,7 @@ import {
   listCollections,
   listVenues
 } from "@/lib/repository";
+import { getPreferredCityFromCookies } from "@/lib/serverSession";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,8 @@ export default async function HomePage({
   searchParams: Promise<{ city?: string }>;
 }) {
   const sp = await searchParams;
-  const city = sp.city ?? "all";
+  const preferredCity = sp.city ? null : await getPreferredCityFromCookies();
+  const city = sp.city ?? preferredCity ?? "all";
 
   const [{ cities, events }, artists, venues, collections] = await Promise.all([
     listCitiesAndEvents({ city }),

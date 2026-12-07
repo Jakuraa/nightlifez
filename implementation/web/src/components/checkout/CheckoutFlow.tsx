@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  CHECKOUT_HOLD_MINUTES,
   CHECKOUT_POLL_MS,
   checkOptionalUtr,
   formatExactInr,
@@ -162,9 +163,12 @@ function PayScreen({
   const [notOpened, setNotOpened] = useState<UpiApp | null>(null);
   const [returned, setReturned] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [submittingPaid, setSubmittingPaid] = useState(false);
   const launchedRef = useRef(false);
   const paidBtnRef = useRef<HTMLButtonElement>(null);
   const amount = formatExactInr(c.amountInr);
+  const holdExpired = left === 0 && !submittingPaid;
+  const isUrgent = left !== null && left > 0 && left <= 60;
 
   useEffect(() => setAndroid(isAndroidUserAgent(navigator.userAgent)), []);
   const appGrid = variant === "applaunch" && android && Boolean(c.payee);
@@ -203,13 +207,17 @@ function PayScreen({
   }, []);
 
   function launch(app: UpiApp) {
-    if (!c.payee) return;
+    if (!c.payee || holdExpired) return;
     // Same tap: copy the UPI ID first, then open the app. The URL carries no payment data.
     copyText(c.payee.upiId);
     window.sessionStorage.setItem(LAUNCH_APP_KEY, app);
     setNotOpened(null);
     launchedRef.current = true;
     window.location.assign(buildIntentLaunchUrl(app, launchMethod, fallbackUrlFor(window.location.href, APP_NOT_OPENED_HASH)));
+  }
+
+  if (holdExpired) {
+    return <EndedScreen checkout={{ ...c, state: "EXPIRED" }} />;
   }
 
   return (
@@ -228,8 +236,39 @@ function PayScreen({
           </p>
         ) : null}
         {left !== null ? (
-          <p className="mt-2 text-xs font-semibold text-[#5e6473]">
-            Held for you for <span className="font-mono font-bold text-[#111319]" data-testid="pay-hold-timer">{formatClock(left)}</span>
+          <div
+            role="timer"
+            aria-live={isUrgent ? "assertive" : "polite"}
+            data-testid="pay-hold-banner"
+            data-urgent={isUrgent ? "true" : "false"}
+            className={`mx-auto mt-3 inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              isUrgent
+                ? "border-red-400 bg-red-100 text-red-900"
+                : "border-red-200 bg-red-50 text-red-700"
+            }`}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
+            <span>{isUrgent ? "Hurry, expires in" : "Held for you"}</span>
+            <span className="font-mono text-sm font-extrabold tabular-nums" data-testid="pay-hold-timer">
+              {formatClock(left)}
+            </span>
+          </div>
+        ) : null}
+        {isUrgent ? (
+          <p className="mt-1.5 text-xs font-semibold text-red-700" data-testid="pay-hold-urgent">
+            Less than 1 minute left — complete payment and tap I&apos;ve paid now.
           </p>
         ) : null}
       </div>
@@ -300,9 +339,9 @@ function PayScreen({
           ) : null}
 
           {formOpen ? (
-            <PaidForm checkout={c} onDone={onChanged} />
+            <PaidForm checkout={c} onDone={onChanged} onBusyChange={setSubmittingPaid} />
           ) : (
-            <PrimaryButton ref={paidBtnRef} onClick={() => setFormOpen(true)} data-testid="pay-ive-paid">
+            <PrimaryButton ref={paidBtnRef} disabled={holdExpired} onClick={() => setFormOpen(true)} data-testid="pay-ive-paid">
               I&apos;ve paid
             </PrimaryButton>
           )}
@@ -312,7 +351,15 @@ function PayScreen({
   );
 }
 
-function PaidForm({ checkout: c, onDone }: { checkout: CheckoutView; onDone: () => Promise<void> }) {
+function PaidForm({
+  checkout: c,
+  onDone,
+  onBusyChange
+}: {
+  checkout: CheckoutView;
+  onDone: () => Promise<void>;
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const [payerName, setPayerName] = useState("");
   const [utr, setUtr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -323,9 +370,16 @@ function PaidForm({ checkout: c, onDone }: { checkout: CheckoutView; onDone: () 
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    if (c.holdExpiresAt && Date.parse(c.holdExpiresAt) <= Date.now()) {
+      setError("Your reservation hold expired. Please restart checkout.");
+      await onDone();
+      return;
+    }
     if (payerName.trim().length < 2) return setError("Enter the name on your UPI account.");
     if (utrCheck.error) return setError(utrCheck.error);
     setBusy(true);
+    onBusyChange?.(true);
     setError(null);
     try {
       const res = await fetch(`/api/checkout/${c.kind}/${encodeURIComponent(c.id)}/paid`, {
@@ -339,6 +393,7 @@ function PaidForm({ checkout: c, onDone }: { checkout: CheckoutView; onDone: () 
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send. Try again.");
       setBusy(false);
+      onBusyChange?.(false);
     }
   }
 
@@ -423,14 +478,17 @@ function EndedScreen({ checkout: c }: { checkout: CheckoutView }) {
           body: `${c.rejectionReason ? `Reason: ${c.rejectionReason}. ` : ""}Your ${noun} went back on sale. If money left your account, contact the organiser with reference ${c.referenceCode}.`
         }
       : c.state === "EXPIRED"
-        ? { title: "Your hold ran out", body: `You didn't tap "I've paid" within 30 minutes, so the ${noun} went back on sale.` }
+        ? {
+            title: "Your hold ran out",
+            body: `You didn't tap "I've paid" within ${CHECKOUT_HOLD_MINUTES} minutes, so the ${noun} went back on sale.`
+          }
         : { title: "This booking was cancelled", body: `Reference ${c.referenceCode}.` };
   return (
     <ScreenCard testId={`checkout-${c.state.toLowerCase()}`}>
       <h1 className="text-xl font-extrabold text-[#111319]" data-testid="ended-title">{copy.title}</h1>
       <p className="text-sm text-[#5e6473]" data-testid="ended-body">{copy.body}</p>
       <Link href={c.retryHref} data-primary="true" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white" data-testid="retry-btn">
-        Try again
+        {c.state === "EXPIRED" ? "Restart checkout" : "Try again"}
       </Link>
       <SecondaryButton className="w-full" onClick={() => window.location.assign("/bookings")}>
         My bookings

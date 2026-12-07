@@ -1064,7 +1064,7 @@ export interface WorkspaceOption {
   key: string;
   role: AppRole;
   label: string;
-  path: "/account" | "/admin" | "/organiser" | "/venue-portal" | "/staff" | "/promoter";
+  path: "/account" | "/bookings" | "/admin" | "/organiser" | "/venue-portal" | "/staff" | "/promoter";
   organizationId: string | null;
   organizationName?: string | null;
   venueSlug: string | null;
