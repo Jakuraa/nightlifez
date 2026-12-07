@@ -541,6 +541,12 @@ CREATE TABLE IF NOT EXISTS notifications (
   is_read BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- Tenant scoping for untargeted notifications (audit F1): organiser rows carry
+-- buyer names, amounts and UTRs and must only reach that organisation's team.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS organization_id TEXT;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS is_broadcast BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_notifications_org ON notifications (organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications (user_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS feature_flags (
   key TEXT PRIMARY KEY,
@@ -1079,7 +1085,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-05-phase1-direct-upi-v1";
+export const SCHEMA_VERSION = "nlz-2026-12-07-notification-tenancy-v1";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;

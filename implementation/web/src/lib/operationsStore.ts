@@ -6,6 +6,7 @@ import {
   evaluateTicketScanEligibility,
   featureFlagSchema,
   inviteStaffSchema,
+  isPlatformRole,
   moderationActionSchema,
   offlineScanSyncSchema,
   settlementCreateSchema,
@@ -1597,6 +1598,9 @@ export async function moderateTarget(
     }
     const before = { status: user.status };
     user.status = input.decision === "SUSPEND" ? "SUSPENDED" : "ACTIVE";
+    if (user.status === "SUSPENDED") {
+      store.sessions = store.sessions.filter((s) => s.userId !== user.id);
+    }
     await recordAuditLog({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -1648,6 +1652,10 @@ export async function moderateTarget(
       }
 
       await client.query("UPDATE users SET status = $2 WHERE id = $1", [input.targetId, nextStatus]);
+      if (nextStatus === "SUSPENDED") {
+        // Suspension takes effect immediately on every device.
+        await client.query("DELETE FROM sessions WHERE user_id = $1", [input.targetId]);
+      }
       await recordAuditLog(
         {
           actorUserId: actor.id,
@@ -1891,14 +1899,65 @@ export async function upsertFeatureFlag(
   return flags.find((f) => f.key === input.key)!;
 }
 
-export async function listNotifications(userId?: string | null): Promise<PlatformNotification[]> {
+type NotificationReaderAssignment = Pick<RoleAssignmentRecord, "role" | "organizationId" | "eventId">;
+
+/**
+ * Who may read an untargeted (user_id NULL) notification:
+ *  - admin broadcasts (is_broadcast): everyone holding a role of that audience
+ *  - ORGANISER rows tagged with an organisation: that org's org-wide
+ *    organiser_owner / organiser_admin only (they carry buyer names, amounts, UTRs)
+ *  - anything else (guest USER rows, legacy untagged organiser rows): nobody here;
+ *    the platform feed (listPlatformNotifications) still shows them to admins.
+ * Anonymous callers get nothing (previously: every row).
+ */
+function notificationAudienceForReader(assignments: readonly NotificationReaderAssignment[]) {
+  const orgTeamOrgIds = assignments
+    .filter((a) => (a.role === "organiser_owner" || a.role === "organiser_admin") && a.organizationId && !a.eventId)
+    .map((a) => a.organizationId as string);
+  return {
+    orgTeamOrgIds: [...new Set(orgTeamOrgIds)],
+    isOrganiser: assignments.some((a) => ["organiser_owner", "organiser_admin", "event_manager", "venue_manager"].includes(a.role)),
+    isStaff: assignments.some((a) => ["box_office", "checkin_staff"].includes(a.role)),
+    isPlatform: assignments.some((a) => isPlatformRole(a.role))
+  };
+}
+
+export async function listNotifications(
+  userId?: string | null,
+  assignments: readonly NotificationReaderAssignment[] = []
+): Promise<PlatformNotification[]> {
+  if (!userId) return [];
+  const who = notificationAudienceForReader(assignments);
   const pool = getPool();
   if (!pool) {
-    return getMemoryStore().notifications.filter((n) => !n.userId || (userId && n.userId === userId));
+    return getMemoryStore()
+      .notifications.filter((n) => {
+        if (n.userId) return n.userId === userId;
+        if (n.isBroadcast) {
+          return (
+            n.audience === "USER" ||
+            (n.audience === "ORGANISER" && who.isOrganiser) ||
+            (n.audience === "STAFF" && who.isStaff) ||
+            (n.audience === "PLATFORM" && who.isPlatform)
+          );
+        }
+        return n.audience === "ORGANISER" && Boolean(n.organizationId) && who.orgTeamOrgIds.includes(n.organizationId!);
+      })
+      .slice(0, 50);
   }
-  const res = userId
-    ? await pool.query("SELECT * FROM notifications WHERE user_id IS NULL OR user_id = $1 ORDER BY created_at DESC LIMIT 50", [userId])
-    : await pool.query("SELECT * FROM notifications ORDER BY created_at DESC LIMIT 50");
+  const res = await pool.query(
+    `SELECT * FROM notifications
+     WHERE user_id = $1
+        OR (user_id IS NULL AND is_broadcast = TRUE AND (
+              audience = 'USER'
+           OR (audience = 'ORGANISER' AND $3::boolean)
+           OR (audience = 'STAFF' AND $4::boolean)
+           OR (audience = 'PLATFORM' AND $5::boolean)))
+        OR (user_id IS NULL AND is_broadcast = FALSE AND audience = 'ORGANISER'
+            AND organization_id = ANY($2::text[]))
+     ORDER BY created_at DESC LIMIT 50`,
+    [userId, who.orgTeamOrgIds, who.isOrganiser, who.isStaff, who.isPlatform]
+  );
   return res.rows.map((r) => ({
     id: String(r.id),
     userId: r.user_id ? String(r.user_id) : null,
@@ -1907,6 +1966,27 @@ export async function listNotifications(userId?: string | null): Promise<Platfor
     body: String(r.body),
     kind: r.kind as PlatformNotification["kind"],
     isRead: Boolean(r.is_read),
+    organizationId: r.organization_id ? String(r.organization_id) : null,
+    isBroadcast: Boolean(r.is_broadcast),
+    createdAt: new Date(String(r.created_at)).toISOString()
+  }));
+}
+
+/** Platform-wide feed. Callers must already hold a platform permission (admin overview). */
+export async function listPlatformNotifications(): Promise<PlatformNotification[]> {
+  const pool = getPool();
+  if (!pool) return getMemoryStore().notifications.slice(0, 50);
+  const res = await pool.query("SELECT * FROM notifications ORDER BY created_at DESC LIMIT 50");
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    userId: r.user_id ? String(r.user_id) : null,
+    audience: r.audience as PlatformNotification["audience"],
+    title: String(r.title),
+    body: String(r.body),
+    kind: r.kind as PlatformNotification["kind"],
+    isRead: Boolean(r.is_read),
+    organizationId: r.organization_id ? String(r.organization_id) : null,
+    isBroadcast: Boolean(r.is_broadcast),
     createdAt: new Date(String(r.created_at)).toISOString()
   }));
 }
@@ -1923,6 +2003,7 @@ export async function broadcastNotification(
     title: input.title,
     body: input.body,
     kind: input.kind,
+    isBroadcast: !input.userId,
     isRead: false,
     createdAt: new Date().toISOString()
   };
@@ -1931,9 +2012,9 @@ export async function broadcastNotification(
     getMemoryStore().notifications.unshift(notif);
   } else {
     await pool.query(
-      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7)`,
-      [notif.id, notif.userId, notif.audience, notif.title, notif.body, notif.kind, notif.createdAt]
+      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at, is_broadcast)
+       VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7,$8)`,
+      [notif.id, notif.userId, notif.audience, notif.title, notif.body, notif.kind, notif.createdAt, notif.isBroadcast]
     );
   }
   await recordAuditLog({

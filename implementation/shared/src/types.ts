@@ -1207,6 +1207,10 @@ export interface PlatformNotification {
   id: string;
   userId: string | null;
   audience: "USER" | "ORGANISER" | "STAFF" | "PLATFORM";
+  /** Tenant of an untargeted ORGANISER row; only that org's team may read it. */
+  organizationId?: string | null;
+  /** Admin broadcast (content-free platform announcement) to a whole audience. */
+  isBroadcast?: boolean;
   title: string;
   body: string;
   kind: "BOOKING" | "REMINDER" | "SYSTEM" | "OPERATIONS";

@@ -18,7 +18,7 @@ export async function GET(request: Request) {
 
   const auth = assertAuthorized(session, "staff:tickets:lookup", {
     eventId: detail.event.id,
-    organizationId: detail.event.organizationId ?? undefined,
+    organizationId: detail.event.organizationId ?? null,
     venueSlug: detail.event.venueSlug
   });
   if (!auth.ok) return auth.response;

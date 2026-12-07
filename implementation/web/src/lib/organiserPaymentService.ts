@@ -425,7 +425,7 @@ export interface PaymentVerificationActor {
 
 function assertPaymentManagePermission(actor: PaymentVerificationActor, organizationId: string | null | undefined): void {
   if (actor.roleAssignments && actor.roleAssignments.length > 0) {
-    if (!hasPermission(actor.roleAssignments, "org:payments:manage", { organizationId: organizationId ?? undefined })) {
+    if (!hasPermission(actor.roleAssignments, "org:payments:manage", { organizationId: organizationId ?? null })) {
       throw new Error("Forbidden: missing org:payments:manage permission for this organization.");
     }
     return;
@@ -478,6 +478,7 @@ export async function submitAttendeeUpiClaim(
       id: `ntf_${crypto.randomUUID().slice(0, 10)}`,
       userId: null,
       audience: "ORGANISER",
+      organizationId: booking.organizationId ?? null,
       title: `UPI claim submitted: ${booking.referenceCode}`,
       body: `${booking.attendeeName} marked ₹${booking.totalInr} as paid${
         booking.paymentSubmittedRef ? ` (Ref: ${booking.paymentSubmittedRef})` : ""
@@ -547,15 +548,16 @@ export async function submitAttendeeUpiClaim(
       [bookingId, nowIso, submittedRef]
     );
     await client.query(
-      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at)
-       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4)`,
+      `INSERT INTO notifications (id, user_id, audience, title, body, kind, is_read, created_at, organization_id)
+       VALUES ($1,NULL,'ORGANISER',$2,$3,'BOOKING',FALSE,$4,$5)`,
       [
         `ntf_${crypto.randomUUID().slice(0, 10)}`,
         `UPI claim submitted: ${String(row.reference_code)}`,
         `${input.payerName ?? String(row.attendee_name)} marked ₹${Number(row.total_inr)} as paid${
           submittedRef ? ` (Ref: ${submittedRef})` : ""
         }. Verify credit in your UPI app before approving.`,
-        nowIso
+        nowIso,
+        orgId || null
       ]
     );
     eventIdForReload = String(row.event_id);

@@ -7,7 +7,7 @@ import {
   getPlatformKpis,
   listFeatureFlags,
   listLedgerEntries,
-  listNotifications,
+  listPlatformNotifications,
   listOrganizations,
   listSettlements,
   listSupportCases
@@ -67,7 +67,7 @@ export async function GET(request: Request) {
     canSettlements ? listSettlements() : Promise.resolve([]),
     canSupport ? listSupportCases() : Promise.resolve([]),
     canFlags ? listFeatureFlags() : Promise.resolve([]),
-    listNotifications(session.user!.id),
+    listPlatformNotifications(),
     canAudit ? listAuditLogs(80) : Promise.resolve([])
   ]);
 

@@ -335,7 +335,11 @@ export async function getSessionByToken(token: string | null): Promise<AuthSessi
     const found = store.users.find((u) => u.id === ses.userId);
     if (!found) return { user: null, assignments: [], roles: [] };
     const { passwordHash: _ignored, ...user } = found;
-    const assignments = store.roleAssignments.filter((r) => r.userId === user.id);
+    // A suspended account keeps its identity (so the UI can explain the
+    // suspension) but carries no role assignments: routes that call
+    // hasPermission() directly must fail closed, not only assertAuthorized().
+    const assignments =
+      user.status === "SUSPENDED" ? [] : store.roleAssignments.filter((r) => r.userId === user.id);
     const orgMap = new Map(store.organizations.map((o) => [o.id, o.name]));
     const { workspaces, defaultWorkspacePath } = resolveWorkspaces(assignments, orgMap);
     return { user, assignments, roles: extractRolesFromAssignments(assignments), workspaces, defaultWorkspacePath };
@@ -356,7 +360,8 @@ export async function getSessionByToken(token: string | null): Promise<AuthSessi
     pool.query("SELECT id, name FROM organizations")
   ]);
 
-  let assignments = raRes.rows.map(mapRoleRow);
+  // Suspended: identity only, no privileges (see memory branch above).
+  let assignments = user.status === "SUSPENDED" ? [] : raRes.rows.map(mapRoleRow);
   if (
     user.phoneVerifiedAt &&
     user.status !== "SUSPENDED" &&

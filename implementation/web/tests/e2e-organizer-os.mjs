@@ -8,6 +8,21 @@ import { launchPortableChromium } from "./e2e-browser.mjs";
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3100";
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR || "";
+// Vercel-protected Preview: a temporary share link (never committed) sets the
+// deployment-access cookie for each browser context. Unset for local runs.
+const SHARE_URL = process.env.E2E_VERCEL_SHARE_URL?.trim() || "";
+const UI_TIMEOUT = SHARE_URL ? 45000 : 10000; // remote Preview: cold functions + remote DB
+
+async function newShareContext(browser, opts) {
+  const ctx = await browser.newContext(opts);
+  ctx.setDefaultNavigationTimeout(60000); // remote Previews can cold-start functions
+  if (SHARE_URL) {
+    const p = await ctx.newPage();
+    await p.goto(SHARE_URL, { waitUntil: "domcontentloaded" });
+    await p.close();
+  }
+  return ctx;
+}
 
 async function saveShot(page, filename) {
   if (!SCREENSHOT_DIR) return;
@@ -22,7 +37,7 @@ async function loginWithPhoneOtp(page, phone) {
   const syntheticOtp = await page.getByTestId("preview-synthetic-otp").innerText();
   await page.locator("#nlz-otp-input").fill(syntheticOtp.trim());
   await page.getByRole("button", { name: "Verify & Continue", exact: true }).click();
-  await page.getByText(/Sign Out/i).waitFor({ timeout: 10000 });
+  await page.getByText(/Sign Out/i).waitFor({ timeout: UI_TIMEOUT });
 }
 
 async function runOrganizerOsE2E() {
@@ -35,11 +50,12 @@ async function runOrganizerOsE2E() {
 
   try {
     // 1. Organiser (Meera Nair) signs in & opens Organizer OS Command Centre
-    const orgCtx = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+    const orgCtx = await newShareContext(browser, { viewport: { width: 1366, height: 860 } });
     const orgPage = await orgCtx.newPage();
     await loginWithPhoneOtp(orgPage, "9876500005");
-    await orgPage.goto(`${BASE_URL}/organiser`, { waitUntil: "networkidle" });
-    await orgPage.getByText(/Total Gross Ticket Sales/i).waitFor({ timeout: 10000 });
+    // Pin the workspace: personas may administer more than one org (e.g. on a shared Preview DB).
+    await orgPage.goto(`${BASE_URL}/organiser?org=org-nightlifez-originals`, { waitUntil: "networkidle" });
+    await orgPage.getByText(/Total Gross Ticket Sales/i).waitFor({ timeout: UI_TIMEOUT });
     await saveShot(orgPage, "os-command-centre.png");
 
     // 2. Enable Direct UPI in Payments panel
@@ -49,7 +65,7 @@ async function runOrganizerOsE2E() {
     await orgPage.getByLabel(/Payee Display Name/i).fill("Nightlifez Organizer OS");
     await orgPage.getByLabel(/Payment Instructions for Attendees/i).fill("Include reference in UPI note.");
     await orgPage.getByRole("button", { name: /Save Payment Settings/i }).click();
-    await orgPage.getByText(/Direct UPI settings saved/i).waitFor({ timeout: 10000 });
+    await orgPage.getByText(/Direct UPI settings saved/i).waitFor({ timeout: UI_TIMEOUT });
 
     // 3. Create & publish an event in Events tab
     await orgPage.getByRole("button", { name: "events", exact: true }).click();
@@ -60,7 +76,7 @@ async function runOrganizerOsE2E() {
     await orgPage.getByPlaceholder("INR").first().fill("1200");
     await orgPage.getByPlaceholder("Quota").first().fill("40");
     await orgPage.getByRole("button", { name: "Publish Event", exact: true }).click();
-    await orgPage.locator("div.font-extrabold", { hasText: eventTitle }).first().waitFor({ timeout: 10000 });
+    await orgPage.locator("div.font-extrabold", { hasText: eventTitle }).first().waitFor({ timeout: UI_TIMEOUT });
 
     // 4. Promoters & Influencers -> onboard QA promoter partner (+919876500012, holdDays=0, HYBRID 10% + ₹50)
     await orgPage.getByRole("button", { name: /promoters & influencers/i }).click();
@@ -72,14 +88,14 @@ async function runOrganizerOsE2E() {
     await orgPage.getByPlaceholder("Flat fee INR").fill("50");
     await orgPage.getByPlaceholder("Hold days (0 = instant)").fill("0");
     await orgPage.getByRole("button", { name: /Add Partner/i }).click();
-    await orgPage.getByText(new RegExp(`/r/${promoCode}`, "i")).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(new RegExp(`/r/${promoCode}`, "i")).first().waitFor({ timeout: UI_TIMEOUT });
 
     // 5. Campaign Studio -> create campaign, vanity link, coupon, and marketing asset
     await orgPage.getByRole("button", { name: /campaign studio/i }).click();
     await orgPage.getByPlaceholder(/Campaign name/i).fill(`Launch Wave ${uniq}`);
     await orgPage.getByPlaceholder("Budget INR").fill("25000");
     await orgPage.getByRole("button", { name: /Launch Campaign/i }).click();
-    await orgPage.getByText(new RegExp(`Launch Wave ${uniq}`, "i")).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(new RegExp(`Launch Wave ${uniq}`, "i")).first().waitFor({ timeout: UI_TIMEOUT });
 
     // Create vanity tracking link for newly created partner & event
     const linkSelect = orgPage.locator("form", { hasText: /2\. Generate Tracking/i }).locator("select");
@@ -91,7 +107,7 @@ async function runOrganizerOsE2E() {
     await linkSelect.nth(1).selectOption(evtOptVal);
     await orgPage.getByPlaceholder(/Vanity slug/i).fill(vanitySlug);
     await orgPage.getByRole("button", { name: "Create Referral Link", exact: true }).click();
-    await orgPage.getByText(new RegExp(`/r/${vanitySlug}`, "i")).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(new RegExp(`/r/${vanitySlug}`, "i")).first().waitFor({ timeout: UI_TIMEOUT });
 
     // Create promoter-linked coupon for that event
     const couponForm = orgPage.locator("form", { hasText: /3\. Promoter Coupon Code/i });
@@ -100,23 +116,23 @@ async function runOrganizerOsE2E() {
     await couponForm.getByPlaceholder(/Code \(KARAN15\)/i).fill(couponCode);
     await couponForm.getByPlaceholder(/Title \(15% Off\)/i).fill("Partner 10% VIP Drop");
     await couponForm.getByRole("button", { name: "Save Coupon Code", exact: true }).click();
-    await orgPage.getByText(new RegExp(couponCode, "i")).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(new RegExp(couponCode, "i")).first().waitFor({ timeout: UI_TIMEOUT });
 
     // Create approved marketing kit copy
     await orgPage.getByPlaceholder(/Asset title/i).fill(`Story Caption ${uniq}`);
     await orgPage.getByPlaceholder(/Approved promotional copy/i).fill(`Use /r/${vanitySlug} + ${couponCode} for 10% off!`);
     await orgPage.getByRole("button", { name: "Add to Asset Library", exact: true }).click();
-    await orgPage.getByText(/Marketing kit asset published/i).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(/Marketing kit asset published/i).first().waitFor({ timeout: UI_TIMEOUT });
     await saveShot(orgPage, "os-campaign-studio.png");
 
     // 6. Promoter Self-Service Portal (/promoter) verification & zero-PII check
-    const promoCtx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const promoCtx = await newShareContext(browser, { viewport: { width: 1280, height: 860 } });
     const promoPage = await promoCtx.newPage();
     await loginWithPhoneOtp(promoPage, "9876500012");
     await promoPage.goto(`${BASE_URL}/promoter`, { waitUntil: "networkidle" });
-    await promoPage.getByText(new RegExp(promoCode, "i")).first().waitFor({ timeout: 10000 });
-    await promoPage.getByText(new RegExp(couponCode, "i")).first().waitFor({ timeout: 10000 });
-    await promoPage.getByText(new RegExp(`Story Caption ${uniq}`, "i")).first().waitFor({ timeout: 10000 });
+    await promoPage.getByText(new RegExp(promoCode, "i")).first().waitFor({ timeout: UI_TIMEOUT });
+    await promoPage.getByText(new RegExp(couponCode, "i")).first().waitFor({ timeout: UI_TIMEOUT });
+    await promoPage.getByText(new RegExp(`Story Caption ${uniq}`, "i")).first().waitFor({ timeout: UI_TIMEOUT });
 
     // Promoter must be denied /api/organiser/overview (403)
     const forbiddenOrgApi = await promoPage.request.get(`${BASE_URL}/api/organiser/overview`);
@@ -125,7 +141,7 @@ async function runOrganizerOsE2E() {
     await saveShot(promoPage, "os-promoter-portal.png");
 
     // 7. Attendee clicks /r/<vanitySlug> referral link -> lands on event page with cookies set -> books with coupon + Direct UPI
-    const attCtx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const attCtx = await newShareContext(browser, { viewport: { width: 1280, height: 860 } });
     const attPage = await attCtx.newPage();
     await attPage.goto(`${BASE_URL}/r/${vanitySlug}`, { waitUntil: "networkidle" });
     assert.ok(attPage.url().includes(`/events/`), "Expected /r/ redirect to event page");
@@ -162,11 +178,11 @@ async function runOrganizerOsE2E() {
     await orgPage.getByRole("button", { name: /^payments$/i }).click();
     await orgPage.getByTestId("inbox-search").fill(`UTROS${uniq}8899`);
     const row = orgPage.locator(`[data-testid="inbox-row"][data-ref="${referenceCode}"]`);
-    await row.waitFor({ timeout: 10000 });
+    await row.waitFor({ timeout: UI_TIMEOUT });
     await row.getByTestId("inbox-open").click();
     await orgPage.getByTestId("dialog-bank-confirm").check();
     await orgPage.getByTestId("dialog-approve").click();
-    await orgPage.getByText(new RegExp(`Verified .* for ${referenceCode}`, "i")).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(new RegExp(`Verified .* for ${referenceCode}`, "i")).first().waitFor({ timeout: UI_TIMEOUT });
 
     // 9. Verify DEMO_SANDBOX referral booking yields ₹0 extra payable commission
     const beforeDemoPortal = await (await promoPage.request.get(`${BASE_URL}/api/promoter/portal`)).json();
@@ -205,14 +221,14 @@ async function runOrganizerOsE2E() {
 
     // 11. Attendee CRM tab shows masked attendee email + segment pills
     await orgPage.getByRole("button", { name: /attendee crm/i }).click();
-    await orgPage.getByText(/Unified Attendee CRM/i).waitFor({ timeout: 10000 });
+    await orgPage.getByText(/Unified Attendee CRM/i).waitFor({ timeout: UI_TIMEOUT });
     await saveShot(orgPage, "os-crm.png");
 
     // 12. WhatsApp Comms tab: save DPDP opt-in, queue & process due -> MUST show SIMULATED_SANDBOX
     await orgPage.getByRole("button", { name: /whatsapp & comms/i }).click();
     await orgPage.getByPlaceholder("Phone (+919876543210)").fill("+919811223344");
     await orgPage.getByRole("button", { name: /Save Consent Preference/i }).click();
-    await orgPage.getByText(/DPDP consent updated/i).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(/DPDP consent updated/i).first().waitFor({ timeout: UI_TIMEOUT });
 
     const commsForm = orgPage.locator("form", { hasText: /Schedule \/ Send WhatsApp/i });
     await commsForm.locator("select").first().selectOption("MARKETING");
@@ -221,7 +237,7 @@ async function runOrganizerOsE2E() {
     await commsForm.getByPlaceholder("Phone (+91...)").fill("+919811223344");
     await commsForm.locator("textarea").fill(`Gates open at 8 PM for ${eventTitle}!`);
     await commsForm.getByRole("button", { name: /Queue & Dispatch/i }).click();
-    await orgPage.getByText(/SIMULATED_SANDBOX/i).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(/SIMULATED_SANDBOX/i).first().waitFor({ timeout: UI_TIMEOUT });
     await saveShot(orgPage, "os-comms.png");
 
     // 13. Assign Check-in Staff (staff@nightlifez.test / 9876500007) to the new event & scan guest QR
@@ -233,9 +249,9 @@ async function runOrganizerOsE2E() {
         eventId: evtOptVal
       }
     });
-    assert.ok(inviteRes.ok(), "Expected staff assignment for new event to succeed");
+    assert.ok(inviteRes.ok(), `Expected staff assignment for new event to succeed (event ${evtOptVal}): ${inviteRes.status()} ${await inviteRes.text()}`);
 
-    const staffCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const staffCtx = await newShareContext(browser, { viewport: { width: 1280, height: 800 } });
     const staffPage = await staffCtx.newPage();
     await loginWithPhoneOtp(staffPage, "9876500007");
     await staffPage.goto(`${BASE_URL}/staff`, { waitUntil: "networkidle" });
@@ -263,7 +279,7 @@ async function runOrganizerOsE2E() {
     // 14. Analytics & Reports reflects check-in + revenue + promoter attendance
     await orgPage.getByRole("button", { name: /analytics & reports/i }).click();
     await orgPage.getByRole("button", { name: /Event & Tier Tables/i }).click();
-    await orgPage.getByText(/Event & Tier Sell-Through/i).waitFor({ timeout: 10000 });
+    await orgPage.getByText(/Event & Tier Sell-Through/i).waitFor({ timeout: UI_TIMEOUT });
     await saveShot(orgPage, "os-analytics.png");
 
     // 15. Finance records promoter payout in Promoters & Influencers tab
@@ -273,7 +289,7 @@ async function runOrganizerOsE2E() {
     await promCard.getByPlaceholder("Amount INR").fill("100");
     await promCard.getByPlaceholder("UPI / Bank Payout Ref").fill(`UTRE2EPAY_${uniq}`);
     await promCard.getByRole("button", { name: /Save Payout/i }).click();
-    await orgPage.getByText(new RegExp(`UTRE2EPAY_${uniq}`, "i")).first().waitFor({ timeout: 10000 });
+    await orgPage.getByText(new RegExp(`UTRE2EPAY_${uniq}`, "i")).first().waitFor({ timeout: UI_TIMEOUT });
     await saveShot(orgPage, "os-promoters.png");
 
     // 16. Cross-tenant isolation check (Meera requesting unauthorized org gets 403)
@@ -286,7 +302,7 @@ async function runOrganizerOsE2E() {
     await orgPage.getByRole("button", { name: /^payments$/i }).click();
     await orgPage.getByLabel(/Enable Direct UPI Payments at Checkout/i).uncheck();
     await orgPage.getByRole("button", { name: /Save Payment Settings/i }).click();
-    await orgPage.getByText(/Direct UPI settings saved/i).waitFor({ timeout: 10000 });
+    await orgPage.getByText(/Direct UPI settings saved/i).waitFor({ timeout: UI_TIMEOUT });
 
     console.log("PASS: All 21 Organizer OS + Promoter Portal E2E scenarios passed!");
   } finally {

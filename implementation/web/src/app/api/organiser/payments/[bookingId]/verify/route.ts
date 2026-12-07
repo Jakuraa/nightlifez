@@ -17,7 +17,7 @@ export async function POST(
   }
 
   const auth = assertAuthorized(session, "org:payments:manage", {
-    organizationId: target.organizationId ?? undefined
+    organizationId: target.organizationId ?? null
   });
   if (!auth.ok) return auth.response;
 

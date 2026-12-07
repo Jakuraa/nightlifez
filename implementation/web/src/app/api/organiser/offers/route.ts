@@ -16,7 +16,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Event not found." }, { status: 404 });
     }
     const auth = assertAuthorized(session, "org:offers:write", {
-      organizationId: detail.event.organizationId ?? undefined,
+      organizationId: detail.event.organizationId ?? null,
       eventId: detail.event.id
     });
     if (!auth.ok) return auth.response;

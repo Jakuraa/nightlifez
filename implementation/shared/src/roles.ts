@@ -354,6 +354,42 @@ export function assignmentMatchesScope(
   return true;
 }
 
+/**
+ * Privilege rank (lower = more privileged). Follows ALL_ELEVATED_ROLES order;
+ * "attendee" and unknown roles rank last. Used so that a principal's effective
+ * role is never reported as "attendee" while they hold an elevated role.
+ */
+export function rolePrivilegeRank(role: string): number {
+  const idx = (ALL_ELEVATED_ROLES as readonly string[]).indexOf(role);
+  return idx === -1 ? ALL_ELEVATED_ROLES.length : idx;
+}
+
+export function sortRolesByPrivilege<T extends string>(roles: readonly T[]): T[] {
+  return [...roles].sort((a, b) => rolePrivilegeRank(a) - rolePrivilegeRank(b));
+}
+
+/**
+ * The most privileged role among the principal's assignments that actually
+ * grants `permission` for `scope`. This is the role an audit record should name
+ * as the effective role of a privileged action. Null when nothing grants it.
+ */
+export function resolveGrantingRole(
+  assignments: readonly Pick<RoleAssignmentRecord, "role" | "organizationId" | "venueSlug" | "eventId">[],
+  permission: Permission,
+  scope?: RoleScope
+): AppRole | null {
+  let best: AppRole | null = null;
+  for (const assignment of assignments) {
+    const perms = ROLE_PERMISSIONS[assignment.role];
+    if (!perms || !perms.includes(permission)) continue;
+    if (!assignmentMatchesScope(assignment, scope)) continue;
+    if (best === null || rolePrivilegeRank(assignment.role) < rolePrivilegeRank(best)) {
+      best = assignment.role;
+    }
+  }
+  return best;
+}
+
 export function hasPermission(
   assignments: readonly Pick<RoleAssignmentRecord, "role" | "organizationId" | "venueSlug" | "eventId">[],
   permission: Permission,

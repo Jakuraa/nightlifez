@@ -15,7 +15,7 @@ export async function GET(
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }
   const auth = assertAuthorized(session, "org:guests:manage", {
-    organizationId: detail.event.organizationId ?? undefined,
+    organizationId: detail.event.organizationId ?? null,
     eventId: detail.event.id,
     venueSlug: detail.event.venueSlug
   });
@@ -39,7 +39,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }
   const auth = assertAuthorized(session, "org:guests:manage", {
-    organizationId: detail.event.organizationId ?? undefined,
+    organizationId: detail.event.organizationId ?? null,
     eventId: detail.event.id,
     venueSlug: detail.event.venueSlug
   });
