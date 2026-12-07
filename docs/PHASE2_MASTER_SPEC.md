@@ -165,7 +165,7 @@ leaking PII beyond what each role needs.
 
 **FR-B: search and management.**
 
-- **Search** by name, phone (any 4 or more digits), email, or booking/pass/trip reference code.
+- **Search** by name, email, or booking/pass/trip reference code (substring, case-insensitive); and by phone when the whole query is phone-shaped (digits, spaces, `+`, `-`, parentheses) with 4 or more digits, matched against the digits of the stored phone. A name query containing digits is not a phone search.
 - **Filters:**
   - date range on purchase creation;
   - event;

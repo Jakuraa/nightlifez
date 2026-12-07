@@ -196,6 +196,16 @@ function purchaseFilterSql(p: SqlParams, f: CrmFilters): string[] {
 }
 
 /** Search condition over alias `s` (name, email, reference, ≥4 phone digits). */
+/**
+ * Digits to match against normalised phones, or null. Only a query that is entirely phone-shaped
+ * (digits, spaces, +, -, parentheses) searches phones: "E2E 2024 VIP" must not phone-match "2224".
+ */
+export function phoneSearchDigits(q: string): string | null {
+  if (!/^[0-9\s+()-]+$/.test(q)) return null;
+  const digits = q.replace(/\D/g, "");
+  return digits.length >= 4 ? digits : null;
+}
+
 function searchSql(p: SqlParams, q: string): string {
   const like = p.add(`%${escapeLike(q)}%`);
   const parts = [
@@ -203,8 +213,8 @@ function searchSql(p: SqlParams, q: string): string {
     `s.contact_email ILIKE ${like}`,
     `s.reference_code ILIKE ${like}`
   ];
-  const digits = q.replace(/\D/g, "");
-  if (digits.length >= 4) {
+  const digits = phoneSearchDigits(q);
+  if (digits) {
     parts.push(`regexp_replace(COALESCE(s.contact_phone, ''), '[^0-9]', '', 'g') LIKE ${p.add(`%${digits}%`)}`);
   }
   return `(${parts.join(" OR ")})`;

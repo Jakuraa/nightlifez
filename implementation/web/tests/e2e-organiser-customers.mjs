@@ -143,6 +143,8 @@ async function run() {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await openCustomers(page);
       await page.getByTestId("customers-metrics").waitFor({ timeout: UI_TIMEOUT });
+      const top = await page.getByTestId("customers-panel").evaluate((el) => el.getBoundingClientRect().top);
+      assert.ok(top >= 0 && top < vp.height / 2, `${vp.name}: deep link scrolls the panel into view (top ${top})`);
       const mobile = vp.width < 768;
       const rowSel = mobile ? "customer-card" : "customer-row";
       assert.ok(await page.getByTestId("customers-export-customers").isVisible(), `${vp.name}: owner sees export`);

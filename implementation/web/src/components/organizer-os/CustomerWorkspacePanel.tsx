@@ -5,7 +5,7 @@
  * All filtering, masking and pagination happen on the server; this component only
  * renders what /api/organiser/customers* returns for the caller's role.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatInr, type Organization, type PulseEvent } from "@nightlifez/shared";
 
 type Json = Record<string, any>;
@@ -106,6 +106,15 @@ export function CustomerWorkspacePanel({ org, events }: { org: Organization; eve
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+
+  // Opened via /organiser?section=customers: on phones the tab bar pushes the panel below the
+  // fold, so bring it into view once.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("section") === "customers") {
+      panelRef.current?.scrollIntoView({ block: "start" });
+    }
+  }, []);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -214,7 +223,7 @@ export function CustomerWorkspacePanel({ org, events }: { org: Organization; eve
   const label = "block text-[11px] font-bold uppercase tracking-wide text-[#5e6473]";
 
   return (
-    <section className="space-y-4" data-testid="customers-panel">
+    <section ref={panelRef} className="scroll-mt-4 space-y-4" data-testid="customers-panel">
       <div className="rounded-2xl border border-[#e4e6f0] bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

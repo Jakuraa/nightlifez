@@ -7,6 +7,7 @@ import test from "node:test";
 import { ALL_ROLES, hasPermission, ROLE_PERMISSIONS, type AppRole } from "@nightlifez/shared";
 import { csvCell } from "../src/lib/csv.ts";
 import { parseCrmFilters } from "../src/lib/crmWorkspaceHttp.ts";
+import { phoneSearchDigits } from "../src/lib/crmWorkspaceService.ts";
 
 const ORG = "org-x";
 const can = (role: AppRole, perm: Parameters<typeof hasPermission>[1], eventId: string | null = null) =>
@@ -60,4 +61,12 @@ test("CSV guard neutralises formulas but keeps phone numbers", () => {
   assert.equal(csvCell("@SUM(A1)"), `"'@SUM(A1)"`);
   assert.equal(csvCell("+919876500001"), `"+919876500001"`);
   assert.equal(csvCell('a"b'), `"a""b"`);
+});
+
+test("search matches phones only for phone-shaped queries", () => {
+  assert.equal(phoneSearchDigits("+91 98765-00001"), "919876500001");
+  assert.equal(phoneSearchDigits("(0001)"), "0001");
+  assert.equal(phoneSearchDigits("123"), null, "under 4 digits");
+  assert.equal(phoneSearchDigits("E2E CRM 4f1234 Awaiting"), null, "names with digits are not phone searches");
+  assert.equal(phoneSearchDigits("Table 2024 VIP"), null);
 });

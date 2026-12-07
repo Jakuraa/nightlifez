@@ -108,8 +108,8 @@ Status: **done; awaiting owner review and decisions.** Full write-up:
 Status: **built; draft PR #23** (base `phase2/r1-perf-baseline`), commits 1042a26 (S1 fix +
 export audits), 055bd27 (feature), 1b688c7 (docs). Schema `nlz-2026-12-09-r2-crm-readmodel-v1`.
 
-- **Tests (local):** full serial PG suite 193 (191 pass, 2 skip, 0 fail), incl. r2-organiser-crm-pg
-  17/17 and r2-crm-permissions 3/3; unit 159 (143 pass, 16 skip); shared 39/39; build pass;
+- **Tests (local):** full serial PG suite 194 (192 pass, 2 skip, 0 fail), incl. r2-organiser-crm-pg
+  17/17 and r2-crm-permissions 4/4; unit 160 (144 pass, 16 skip); shared 39/39; build pass;
   e2e-organiser-customers 17 checks at 4 viewports (added to ci.yml); organizer-os 21; checkout
   gate 13/6/17. Scale (12k purchases / 4k customers): list 511 ms, metrics 867 ms, detail 368 ms.
 - **Security:** S1 (high, on main) cross-account phone disclosure in legacy CRM, fixed; S2/S3
