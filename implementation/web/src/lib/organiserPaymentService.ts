@@ -460,6 +460,13 @@ export async function submitAttendeeUpiClaim(
     if (booking.status !== "AWAITING_PAYMENT_VERIFICATION") {
       throw new Error(`Booking is in state ${booking.status} and cannot accept a UPI claim.`);
     }
+    if (
+      !booking.paymentSubmittedAt &&
+      booking.paymentExpiresAt &&
+      Date.parse(booking.paymentExpiresAt) <= Date.now()
+    ) {
+      throw new Error("Booking payment hold has expired. Please start a new checkout.");
+    }
     if (input.expectedAmountInr !== undefined && input.expectedAmountInr !== booking.totalInr) {
       throw new Error(`Amount mismatch: expected ₹${booking.totalInr}, got ₹${input.expectedAmountInr}.`);
     }
@@ -525,6 +532,13 @@ export async function submitAttendeeUpiClaim(
     }
     if (String(row.status) !== "AWAITING_PAYMENT_VERIFICATION") {
       throw new Error(`Booking is in state ${String(row.status)} and cannot accept a UPI claim.`);
+    }
+    if (
+      !row.payment_submitted_at &&
+      row.payment_expires_at &&
+      new Date(String(row.payment_expires_at)).getTime() <= Date.now()
+    ) {
+      throw new Error("Booking payment hold has expired. Please start a new checkout.");
     }
     if (input.expectedAmountInr !== undefined && input.expectedAmountInr !== Number(row.total_inr)) {
       throw new Error(`Amount mismatch: expected ₹${Number(row.total_inr)}, got ₹${input.expectedAmountInr}.`);

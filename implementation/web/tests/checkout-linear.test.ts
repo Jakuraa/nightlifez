@@ -163,7 +163,8 @@ test("ticket: hold → pay view (exact server amount) → I've paid → waiting 
   assert.equal(pay.payee?.upiId, UPI_ID);
   assert.ok(pay.holdExpiresAt);
   const holdMs = new Date(pay.holdExpiresAt!).getTime() - Date.now();
-  assert.ok(holdMs > CHECKOUT_HOLD_MS - 60_000 && holdMs <= CHECKOUT_HOLD_MS + 1000, "30-minute hold");
+  assert.equal(CHECKOUT_HOLD_MS, 5 * 60 * 1000, "checkout hold must be 5 minutes");
+  assert.ok(holdMs > CHECKOUT_HOLD_MS - 60_000 && holdMs <= CHECKOUT_HOLD_MS + 1000, "5-minute hold");
 
   await assert.rejects(() => submitCheckoutPaid("ticket", booking.id, { utr: "634094802760" }, viewer("usr-linear-1")), /name on your UPI account/i);
   await assert.rejects(() => submitCheckoutPaid("ticket", booking.id, { payerName: "Asha K" }, viewer("usr-someone-else")), /Not found/);

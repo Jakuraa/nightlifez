@@ -811,6 +811,8 @@ function mapPlanRow(r: Record<string, unknown>, links: MembershipAccessLink[] = 
     id: String(r.id),
     organizationId: String(r.organization_id),
     organizationName: r.org_name ? String(r.org_name) : undefined,
+    organizationSlug: r.org_slug ? String(r.org_slug) : null,
+    organizationLogoUrl: r.org_logo_url ? String(r.org_logo_url) : null,
     slug: String(r.slug),
     name: String(r.name),
     description: String(r.description),
@@ -853,7 +855,12 @@ function mapMembershipRow(
     planName: r.plan_name ? String(r.plan_name) : undefined,
     planCategory: r.plan_category ? String(r.plan_category) : undefined,
     planColourTag: r.plan_colour_tag ? String(r.plan_colour_tag) : undefined,
+    planDurationDays: r.plan_duration_days !== null && r.plan_duration_days !== undefined ? Number(r.plan_duration_days) : null,
+    planPerks: Array.isArray(r.plan_perks_json) ? r.plan_perks_json.map(String) : undefined,
     organizationId: String(r.organization_id),
+    organizationName: r.org_name ? String(r.org_name) : undefined,
+    organizationSlug: r.org_slug ? String(r.org_slug) : null,
+    organizationLogoUrl: r.org_logo_url ? String(r.org_logo_url) : null,
     userId: r.user_id ? String(r.user_id) : null,
     referenceCode: String(r.reference_code),
     passCode: r.pass_code ? String(r.pass_code) : null,
@@ -895,16 +902,19 @@ export async function listActiveMembershipPlans(filters?: {
       })
       .map(({ privateInviteUrl: _hidden, accessLinks: _hiddenLinks, ...rest }) => {
         const prof = store.organiserPaymentProfiles.find((pp) => pp.organizationId === rest.organizationId);
+        const org = store.organizations.find((o) => o.id === rest.organizationId);
         return {
           ...rest,
-          organizationName: store.organizations.find((o) => o.id === rest.organizationId)?.name,
+          organizationName: org?.name,
+          organizationSlug: org?.slug ?? null,
+          organizationLogoUrl: org?.coverArtworkUrl ?? null,
           directUpiConfigured: Boolean(prof?.upiEnabled && prof?.upiId && prof?.payeeDisplayName)
         };
       });
   }
   await ensureSchemaBootstrapped(pool);
   const res = await pool.query(
-    `SELECT mp.*, o.name AS org_name,
+    `SELECT mp.*, o.name AS org_name, o.slug AS org_slug, o.cover_artwork_url AS org_logo_url,
             COALESCE(opp.upi_enabled AND opp.upi_id IS NOT NULL AND opp.payee_display_name IS NOT NULL, FALSE) AS direct_upi_configured
      FROM membership_plans mp
      LEFT JOIN organizations o ON o.id = mp.organization_id
@@ -1545,6 +1555,7 @@ export async function listUserMemberships(params: {
   userId: string;
   phone?: string | null;
 }): Promise<MembershipRecord[]> {
+  await expireStalePassRequests();
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
@@ -1552,6 +1563,7 @@ export async function listUserMemberships(params: {
       .filter((m) => m.userId === params.userId || (params.phone && m.memberPhone === params.phone))
       .map((m) => {
         const plan = store.membershipPlans.find((p) => p.id === m.planId);
+        const org = store.organizations.find((o) => o.id === m.organizationId);
         const links = store.membershipAccessLinks.filter((l) => l.planId === m.planId);
         const isExpired = m.expiresAt ? new Date(m.expiresAt).getTime() < Date.now() : false;
         const isRevoked = Boolean(m.revokedAt);
@@ -1563,6 +1575,11 @@ export async function listUserMemberships(params: {
           planName: plan?.name,
           planCategory: plan?.category,
           planColourTag: plan?.colourTag,
+          planDurationDays: plan?.durationDays ?? null,
+          planPerks: plan?.perks,
+          organizationName: org?.name,
+          organizationSlug: org?.slug ?? null,
+          organizationLogoUrl: org?.coverArtworkUrl ?? null,
           accessLinks: activeLinks,
           privateInviteUrl: status === "ACTIVE" ? activeLinks[0]?.inviteUrl ?? plan?.privateInviteUrl ?? null : null
         };
@@ -1572,9 +1589,12 @@ export async function listUserMemberships(params: {
   await ensureSchemaBootstrapped(pool);
   const [memRes, linksRes] = await Promise.all([
     pool.query(
-      `SELECT m.*, mp.name AS plan_name, mp.category AS plan_category, mp.colour_tag AS plan_colour_tag, mp.private_invite_url
+      `SELECT m.*, mp.name AS plan_name, mp.category AS plan_category, mp.colour_tag AS plan_colour_tag,
+              mp.duration_days AS plan_duration_days, mp.perks_json AS plan_perks_json, mp.private_invite_url,
+              o.name AS org_name, o.slug AS org_slug, o.cover_artwork_url AS org_logo_url
        FROM memberships m
        JOIN membership_plans mp ON mp.id = m.plan_id
+       LEFT JOIN organizations o ON o.id = m.organization_id
        WHERE m.user_id = $1 OR ($2::text IS NOT NULL AND m.member_phone = $2)
        ORDER BY m.created_at DESC`,
       [params.userId, params.phone ?? null]
@@ -1632,6 +1652,13 @@ export async function submitMembershipUpiClaim(
     if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(m.status) || m.revokedAt) {
       throw new Error(`Exclusive Access pass is in state ${m.status} and cannot accept a UPI claim.`);
     }
+    if (
+      m.status === "PENDING_PAYMENT" &&
+      !m.paymentSubmittedAt &&
+      Date.parse(m.createdAt) + CHECKOUT_HOLD_MS <= Date.now()
+    ) {
+      throw new Error("Exclusive Access pass hold expired. Please start checkout again.");
+    }
     if (ref && findActiveUtrClaimInMemory(m.organizationId, ref, { kind: "EXCLUSIVE_ACCESS", id: m.id })) {
       throw new Error(DUPLICATE_UTR_MESSAGE);
     }
@@ -1674,6 +1701,13 @@ export async function submitMembershipUpiClaim(
     // Raw stored status (mapMembershipRow derives EXPIRED/REJECTED for display).
     if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(String(row.status)) || row.revoked_at) {
       throw new Error(`Exclusive Access pass is in state ${current.status} and cannot accept a UPI claim.`);
+    }
+    if (
+      String(row.status) === "PENDING_PAYMENT" &&
+      !row.payment_submitted_at &&
+      Date.parse(current.createdAt) + CHECKOUT_HOLD_MS <= Date.now()
+    ) {
+      throw new Error("Exclusive Access pass hold expired. Please start checkout again.");
     }
     if (ref) {
       await lockUtrForOrg(client, current.organizationId, ref);

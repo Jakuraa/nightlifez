@@ -80,8 +80,16 @@ export default function StaffScannerPage() {
       setAttendanceByEvent(json.attendanceByEvent ?? {});
       setCanBoxOfficeSell(Boolean(json.canBoxOfficeSell));
       if (json.events?.length > 0 && !selectedEventId) {
-        setSelectedEventId(json.events[0].id);
-        setWalkInTierId(json.events[0].tiers?.[0]?.id ?? "");
+        const urlEvent =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("event")
+            : null;
+        const matched = urlEvent
+          ? (json.events as PulseEvent[]).find((ev) => ev.id === urlEvent)
+          : null;
+        const chosen = matched ?? json.events[0];
+        setSelectedEventId(chosen.id);
+        setWalkInTierId(chosen.tiers?.[0]?.id ?? "");
       }
     } finally {
       setLoading(false);

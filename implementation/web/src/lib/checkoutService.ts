@@ -9,8 +9,9 @@ import {
   type CheckoutView
 } from "@nightlifez/shared";
 import { expireStalePassRequests, listUserMemberships, submitMembershipUpiClaim } from "./communityModulesService.ts";
+import { listOrganizations } from "./operationsStore.ts";
 import { buildOrgDirectUpiInstructions, expireStaleUpiBookings, submitAttendeeUpiClaim } from "./organiserPaymentService.ts";
-import { listBookings } from "./repository.ts";
+import { getEventDetail, listBookings } from "./repository.ts";
 import { APP_LAUNCH_METHODS_FOR_CHECKOUT, type AppLaunchMethod } from "./upiLaunch.ts";
 
 /**
@@ -67,6 +68,15 @@ async function ticketView(id: string, viewer: CheckoutViewer): Promise<{ view: C
   if (!b.userId || b.userId !== viewer.userId) return null;
   const state = eventCheckoutState(b);
   const fee = b.convenienceFeeInr + b.gstInr;
+  const [eventDetail, orgs] = await Promise.all([
+    getEventDetail(b.eventSlug).catch(() => null),
+    b.organizationId ? listOrganizations([b.organizationId]).catch(() => []) : Promise.resolve([])
+  ]);
+  const org = orgs[0] ?? null;
+  const event = eventDetail?.event ?? null;
+  const venue = eventDetail?.venue ?? null;
+  const totalQuantity = b.items.reduce((sum, it) => sum + it.quantity, 0);
+  const attendeeCount = b.attendees?.length || totalQuantity;
   const view: CheckoutView = {
     kind: "ticket",
     id: b.id,
@@ -93,7 +103,42 @@ async function ticketView(id: string, viewer: CheckoutViewer): Promise<{ view: C
           }))
         : [],
     accessLinks: [],
-    retryHref: `/events/${encodeURIComponent(b.eventSlug)}/book`
+    retryHref: `/events/${encodeURIComponent(b.eventSlug)}/book`,
+    details: {
+      artworkUrl: event?.artworkUrl ?? null,
+      category: event?.category ?? null,
+      organiser: org
+        ? {
+            name: org.name,
+            slug: org.slug,
+            logoUrl: org.coverArtworkUrl ?? null,
+            contactEmail: org.publicContactEmail ?? org.contactEmail ?? null,
+            contactPhone: org.publicContactPhone ?? null
+          }
+        : event?.organizerName
+        ? { name: event.organizerName, slug: null, logoUrl: null, contactEmail: null, contactPhone: null }
+        : null,
+      venue: {
+        name: venue?.name ?? b.venueName,
+        address: venue?.address ?? null,
+        slug: venue?.slug ?? event?.venueSlug ?? null
+      },
+      dateLabel: event?.dateLabel ?? b.dateLabel,
+      startsAt: event?.startsAt ?? null,
+      endsAt: event?.endsAt ?? null,
+      durationLabel: event?.durationLabel ?? null,
+      eventHref: `/events/${encodeURIComponent(b.eventSlug)}`,
+      quantity: totalQuantity,
+      attendeeCount,
+      paymentStatusLabel:
+        b.paymentMode === "DEMO_NO_CHARGE"
+          ? "Demo booking (no charge)"
+          : b.status === "CONFIRMED"
+          ? "Payment verified"
+          : b.paymentStatus ?? b.status,
+      paymentVerifiedAt: b.paymentVerifiedAt ?? null,
+      policies: event?.policies ?? []
+    }
   };
   return { view, organizationId: b.organizationId ?? null };
 }
@@ -105,6 +150,8 @@ async function passView(id: string, viewer: CheckoutViewer): Promise<{ view: Che
   if (!m) return null;
   const state = passCheckoutState(m);
   const amountInr = m.amountInr ?? 0;
+  const orgs = m.organizationId ? await listOrganizations([m.organizationId]).catch(() => []) : [];
+  const org = orgs[0] ?? null;
   const view: CheckoutView = {
     kind: "pass",
     id: m.id,
@@ -122,7 +169,28 @@ async function passView(id: string, viewer: CheckoutViewer): Promise<{ view: Che
         ? [{ code: m.passCode, label: m.planName ?? "Exclusive Access", qrToken: m.passCode, status: "ACTIVE" }]
         : [],
     accessLinks: state === "CONFIRMED" ? (m.accessLinks ?? []).map((l) => ({ label: l.label, url: l.inviteUrl })) : [],
-    retryHref: `/exclusive-access/join/${encodeURIComponent(m.planId)}`
+    retryHref: `/exclusive-access/join/${encodeURIComponent(m.planId)}`,
+    details: {
+      category: m.planCategory ?? "Exclusive Access",
+      organiser: org
+        ? {
+            name: org.name,
+            slug: org.slug,
+            logoUrl: org.coverArtworkUrl ?? null,
+            contactEmail: org.publicContactEmail ?? org.contactEmail ?? null,
+            contactPhone: org.publicContactPhone ?? null
+          }
+        : m.organizationName
+        ? { name: m.organizationName, slug: m.organizationSlug ?? null, logoUrl: m.organizationLogoUrl ?? null, contactEmail: null, contactPhone: null }
+        : null,
+      quantity: 1,
+      attendeeCount: 1,
+      paymentStatusLabel: m.status === "ACTIVE" ? "Membership active" : m.status,
+      paymentVerifiedAt: m.paymentVerifiedAt ?? null,
+      durationDays: m.planDurationDays ?? null,
+      expiresAt: m.expiresAt ?? null,
+      perks: m.planPerks ?? []
+    }
   };
   return { view, organizationId: m.organizationId };
 }
@@ -150,7 +218,12 @@ export async function submitCheckoutPaid(
   const current = await getCheckoutView(kind, id, viewer);
   if (!current) throw new Error("Not found.");
   if (current.view.state === "WAITING") return current.view;
-  if (current.view.state !== "PAY") throw new Error(`This ${kind === "ticket" ? "booking" : "pass request"} can no longer be paid (${current.view.state.toLowerCase()}).`);
+  if (current.view.state !== "PAY") {
+    throw new Error(`This ${kind === "ticket" ? "booking" : "pass request"} can no longer be paid (${current.view.state.toLowerCase()}).`);
+  }
+  if (current.view.holdExpiresAt && Date.parse(current.view.holdExpiresAt) <= Date.now()) {
+    throw new Error(`This ${kind === "ticket" ? "booking" : "pass request"} hold expired. Please start checkout again.`);
+  }
   const utr = input.utr?.trim() || null;
   if (kind === "ticket") {
     await submitAttendeeUpiClaim(id, { claimedPaid: true, transactionRef: utr, payerName: input.payerName }, viewer.userId);

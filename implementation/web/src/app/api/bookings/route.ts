@@ -6,6 +6,7 @@ import {
   buildOrgDirectUpiInstructions,
   createUpiClaimToken,
   createWalletAccessToken,
+  expireStaleUpiBookings,
   verifyWalletAccessToken
 } from "@/lib/organiserPaymentService";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
@@ -36,6 +37,7 @@ export async function GET(request: Request) {
   const session = await getSessionFromRequest(request);
 
   if (session.user) {
+    await expireStaleUpiBookings();
     if (email && hasPermission(session.assignments, "platform:bookings:support")) {
       const bookings = await listBookings({ email });
       return NextResponse.json({ bookings }, { headers: SECURITY_HEADERS });
@@ -45,6 +47,7 @@ export async function GET(request: Request) {
   }
 
   if (walletToken) {
+    await expireStaleUpiBookings();
     const verified = verifyWalletAccessToken(walletToken);
     if (!verified) {
       return NextResponse.json(

@@ -21,7 +21,7 @@ export function parseCheckoutPayVariant(raw: string | null | undefined): Checkou
 }
 
 /** An unpaid (not yet "I've paid") booking or pass request holds stock for this long. */
-export const CHECKOUT_HOLD_MINUTES = 30;
+export const CHECKOUT_HOLD_MINUTES = 5;
 export const CHECKOUT_HOLD_MS = CHECKOUT_HOLD_MINUTES * 60 * 1000;
 
 /** Waiting screen poll interval. */
@@ -68,6 +68,40 @@ export interface CheckoutTicketView {
   status: string;
 }
 
+export interface CheckoutOrganiserInfo {
+  name: string;
+  slug?: string | null;
+  logoUrl?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+}
+
+export interface CheckoutVenueInfo {
+  name: string;
+  address?: string | null;
+  slug?: string | null;
+}
+
+export interface CheckoutDetails {
+  artworkUrl?: string | null;
+  category?: string | null;
+  organiser?: CheckoutOrganiserInfo | null;
+  venue?: CheckoutVenueInfo | null;
+  dateLabel?: string | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  durationLabel?: string | null;
+  eventHref?: string | null;
+  quantity?: number;
+  attendeeCount?: number;
+  paymentStatusLabel?: string | null;
+  paymentVerifiedAt?: string | null;
+  policies?: string[];
+  durationDays?: number | null;
+  expiresAt?: string | null;
+  perks?: string[];
+}
+
 /** What the pay / waiting screens render. Every amount here comes from the server record. */
 export interface CheckoutView {
   kind: CheckoutKind;
@@ -88,6 +122,8 @@ export interface CheckoutView {
   accessLinks: Array<{ label: string; url: string }>;
   /** Where "Try again" goes. */
   retryHref: string;
+  /** Rich event/organiser/venue/pass metadata for the digital ticket & confirmation. */
+  details?: CheckoutDetails;
 }
 
 /**

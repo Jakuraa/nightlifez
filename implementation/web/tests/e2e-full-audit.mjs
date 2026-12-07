@@ -253,7 +253,7 @@ async function runBrowserFlows() {
     await page.locator("#nlz-otp-input").fill(venueOtp.trim());
     await page.getByRole("button", { name: "Verify & Continue", exact: true }).click();
     await page.getByRole("button", { name: /Venue Portal/i }).click();
-    await page.waitForURL("**/venue-portal");
+    await page.waitForURL(/\/venue-portal/);
     await page.getByText(/Configured Sections/i).waitFor({ timeout: 10000 });
     if (SHOTS_DIR) await page.screenshot({ path: path.join(SHOTS_DIR, "qa-venue-portal.png") });
 
@@ -267,7 +267,7 @@ async function runBrowserFlows() {
     await page.locator("#nlz-otp-input").fill(boxOtp.trim());
     await page.getByRole("button", { name: "Verify & Continue", exact: true }).click();
     await page.getByRole("button", { name: /Box Office/i }).click();
-    await page.waitForURL("**/staff");
+    await page.waitForURL(/\/staff/);
     await page.getByText(/Gate Verification & Offline Sync/i).waitFor({ timeout: 10000 });
     if (SHOTS_DIR) await page.screenshot({ path: path.join(SHOTS_DIR, "qa-staff-boxoffice.png") });
 
@@ -275,7 +275,7 @@ async function runBrowserFlows() {
     await page.goto(`${BASE_URL}/trips`, { waitUntil: "networkidle" });
     await page.getByText(/Curated Group Trips/i).waitFor({ timeout: 10000 });
     await page.goto(`${BASE_URL}/memberships`, { waitUntil: "networkidle" });
-    await page.getByText(/Curated Communities & Member Circles/i).waitFor({ timeout: 10000 });
+    await page.getByRole("heading", { name: "Exclusive Access" }).waitFor({ timeout: 10000 });
 
     console.log("Playwright full role & portal browser flows passed.");
   } finally {

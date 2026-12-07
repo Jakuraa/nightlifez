@@ -3,6 +3,7 @@ import {
   calculatePriceBreakdown,
   canTransitionBookingStatus,
   canTransitionRefundStatus,
+  CHECKOUT_HOLD_MS,
   createBookingSchema,
   createHoldSchema,
   createRefundRequestSchema,
@@ -1108,7 +1109,7 @@ export async function createDemoBooking(
   const refCode = `NLZ-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
   const nowIso = new Date().toISOString();
   const paymentExpiresAtIso =
-    isDirectUpi ? new Date(Date.now() + 30 * 60 * 1000).toISOString() : null;
+    isDirectUpi ? new Date(Date.now() + CHECKOUT_HOLD_MS).toISOString() : null;
 
   let paymentAttempt: { state: "PENDING" | "CONFIRMED" | "FAILED"; transactionRef: string | null; message: string };
   if (requiresApproval) {

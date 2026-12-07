@@ -291,12 +291,12 @@ export function resolveWorkspaces(
     }
   }
 
-  // Every authenticated user also has access to their attendee account & ticket wallet
+  // Every authenticated user also has access to their attendee ticket & pass wallet
   workspaces.push({
     key: "attendee:account",
     role: "attendee",
-    label: "Attendee Account & Tickets",
-    path: "/account",
+    label: "Attendee Tickets & Passes",
+    path: "/bookings",
     organizationId: null,
     venueSlug: null,
     eventId: null

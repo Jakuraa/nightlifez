@@ -42,9 +42,11 @@ async function runPhase2to11E2E() {
       await page.getByText(/Sign Out/i).waitFor({ timeout: 10000 });
     }
 
-    // 3. Exclusive Access discovery + wallet protected links (signed in from phone OTP above)
+    // 3. Exclusive Access discovery (no duplicate wallet) + dedicated wallet route
     await page.goto(`${BASE_URL}/exclusive-access`, { waitUntil: "networkidle" });
-    await page.getByText(/Curated Communities & Member Circles/i).waitFor({ timeout: 8000 });
+    await page.getByRole("heading", { name: "Exclusive Access" }).waitFor({ timeout: 8000 });
+    assert.equal(await page.getByTestId("my-exclusive-access-wallet").count(), 0, "Discovery page must not render duplicate wallet");
+    await page.goto(`${BASE_URL}/exclusive-access/wallet`, { waitUntil: "networkidle" });
     await page.getByTestId("my-exclusive-access-wallet").waitFor({ timeout: 5000 });
 
     // 4. Creator Public Self-Onboarding (/promoter/apply)
@@ -174,7 +176,7 @@ async function runPhase2to11E2E() {
         const title = await p.title();
         assert.ok(title.toLowerCase().includes("nightlifez"), `${name} title must include nightlifez`);
         await p.goto(`${BASE_URL}/exclusive-access`, { waitUntil: "domcontentloaded" });
-        await p.getByText(/Curated Communities & Member Circles/i).waitFor({ timeout: 8000 });
+        await p.getByRole("heading", { name: "Exclusive Access" }).waitFor({ timeout: 8000 });
         await ctx.close();
         console.log(`${name} cross-browser smoke check passed.`);
       } finally {

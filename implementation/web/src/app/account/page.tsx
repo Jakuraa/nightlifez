@@ -19,6 +19,7 @@ import {
 import { AdminHeader } from "@/components/AdminHeader";
 import { AppHeader } from "@/components/AppHeader";
 import { PartnerHeader } from "@/components/PartnerHeader";
+import { PreferredCitySelector } from "@/components/PreferredCitySelector";
 import { classifyHost, targetHostForSurface, type HostSurface } from "@/lib/hostRouting";
 
 type AuthStep = "phone" | "otp" | "onboarding";
@@ -49,6 +50,8 @@ export default function AccountPage() {
   const [favoriteCategories, setFavoriteCategories] = useState<string[]>(["concerts", "dining"]);
   const [authError, setAuthError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [openingWorkspaceKey, setOpeningWorkspaceKey] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [hostSurface, setHostSurface] = useState<HostSurface>("preview");
 
   useEffect(() => {
@@ -288,6 +291,9 @@ export default function AccountPage() {
       setAuthError(json?.error ?? "Could not update profile.");
       return;
     }
+    if (typeof document !== "undefined" && citySlug) {
+      document.cookie = `nlz_preferred_city=${encodeURIComponent(citySlug)}; path=/; max-age=2592000; samesite=lax`;
+    }
     await refreshAccount();
     setNotice("Profile & preferences saved.");
   }
@@ -318,7 +324,12 @@ export default function AccountPage() {
     );
   }
 
-  async function openWorkspacePath(targetPath: string) {
+  async function openWorkspacePath(wsKey: string, targetPath: string) {
+    if (openingWorkspaceKey) return;
+    setWorkspaceError(null);
+    setAuthError(null);
+    setOpeningWorkspaceKey(wsKey);
+
     const destSurface: "public" | "admin" | "partner" =
       targetPath.startsWith("/admin")
         ? "admin"
@@ -334,22 +345,40 @@ export default function AccountPage() {
     const isLocalhostSimulation = currentHostname === "localhost" || currentHostname.endsWith(".localhost");
     const targetHost = currentHost ? targetHostForSurface(destSurface, currentHost) : "";
 
-    if ((hostSurface === "preview" && !isLocalhostSimulation) || hostSurface === destSurface || (targetHost && targetHost === currentHost)) {
-      router.push(targetPath);
-      return;
-    }
+    try {
+      if (
+        (hostSurface === "preview" && !isLocalhostSimulation) ||
+        hostSurface === "demo" ||
+        hostSurface === destSurface ||
+        (targetHost && targetHost === currentHost)
+      ) {
+        router.push(targetPath);
+        return;
+      }
 
-    const res = await fetch("/api/auth/host-handoff", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetSurface: destSurface, targetPath })
-    });
-    const json = (await res.json().catch(() => null)) as { redirectUrl?: string; error?: string } | null;
-    if (res.ok && json?.redirectUrl) {
-      window.location.href = json.redirectUrl;
-      return;
+      const res = await fetch("/api/auth/host-handoff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetSurface: destSurface, targetPath })
+      });
+      const json = (await res.json().catch(() => null)) as { redirectUrl?: string; error?: string } | null;
+      if (res.ok && json?.redirectUrl) {
+        window.location.assign(json.redirectUrl);
+        return;
+      }
+      const errMsg =
+        res.status === 401
+          ? "Your session expired. Sign in again to open this workspace."
+          : json?.error ?? "Could not open this workspace. Your permissions may have changed.";
+      setWorkspaceError(errMsg);
+      if (res.status === 401 || res.status === 403) {
+        void refreshAccount();
+      }
+    } catch {
+      setWorkspaceError("Unable to open workspace right now. Check your connection and try again.");
+    } finally {
+      setOpeningWorkspaceKey(null);
     }
-    setAuthError(json?.error ?? "Could not switch host surface.");
   }
 
   const workspaces = session.workspaces ?? [];
@@ -400,20 +429,14 @@ export default function AccountPage() {
                   className="mt-1 w-full rounded-xl border border-[#e4e6f0] px-3 py-2.5 text-sm text-[#111319]"
                 />
               </label>
-              <label className="block text-xs font-bold text-[#5e6473]">
-                Preferred City
-                <select
+              <div className="block text-xs font-bold text-[#5e6473]">
+                <span className="mb-1 block">Preferred City</span>
+                <PreferredCitySelector
                   value={citySlug}
-                  onChange={(e) => setCitySlug(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2.5 text-sm text-[#111319]"
-                >
-                  {SEED_CITIES.map((c) => (
-                    <option key={c.slug} value={c.slug}>
-                      {c.name} ({c.state})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setCitySlug}
+                  testIdPrefix="onboarding-city"
+                />
+              </div>
               {authError ? (
                 <p role="alert" className="text-xs font-bold text-[#dc2626]">
                   {authError}
@@ -712,32 +735,57 @@ export default function AccountPage() {
               ) : null}
 
               {/* Unified Workspace & Role Context Switcher */}
-              <div className="mt-5 rounded-2xl border border-[#e4e6f0] bg-[#f8f9fc] p-4">
-                <div className="text-xs font-extrabold text-[#111319]">
-                  Permitted Workspaces ({workspaces.length})
+              <div className="mt-5 rounded-2xl border border-[#e4e6f0] bg-[#f8f9fc] p-4" data-testid="permitted-workspaces">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold text-[#111319]">
+                    Permitted Workspaces ({workspaces.length})
+                  </div>
+                  {session.user.status === "SUSPENDED" ? (
+                    <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold text-rose-700">
+                      Account suspended
+                    </span>
+                  ) : null}
                 </div>
+                {workspaceError ? (
+                  <p
+                    role="alert"
+                    data-testid="workspace-nav-error"
+                    className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+                  >
+                    {workspaceError}
+                  </p>
+                ) : null}
                 <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                   {workspaces.map((ws) => {
                     const href =
                       ws.path === "/organiser" && ws.organizationId
                         ? `/organiser?org=${encodeURIComponent(ws.organizationId)}`
+                        : ws.path === "/venue-portal" && ws.venueSlug
+                        ? `/venue-portal?venue=${encodeURIComponent(ws.venueSlug)}`
+                        : ws.path === "/staff" && ws.eventId
+                        ? `/staff?event=${encodeURIComponent(ws.eventId)}`
                         : ws.path;
+                    const isOpening = openingWorkspaceKey === ws.key;
                     return (
                       <button
                         key={ws.key}
                         type="button"
-                        onClick={() => void openWorkspacePath(href)}
-                        className="flex items-center justify-between rounded-xl border border-[#e4e6f0] bg-white px-3.5 py-2.5 text-left hover:border-[#5b3df5]"
+                        disabled={Boolean(openingWorkspaceKey)}
+                        data-testid={`open-workspace-${ws.key}`}
+                        onClick={() => void openWorkspacePath(ws.key, href)}
+                        className="flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-[#e4e6f0] bg-white px-3.5 py-2.5 text-left transition hover:border-[#5b3df5] disabled:opacity-60"
                       >
-                        <div>
-                          <div className="text-xs font-extrabold text-[#111319]">{ws.label}</div>
-                          <div className="text-[11px] text-[#5e6473]">
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-extrabold text-[#111319]">{ws.label}</div>
+                          <div className="truncate text-[11px] text-[#5e6473]">
                             {ws.path}
                             {ws.eventId ? ` · ${ws.eventId}` : ""}
                             {ws.venueSlug ? ` · ${ws.venueSlug}` : ""}
                           </div>
                         </div>
-                        <span className="text-xs font-bold text-[#5b3df5]">Open →</span>
+                        <span className="shrink-0 text-xs font-bold text-[#5b3df5]">
+                          {isOpening ? "Opening…" : "Open →"}
+                        </span>
                       </button>
                     );
                   })}
@@ -745,14 +793,14 @@ export default function AccountPage() {
               </div>
 
               <form onSubmit={savePreferences} className="mt-5 space-y-4">
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <label className="block text-xs font-bold text-[#5e6473]">
                     Full Name
                     <input
                       type="text"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-sm text-[#111319]"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-sm text-[#111319]"
                     />
                   </label>
                   <label className="block text-xs font-bold text-[#5e6473]">
@@ -762,23 +810,17 @@ export default function AccountPage() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="optional@example.com"
-                      className="mt-1 w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-sm text-[#111319]"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-sm text-[#111319]"
                     />
                   </label>
-                  <label className="block text-xs font-bold text-[#5e6473]">
-                    Preferred City
-                    <select
+                  <div className="block text-xs font-bold text-[#5e6473] sm:col-span-2">
+                    <span className="mb-1 block">Preferred City</span>
+                    <PreferredCitySelector
                       value={citySlug}
-                      onChange={(e) => setCitySlug(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-sm text-[#111319]"
-                    >
-                      {SEED_CITIES.map((c) => (
-                        <option key={c.slug} value={c.slug}>
-                          {c.name} ({c.state})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      onChange={setCitySlug}
+                      testIdPrefix="preferred-city"
+                    />
+                  </div>
                 </div>
 
                 <div>

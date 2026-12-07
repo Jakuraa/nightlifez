@@ -49,7 +49,14 @@ export default function VenuePortalPage() {
       setInvitations(json.invitations ?? []);
       setRecentScans(json.recentScans ?? []);
       if (json.venues?.length > 0 && !selectedSlug) {
-        const first = json.venues[0] as Venue;
+        const urlVenue =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("venue")
+            : null;
+        const matched = urlVenue
+          ? (json.venues as Venue[]).find((v) => v.slug === urlVenue)
+          : null;
+        const first = matched ?? (json.venues[0] as Venue);
         setSelectedSlug(first.slug);
         setHeadline(first.headline);
         setOpenStatusLabel(first.openStatusLabel);

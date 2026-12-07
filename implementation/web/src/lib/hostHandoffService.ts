@@ -1,5 +1,13 @@
 import crypto from "node:crypto";
-import { isPlatformRole, type AuthSessionView } from "@nightlifez/shared";
+import {
+  isOrganiserRole,
+  isPlatformRole,
+  isPromoterRole,
+  isStaffRole,
+  isVenueRole,
+  type AppRole,
+  type AuthSessionView
+} from "@nightlifez/shared";
 import { hashSessionToken } from "./auth.ts";
 import { recordAuditLog } from "./authStore.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
@@ -53,11 +61,17 @@ export function createHostHandoffRedirect(params: {
   if (!session.user) {
     throw new HostHandoffError("Authentication required.", 401);
   }
+  if (session.user.status === "SUSPENDED") {
+    throw new HostHandoffError("This account has been suspended.", 403);
+  }
   if (targetSurface === "admin" && !session.roles.some((r) => isPlatformRole(r))) {
     throw new HostHandoffError("Forbidden: platform administration role required.", 403);
   }
-  if (targetSurface === "partner" && session.roles.length === 1 && session.roles[0] === "attendee") {
-    throw new HostHandoffError("Forbidden: organizer, staff, or promoter role required.", 403);
+  const hasPartnerRole = session.roles.some(
+    (r) => isOrganiserRole(r) || isVenueRole(r) || isStaffRole(r) || isPromoterRole(r) || isPlatformRole(r)
+  );
+  if (targetSurface === "partner" && !hasPartnerRole) {
+    throw new HostHandoffError("Forbidden: organizer, venue, staff, or promoter role required.", 403);
   }
 
   const defaultPath = targetSurface === "admin" ? "/admin" : targetSurface === "partner" ? "/organiser" : "/";
@@ -125,10 +139,22 @@ export async function redeemHostHandoffToken(params: {
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
   const pool = getPool();
+  const hasRoleForSurface = (roles: readonly AppRole[], surface: "public" | "admin" | "partner") => {
+    if (surface === "public") return true;
+    if (surface === "admin") return roles.some((r) => isPlatformRole(r));
+    return roles.some(
+      (r) => isOrganiserRole(r) || isVenueRole(r) || isStaffRole(r) || isPromoterRole(r) || isPlatformRole(r)
+    );
+  };
+
   if (!pool) {
     const store = getMemoryStore();
     const user = store.users.find((u) => u.id === parsed.u && u.status === "ACTIVE");
     if (!user) throw new HostHandoffError("Account unavailable.", 403);
+    const roles = store.roleAssignments.filter((r) => r.userId === user.id).map((r) => r.role);
+    if (!hasRoleForSurface(roles, parsed.s)) {
+      throw new HostHandoffError("Workspace permission revoked or unavailable.", 403);
+    }
     store.sessions.push({
       id: `ses_${crypto.randomUUID().slice(0, 12)}`,
       userId: user.id,
@@ -141,6 +167,11 @@ export async function redeemHostHandoffToken(params: {
     const uRes = await pool.query("SELECT id, email, status FROM users WHERE id = $1 LIMIT 1", [parsed.u]);
     if (uRes.rowCount === 0 || String(uRes.rows[0].status) !== "ACTIVE") {
       throw new HostHandoffError("Account unavailable.", 403);
+    }
+    const raRes = await pool.query("SELECT role FROM role_assignments WHERE user_id = $1", [parsed.u]);
+    const roles = raRes.rows.map((r) => String(r.role) as AppRole);
+    if (!hasRoleForSurface(roles, parsed.s)) {
+      throw new HostHandoffError("Workspace permission revoked or unavailable.", 403);
     }
     await pool.query(
       "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)",
