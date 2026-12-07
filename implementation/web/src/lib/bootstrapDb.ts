@@ -1130,13 +1130,175 @@ CREATE INDEX IF NOT EXISTS idx_inventory_holds_active_expiry
 CREATE INDEX IF NOT EXISTS idx_memberships_pending_created
   ON memberships (created_at) WHERE status = 'PENDING_PAYMENT' AND revoked_at IS NULL;
 
+-- R2 organiser CRM read model (additive only; spec docs/PHASE2_MASTER_SPEC.md §6, §12).
+CREATE INDEX IF NOT EXISTS idx_bookings_org_created ON bookings (organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memberships_org_created ON memberships (organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_trip_bookings_org_created ON trip_bookings (organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_refund_requests_booking ON refund_requests (booking_id);
+CREATE INDEX IF NOT EXISTS idx_communication_outbox_org_created ON communication_outbox (organization_id, created_at DESC);
+
+-- Digits-only phone key; 10-digit and 0-prefixed 11-digit numbers are Indian (+91), matching
+-- normalizePhoneNumber's default country. Anything outside 8-15 digits is not a usable key.
+CREATE OR REPLACE FUNCTION crm_normalize_phone(raw TEXT) RETURNS TEXT
+LANGUAGE sql IMMUTABLE AS $crmfn$
+  SELECT CASE
+    WHEN length(d) = 10 THEN '91' || d
+    WHEN length(d) = 11 AND left(d, 1) = '0' THEN '91' || substr(d, 2)
+    WHEN length(d) BETWEEN 8 AND 15 THEN d
+    ELSE NULL
+  END
+  FROM (SELECT regexp_replace(COALESCE(raw, ''), '[^0-9]', '', 'g') AS d) s
+$crmfn$;
+
+-- One row per purchase (ticket booking, pass, trip) with a derived customer identity and a
+-- normalised payment state. A submitted UTR is never VERIFIED: only organiser verification is.
+CREATE OR REPLACE VIEW crm_org_purchases AS
+SELECT x.*,
+       'c_' || left(md5(x.customer_key), 20) AS customer_id,
+       (x.payment_state IN ('VERIFIED', 'REFUND_PENDING')) AS is_verified_paid
+FROM (
+  SELECT
+    b.organization_id,
+    'TICKET'::text AS purchase_kind,
+    b.id AS purchase_id,
+    b.reference_code,
+    b.event_id AS product_id,
+    b.event_title AS product_title,
+    b.user_id,
+    COALESCE(NULLIF(btrim(u.full_name), ''), NULLIF(btrim(b.attendee_name), ''), 'Guest') AS contact_name,
+    COALESCE(NULLIF(btrim(u.email), ''), NULLIF(btrim(b.attendee_email), '')) AS contact_email,
+    COALESCE(NULLIF(btrim(u.phone), ''), NULLIF(btrim(b.attendee_phone), '')) AS contact_phone,
+    COALESCE(
+      'p:' || COALESCE(crm_normalize_phone(u.phone), crm_normalize_phone(b.attendee_phone)),
+      'e:' || NULLIF(lower(btrim(COALESCE(NULLIF(btrim(u.email), ''), b.attendee_email))), ''),
+      'x:' || b.id
+    ) AS customer_key,
+    b.status AS raw_status,
+    CASE
+      WHEN b.status = 'CONFIRMED' AND b.total_inr > 0 THEN 'VERIFIED'
+      WHEN b.status = 'CONFIRMED' THEN 'FREE'
+      WHEN b.status = 'CONFIRMED_DEMO' THEN 'DEMO'
+      WHEN b.status = 'AWAITING_PAYMENT_VERIFICATION' AND b.payment_submitted_at IS NOT NULL THEN 'AWAITING_VERIFICATION'
+      WHEN b.status IN ('REJECTED', 'EXPIRED', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED') THEN b.status
+      ELSE 'PENDING'
+    END AS payment_state,
+    b.total_inr AS amount_inr,
+    b.payment_channel,
+    b.payment_submitted_ref AS payment_ref,
+    b.payment_submitted_at,
+    b.payment_verified_at,
+    b.cancelled_at,
+    b.cancellation_reason,
+    b.promoter_id,
+    b.referral_code,
+    b.campaign_id,
+    b.utm_source,
+    b.utm_medium,
+    b.utm_campaign,
+    NULL::timestamptz AS boarded_at,
+    b.created_at
+  FROM bookings b
+  LEFT JOIN users u ON u.id = b.user_id
+  WHERE b.organization_id IS NOT NULL
+
+  UNION ALL
+
+  SELECT
+    m.organization_id,
+    'PASS'::text,
+    m.id,
+    m.reference_code,
+    m.plan_id,
+    mp.name,
+    m.user_id,
+    COALESCE(NULLIF(btrim(u.full_name), ''), NULLIF(btrim(m.member_name), ''), 'Guest'),
+    COALESCE(NULLIF(btrim(u.email), ''), NULLIF(btrim(m.member_email), '')),
+    COALESCE(NULLIF(btrim(u.phone), ''), NULLIF(btrim(m.member_phone), '')),
+    COALESCE(
+      'p:' || COALESCE(crm_normalize_phone(u.phone), crm_normalize_phone(m.member_phone)),
+      'e:' || NULLIF(lower(btrim(COALESCE(NULLIF(btrim(u.email), ''), m.member_email))), ''),
+      'x:' || m.id
+    ),
+    m.status,
+    CASE
+      WHEN (m.status = 'ACTIVE' OR (m.status = 'EXPIRED' AND m.starts_at IS NOT NULL)) AND m.amount_inr = 0 THEN 'FREE'
+      WHEN m.status = 'ACTIVE' OR (m.status = 'EXPIRED' AND m.starts_at IS NOT NULL) THEN 'VERIFIED'
+      WHEN m.status = 'AWAITING_VERIFICATION' THEN 'AWAITING_VERIFICATION'
+      WHEN m.status = 'REJECTED' THEN 'REJECTED'
+      WHEN m.status = 'EXPIRED' THEN 'EXPIRED'
+      ELSE 'PENDING'
+    END,
+    m.amount_inr,
+    NULL::text,
+    m.upi_tx_ref,
+    m.payment_submitted_at,
+    m.payment_verified_at,
+    m.revoked_at,
+    m.revoked_reason,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    NULL::timestamptz,
+    m.created_at
+  FROM memberships m
+  JOIN membership_plans mp ON mp.id = m.plan_id
+  LEFT JOIN users u ON u.id = m.user_id
+
+  UNION ALL
+
+  SELECT
+    tb.organization_id,
+    'TRIP'::text,
+    tb.id,
+    tb.reference_code,
+    tb.trip_id,
+    t.title,
+    NULL::text,
+    COALESCE(NULLIF(btrim(tb.traveller_name), ''), 'Guest'),
+    NULLIF(btrim(tb.traveller_email), ''),
+    NULLIF(btrim(tb.traveller_phone), ''),
+    COALESCE(
+      'p:' || crm_normalize_phone(tb.traveller_phone),
+      'e:' || NULLIF(lower(btrim(tb.traveller_email)), ''),
+      'x:' || tb.id
+    ),
+    tb.approval_status || '/' || tb.payment_status,
+    CASE
+      WHEN tb.payment_status IN ('ADVANCE_PAID', 'FULLY_PAID') THEN 'VERIFIED'
+      WHEN tb.payment_status = 'AWAITING_VERIFICATION' THEN 'AWAITING_VERIFICATION'
+      WHEN tb.payment_status = 'REJECTED' THEN 'REJECTED'
+      WHEN tb.approval_status = 'REJECTED' THEN 'CANCELLED'
+      ELSE 'PENDING'
+    END,
+    tb.paid_inr,
+    NULL::text,
+    tb.upi_tx_ref,
+    tb.payment_submitted_at,
+    tb.payment_verified_at,
+    NULL::timestamptz,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    tb.boarded_at,
+    tb.created_at
+  FROM trip_bookings tb
+  JOIN trips t ON t.id = tb.trip_id
+) x;
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-08-r1-perf-indexes-v1";
+export const SCHEMA_VERSION = "nlz-2026-12-09-r2-crm-readmodel-v1";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;

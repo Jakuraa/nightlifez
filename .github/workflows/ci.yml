@@ -113,6 +113,8 @@ jobs:
           clear_rate_limits
           node implementation/web/tests/e2e-organizer-os.mjs
           clear_rate_limits
+          node implementation/web/tests/e2e-organiser-customers.mjs
+          clear_rate_limits
           node implementation/web/tests/e2e-location-host-qa.mjs
           clear_rate_limits
           node implementation/web/tests/e2e-phase2-11.mjs

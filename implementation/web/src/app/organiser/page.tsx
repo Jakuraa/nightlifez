@@ -31,6 +31,7 @@ import { OrganiserPaymentsPanel } from "@/components/OrganiserPaymentsPanel";
 import { OrganiserPaymentInbox } from "@/components/OrganiserPaymentInbox";
 import { AnalyticsReportsPanel } from "@/components/organizer-os/AnalyticsReportsPanel";
 import { AttendeeCrmPanel } from "@/components/organizer-os/AttendeeCrmPanel";
+import { CustomerWorkspacePanel } from "@/components/organizer-os/CustomerWorkspacePanel";
 import { CampaignStudioPanel } from "@/components/organizer-os/CampaignStudioPanel";
 import { CommandCentrePanel } from "@/components/organizer-os/CommandCentrePanel";
 import { PromotersGrowthPanel } from "@/components/organizer-os/PromotersGrowthPanel";
@@ -56,6 +57,7 @@ type OsSection =
   | "ticket-ops"
   | "promoters"
   | "campaigns"
+  | "customers"
   | "crm"
   | "comms"
   | "analytics"
@@ -71,6 +73,7 @@ const OS_SECTIONS: { id: OsSection; label: string }[] = [
   { id: "ticket-ops", label: "ticket operations" },
   { id: "promoters", label: "promoters & influencers" },
   { id: "campaigns", label: "campaign studio" },
+  { id: "customers", label: "customers" },
   { id: "crm", label: "attendee crm" },
   { id: "comms", label: "whatsapp & comms" },
   { id: "analytics", label: "analytics & reports" },
@@ -197,6 +200,13 @@ export default function OrganiserPortalPage() {
   useEffect(() => {
     void loadOverview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Deep link: /organiser?org=<id>&section=<tab> (only known tab ids are honoured).
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("section");
+    const match = OS_SECTIONS.find((s) => s.id === wanted);
+    if (match) setSection(match.id);
   }, []);
 
   useEffect(() => {
@@ -902,6 +912,8 @@ export default function OrganiserPortalPage() {
             {section === "campaigns" ? (
               <CampaignStudioPanel org={activeOrg} events={orgEvents} onUpdated={async (msg) => { setNotice(msg); await loadOverview(); }} />
             ) : null}
+
+            {section === "customers" ? <CustomerWorkspacePanel org={activeOrg} events={orgEvents} /> : null}
 
             {section === "crm" ? (
               <AttendeeCrmPanel org={activeOrg} eventId={selectedEventId || undefined} />
