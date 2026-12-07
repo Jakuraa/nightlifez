@@ -8,7 +8,12 @@ import {
 import { recordAuditLog } from "./authStore.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
-import { upsertPromoter } from "./growthEngineService.ts";
+import {
+  isPromoterActive,
+  listOwnActivePromoters,
+  revokePromoterPortalRoleIfInactive,
+  upsertPromoter
+} from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 
 function mapCreatorAppRow(r: Record<string, unknown>): CreatorApplication {
@@ -302,6 +307,8 @@ export async function reviewCreatorApplication(
         [promoterId, input.organizationId]
       );
     }
+    // Immediate, server-side: existing sessions lose the portal on their next request.
+    await revokePromoterPortalRoleIfInactive(promoterId, actor);
   }
 
   if (!pool) {
@@ -387,21 +394,9 @@ export async function promoterOrganizationIdsForUser(user: {
   phone?: string | null;
   phoneVerifiedAt?: string | null;
 }): Promise<string[]> {
-  const verifiedPhone = user.phoneVerifiedAt && user.phone ? user.phone : null;
-  const pool = getPool();
-  if (!pool) {
-    const orgs = getMemoryStore()
-      .promoters.filter((p) => p.userId === user.id || (verifiedPhone !== null && p.phone === verifiedPhone))
-      .map((p) => p.organizationId);
-    return [...new Set(orgs)];
-  }
-  await ensureSchemaBootstrapped(pool);
-  const res = await pool.query(
-    `SELECT DISTINCT organization_id FROM promoters
-     WHERE user_id = $1 OR ($2::text IS NOT NULL AND phone = $2)`,
-    [user.id, verifiedPhone]
-  );
-  return res.rows.map((r) => String(r.organization_id));
+  // ACTIVE promoter records only: a suspended promoter proves nothing, so the
+  // portal role is never re-derived for it.
+  return [...new Set((await listOwnActivePromoters(user)).map((p) => p.organizationId))];
 }
 
 /**
@@ -439,7 +434,9 @@ export async function assignPromoterToEvent(params: {
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
-    const promoterOk = store.promoters.some((p) => p.id === params.promoterId && p.organizationId === params.organizationId);
+    const promoterOk = store.promoters.some(
+      (p) => p.id === params.promoterId && p.organizationId === params.organizationId && isPromoterActive(p)
+    );
     const eventOk = store.events.some((e) => e.id === params.eventId && e.organizationId === params.organizationId);
     if (!promoterOk || !eventOk) {
       throw new Error("Forbidden: promoter and event must belong to this organization.");
@@ -476,7 +473,8 @@ export async function assignPromoterToEvent(params: {
   // existing assignment owned by another organisation is never rewritten.
   const own = await pool.query(
     `SELECT
-       EXISTS(SELECT 1 FROM promoters WHERE id = $1 AND organization_id = $3) AS promoter_ok,
+       EXISTS(SELECT 1 FROM promoters WHERE id = $1 AND organization_id = $3
+              AND is_active = TRUE AND status = 'ACTIVE') AS promoter_ok,
        EXISTS(SELECT 1 FROM events WHERE id = $2 AND organization_id = $3) AS event_ok`,
     [params.promoterId, params.eventId, params.organizationId]
   );

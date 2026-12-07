@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { ensureSchemaBootstrapped } from "@/lib/bootstrapDb";
 import { getPool } from "@/lib/db";
 import { verifyDemoEnvironmentReadiness } from "@/lib/demoService";
 import { recordOpsEvent } from "@/lib/opsService";
@@ -53,7 +52,6 @@ export async function GET() {
   }
 
   try {
-    await ensureSchemaBootstrapped(pool);
     const queryStart = Date.now();
     await pool.query("SELECT 1");
     const dbLatencyMs = Date.now() - queryStart;

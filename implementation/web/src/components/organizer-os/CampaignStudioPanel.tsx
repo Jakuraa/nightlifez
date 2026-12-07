@@ -79,6 +79,18 @@ export function CampaignStudioPanel({
     }
   }, [events, cmpEventId, linkEventId, offerEventId]);
 
+  /**
+   * The campaign a new link/coupon for this event belongs to: one that is not
+   * ended and covers the event (event-specific first). Never an arbitrary
+   * campaigns[0]: the server rejects ended / other-event campaigns anyway.
+   */
+  function campaignIdForEvent(eventId: string): string | null {
+    const open = campaigns.filter((c) => c.status !== "ENDED" && Date.parse(c.endsAt) > Date.now());
+    const specific = open.find((c) => c.eventIds.includes(eventId));
+    const orgWide = open.find((c) => c.eventIds.length === 0);
+    return (specific ?? orgWide)?.id ?? null;
+  }
+
   async function handleCreateCampaign(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -117,7 +129,7 @@ export function CampaignStudioPanel({
       body: JSON.stringify({
         action: "CREATE_LINK",
         organizationId: org.id,
-        campaignId: campaigns[0]?.id ?? null,
+        campaignId: campaignIdForEvent(linkEventId),
         promoterId: linkPromoterId,
         eventId: linkEventId,
         vanitySlug: vanitySlug.trim() || null,
@@ -144,7 +156,7 @@ export function CampaignStudioPanel({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         eventId: offerEventId,
-        campaignId: campaigns[0]?.id ?? null,
+        campaignId: campaignIdForEvent(offerEventId),
         promoterId: offerPromoterId || null,
         code: offerCode,
         title: offerTitle,

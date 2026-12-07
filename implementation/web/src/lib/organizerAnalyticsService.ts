@@ -1,4 +1,4 @@
-import type { BookingRecord, Promoter, PulseEvent, TicketPass } from "@nightlifez/shared";
+import { commissionNetInr, commissionReversedInr, type BookingRecord, type Promoter, type PulseEvent, type TicketPass } from "@nightlifez/shared";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
 import { listOrganiserMemberships } from "./communityModulesService.ts";
@@ -464,7 +464,7 @@ export async function buildOrganizerAnalyticsReport(params: {
     const cRefAdj = cPaid.reduce((s, b) => s + Math.max(0, b.subtotalInr - b.discountInr), 0);
     const cComm = growth.commissions
       .filter((cm) => cm.campaignId === c.id && cm.status !== "REVERSED" && cm.status !== "NON_PAYABLE_DEMO")
-      .reduce((s, cm) => s + cm.totalCommissionInr, 0);
+      .reduce((s, cm) => s + commissionNetInr(cm), 0);
     const couponRedemptions = cPaid.filter((b) => Boolean(b.offerCode)).length;
     const cost = cComm + cDisc;
     const convDenom = Math.max(1, clicks || uniqueVisitors || cPaid.length);
@@ -547,11 +547,11 @@ export async function buildOrganizerAnalyticsReport(params: {
   };
 
   const commissionBreakdown = {
-    pendingInr: growth.commissions.filter((c) => c.status === "PENDING_PAYMENT" || c.status === "ON_HOLD").reduce((s, c) => s + c.totalCommissionInr, 0),
-    heldReviewInr: growth.commissions.filter((c) => c.status === "HELD_REVIEW").reduce((s, c) => s + c.totalCommissionInr, 0),
-    approvedInr: growth.commissions.filter((c) => c.status === "ELIGIBLE").reduce((s, c) => s + c.totalCommissionInr, 0),
-    paidInr: growth.commissions.filter((c) => c.status === "PAID").reduce((s, c) => s + c.totalCommissionInr, 0),
-    reversedInr: growth.commissions.filter((c) => c.status === "REVERSED").reduce((s, c) => s + c.totalCommissionInr, 0)
+    pendingInr: growth.commissions.filter((c) => c.status === "PENDING_PAYMENT" || c.status === "ON_HOLD").reduce((s, c) => s + commissionNetInr(c), 0),
+    heldReviewInr: growth.commissions.filter((c) => c.status === "HELD_REVIEW").reduce((s, c) => s + commissionNetInr(c), 0),
+    approvedInr: growth.commissions.filter((c) => c.status === "ELIGIBLE").reduce((s, c) => s + commissionNetInr(c), 0),
+    paidInr: growth.commissions.filter((c) => c.status === "PAID").reduce((s, c) => s + commissionNetInr(c), 0),
+    reversedInr: growth.commissions.filter((c) => c.status !== "NON_PAYABLE_DEMO").reduce((s, c) => s + commissionReversedInr(c), 0)
   };
 
   const refundDayMap = new Map<string, { refundedCount: number; refundedInr: number; cancelledCount: number }>();

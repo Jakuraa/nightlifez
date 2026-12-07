@@ -996,6 +996,40 @@ CREATE TABLE IF NOT EXISTS webhook_events (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_events_provider_event ON webhook_events (provider, event_id);
 
+-- 2026-12-07 refund reconciliation: partial, idempotent commission reversals.
+ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS refunded_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE webhook_events ADD COLUMN IF NOT EXISTS order_id TEXT;
+ALTER TABLE webhook_events ADD COLUMN IF NOT EXISTS refund_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_events_refund_key
+  ON webhook_events (provider, refund_key) WHERE refund_key IS NOT NULL;
+ALTER TABLE promoter_commissions ADD COLUMN IF NOT EXISTS reversed_commission_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE promoter_commissions ADD COLUMN IF NOT EXISTS refunded_inr INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS promoter_commission_reversals (
+  id TEXT PRIMARY KEY,
+  commission_id TEXT NOT NULL REFERENCES promoter_commissions(id) ON DELETE CASCADE,
+  booking_id TEXT NOT NULL,
+  refund_key TEXT NOT NULL,
+  refunded_inr INTEGER NOT NULL,
+  paid_inr INTEGER NOT NULL,
+  cumulative_refunded_inr INTEGER NOT NULL,
+  reversed_commission_inr INTEGER NOT NULL,
+  delta_inr INTEGER NOT NULL,
+  reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (commission_id, refund_key)
+);
+
+-- 2026-12-08 promoter portal: scoped lookups instead of org-wide scans.
+CREATE INDEX IF NOT EXISTS idx_promoters_user ON promoters (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_promoters_phone ON promoters (phone) WHERE phone IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_referral_touchpoints_org_promoter ON referral_touchpoints (organization_id, promoter_id);
+CREATE INDEX IF NOT EXISTS idx_referral_attributions_org_promoter ON referral_attributions (organization_id, promoter_id);
+CREATE INDEX IF NOT EXISTS idx_promoter_payouts_org_promoter ON promoter_payouts (organization_id, promoter_id);
+CREATE INDEX IF NOT EXISTS idx_promoter_commissions_promoter_created ON promoter_commissions (promoter_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tickets_booking ON tickets (booking_id);
+CREATE INDEX IF NOT EXISTS idx_events_org ON events (organization_id);
+CREATE INDEX IF NOT EXISTS idx_offers_promoter ON offers (promoter_id) WHERE promoter_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS creator_applications (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -1085,7 +1119,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-07-notification-tenancy-v1";
+export const SCHEMA_VERSION = "nlz-2026-12-08-promoter-hardening-v1";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;

@@ -114,6 +114,7 @@ export interface MemoryStore {
   referralTouchpoints: ReferralTouchpoint[];
   referralAttributions: ReferralAttributionRecord[];
   promoterCommissions: PromoterCommissionRecord[];
+  promoterCommissionReversals: { commissionId: string; refundKey: string; deltaInr: number; createdAt: string }[];
   campaignAssets: CampaignAsset[];
   communicationConsents: CommunicationConsentRecord[];
   communicationTemplates: CommunicationTemplateRecord[];
@@ -125,7 +126,7 @@ export interface MemoryStore {
   memberships: MembershipRecord[];
   eventRsvps: EventRsvpRecord[];
   paymentOrders: PaymentOrderRecord[];
-  webhookEvents: { id: string; provider: string; eventId: string; eventType: string; signatureValid: boolean; payloadHash: string; status: string; createdAt: string }[];
+  webhookEvents: { id: string; provider: string; eventId: string; eventType: string; signatureValid: boolean; payloadHash: string; status: string; createdAt: string; refundKey?: string | null }[];
   creatorApplications: CreatorApplication[];
   promoterEventAssignments: { id: string; promoterId: string; organizationId: string; eventId: string; commissionMode: string; commissionPercent: number; commissionFlatInr: number; maxRedemptions: number | null; status: "ACTIVE" | "REMOVED"; createdAt: string; removedAt: string | null }[];
   opsEvents: { id: string; category: string; severity: string; message: string; metadata: Record<string, unknown>; createdAt: string }[];
@@ -224,6 +225,7 @@ function createInitialStore(): MemoryStore {
     referralTouchpoints: [],
     referralAttributions: [],
     promoterCommissions: [],
+    promoterCommissionReversals: [],
     campaignAssets: [],
     communicationConsents: [],
     communicationTemplates: [],

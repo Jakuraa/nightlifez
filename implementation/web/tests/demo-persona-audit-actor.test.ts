@@ -50,7 +50,7 @@ test("assertAuthorized returns the role that actually granted the permission", (
 const TEST_DB_URL = process.env.TEST_DATABASE_URL?.trim();
 
 test(
-  "demo personas suspended by a production-classified bootstrap are restored and can sign in",
+  "demo personas suspended by a production-classified bootstrap: read-only readiness, explicit audited repair",
   { skip: !TEST_DB_URL ? "Set TEST_DATABASE_URL to an isolated test Postgres DB to run" : false },
   async () => {
     const saved = { ...process.env };
@@ -87,6 +87,28 @@ test(
       process.env.NIGHTLIFEZ_DEMO_MODE = "true";
       process.env.NIGHTLIFEZ_PRODUCTION_DATABASE_URL = "postgres://prod.example.invalid:5432/prod";
       await resetPoolForTests();
+
+      // Readiness is strictly read-only: it reports the broken state and changes nothing.
+      const before = await demo.verifyDemoEnvironmentReadiness();
+      assert.equal(before.ready, false);
+      assert.match(before.error ?? "", /POST \/api\/demo\/repair/);
+      const stillSuspended = await getPool()!.query(
+        "SELECT COUNT(*)::int AS cnt FROM users WHERE id = 'usr-promoter-partner' AND status = 'SUSPENDED'"
+      );
+      assert.equal(stillSuspended.rows[0].cnt, 1, "readiness must not repair");
+
+      // A persona switch neither repairs nor pretends: it refuses the inactive persona.
+      await assert.rejects(() => demo.switchDemoPersona("usr-promoter-partner"), /not active/);
+
+      // Only the explicit, operator-authorized repair heals, and it is audited.
+      const repaired = await demo.repairDemoEnvironment({ userId: null, email: "demo-operator", role: "system:demo-operator" });
+      assert.ok(repaired.restored.includes("usr-promoter-partner"));
+      const audit = await getPool()!.query(
+        "SELECT COUNT(*)::int AS cnt FROM audit_logs WHERE action = 'DEMO_ENVIRONMENT_REPAIRED'"
+      );
+      assert.equal(audit.rows[0].cnt, 1);
+      // Idempotent: a second repair restores nothing new.
+      assert.deepEqual((await demo.repairDemoEnvironment({ userId: null, email: "demo-operator", role: "system:demo-operator" })).restored, []);
 
       const switched = await demo.switchDemoPersona("usr-promoter-partner");
       assert.equal(switched.session.user?.status, "ACTIVE");
@@ -128,6 +150,10 @@ test("demo heal refuses to run outside isolated demo mode", async () => {
     process.env.NIGHTLIFEZ_ENV = "production";
     const demo = await import("../src/lib/demoService.ts");
     await assert.rejects(() => demo.restoreDemoPersonaAccess(), /restricted to isolated DEMO mode/);
+    await assert.rejects(
+      () => demo.repairDemoEnvironment({ userId: null, email: "x", role: "system" }),
+      /restricted to isolated DEMO mode/
+    );
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
