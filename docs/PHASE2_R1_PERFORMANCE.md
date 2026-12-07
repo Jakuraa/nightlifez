@@ -128,6 +128,21 @@ changes.
 **Risk:** Vercel's own services used from functions, if any (Blob, KV), may also be
 regional. Check that none sits in iad1. `vercel.json` currently configures none.
 
+**Cold starts (measured on the R1 Preview with `Server-Timing`):**
+
+- The first `SELECT 1` after the deploy took **2652 ms**.
+- The next three took **223.2, 223.6 and 223.2 ms**.
+
+The first request pays a new TLS connection to Neon and, most likely, a wake-up of a
+suspended Neon compute. That suspension is Neon's scale-to-zero.
+
+**Second recommendation (owner decision, cost trade-off):** for the production branch,
+either disable Neon auto-suspend, or raise its delay above typical traffic gaps. With
+scale-to-zero on, the first buyer after an idle period waits several seconds.
+
+Check Neon's own `-pooler` connection string as well, and its compute settings. This agent
+could not read `DATABASE_URL`, so whether the pooler endpoint is in use is unverified.
+
 ## 5. Not done in R1 (recorded for later releases)
 
 - **Organiser overview and analytics still load platform-wide lists and filter in JS.**

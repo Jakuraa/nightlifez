@@ -54,14 +54,24 @@ Status: **done; blocked on owner device test** (PR #16 yano/applaunch on real An
   - Signed-in fast-Continue OTP-gate bug fixed (`useSessionUser`) with a deterministic e2e.
 - Owner action: run the PR #16 device checklist and report.
 
-### R1 Performance: branch `phase2/r1-perf-baseline` (from R0's branch, for the CI gate)
-Status: **implemented and tested locally; PR pending this session.**
-Full write-up: `docs/PHASE2_R1_PERFORMANCE.md`.
+### R1 Performance: branch `phase2/r1-perf-baseline`, draft PR #20 (stacked on #19)
+Status: **done; awaiting owner review and decisions.** Full write-up:
+`docs/PHASE2_R1_PERFORMANCE.md`.
 
-Production baseline (median TTFB): home 1157 ms, /events 794 ms.
-Functions run in iad1; the DB is about 220 ms per round trip away.
-
-Bench with a 220 ms simulated round trip (before → after, ms):
+- **CI (head a531671): verify pass.**
+  - full PG suite: 173 tests, 171 pass, 2 skip, 0 fail (includes the new
+    `r1-perf-paths-pg`, 5/5)
+  - unit: 143 pass, 15 skip
+  - checkout gate: 13 + 17 checks, plus upi-hardening
+- **Preview `dpl_Es4fg1wMcNNF1zSPYyuXLMeSMTLf`: preview-verified.**
+  - health 200
+  - ready 200 with `Server-Timing`
+  - quote 200 (bootstrap with new indexes and the new sweep)
+  - book page 200
+- **Production baseline (median TTFB):** home 1157 ms, /events 794 ms.
+- **DB hop from iad1, confirmed with a monotonic clock:** 223 ms warm, 2652 ms cold
+  (likely a Neon wake from scale-to-zero).
+- **Bench, with a simulated 220 ms round trip (ms):**
 
 | Endpoint | Before | After |
 |---|---|---|
@@ -72,26 +82,30 @@ Bench with a 220 ms simulated round trip (before → after, ms):
 | auth/me | 451 | 228 |
 | my bookings | 675 | 450 |
 
-Tests:
-- New `tests/r1-perf-paths-pg.test.ts`: 5/5 pass.
-- web unit: 143 pass, 14 skip.
-- serial PG suite: 166 pass, 2 skip, 0 fail (before the new test was added).
+- **Owner decisions (production infra; not executed):**
+  1. Move the function region next to Neon (sin1 or bom1). Confirm the Neon region first.
+  2. Disable or extend Neon auto-suspend for production.
+- **Deferred (doc §5):**
+  - org-scoped SQL for overview and analytics, including the ledger 500-row cutoff
+    correctness issue (R2/R4)
+  - public-page caching
+  - AppHeader bundle
 
-Region: **recommendation only.** Move functions next to Neon (sin1 or bom1). The owner must
-confirm the Neon region; that is a production infrastructure change.
+## Blockers needing the owner
 
-Deferred, with reasons, in the doc section 5:
-- org-scoped SQL for the overview and analytics (R2/R4); this includes the ledger 500-row
-  cutoff correctness issue
-- caching for public pages
-- AppHeader bundle size
+1. **`docs/PHASE2_MASTER_SPEC.md` is missing.** R2 (organiser CRM) and later releases need
+   workstream A–H detail and the release-specific test lists before design.
+2. **PR #16 device test** (R0).
+3. **Neon region, and the two R1 infrastructure decisions.**
 
 ## Next step
 
-RESUME: R1 needs these steps:
-1. Confirm the checkout e2e gate passed on the R1 build.
-2. Commit, push, and open a draft PR based on `phase2/r0-checkout-gate`.
-3. Verify the Preview: `Server-Timing` on `/api/ready`, plus health and events.
-4. Comment the result on the PR.
+RESUME: if the spec has been committed, start R2 on `phase2/r2-organiser-crm`, branched
+from origin/main once #19 and #20 are merged (otherwise from `phase2/r1-perf-baseline`,
+noted in the PR). Order:
+1. Discovery: what exists in Organizer OS / Attendee CRM (`crmCommsService.ts`,
+   `organizerAnalyticsService.ts`, `/api/organiser/*`).
+2. Design in the ledger: data model, APIs, permission matrix, metrics with exact SQL.
+3. Reserve the `SCHEMA_VERSION` above.
 
-Then R2 (organiser CRM), which needs `docs/PHASE2_MASTER_SPEC.md` (still missing) before design.
+If the spec is still missing, ask the owner for it; do not invent workstream A.
