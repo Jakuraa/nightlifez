@@ -176,7 +176,7 @@ async function runPhase2to11E2E() {
         const title = await p.title();
         assert.ok(title.toLowerCase().includes("nightlifez"), `${name} title must include nightlifez`);
         await p.goto(`${BASE_URL}/exclusive-access`, { waitUntil: "domcontentloaded" });
-        await p.getByText(/Curated Communities & Member Circles/i).waitFor({ timeout: 8000 });
+        await p.getByRole("heading", { name: "Exclusive Access" }).waitFor({ timeout: 8000 });
         await ctx.close();
         console.log(`${name} cross-browser smoke check passed.`);
       } finally {
