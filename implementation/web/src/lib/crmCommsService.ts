@@ -386,6 +386,7 @@ export async function getOrganizerCrmProfiles(params: {
     venueName: string;
     attendeeName: string;
     attendeeEmail: string;
+    attendeePhone: string | null;
     subtotalInr: number;
     discountInr: number;
     status: string;
@@ -401,16 +402,15 @@ export async function getOrganizerCrmProfiles(params: {
   }
 
   let rows: RawBookingJoin[] = [];
-  let userPhoneById = new Map<string, string>();
-  let userPhoneByEmail = new Map<string, string>();
+  const userPhoneById = new Map<string, string>();
 
   if (!pool) {
     const store = getMemoryStore();
+    const orgUserIds = new Set(
+      store.bookings.filter((b) => b.organizationId === params.organizationId && b.userId).map((b) => b.userId as string)
+    );
     for (const u of store.users) {
-      if (u.phone) {
-        userPhoneById.set(u.id, u.phone);
-        if (u.email) userPhoneByEmail.set(u.email.toLowerCase(), u.phone);
-      }
+      if (u.phone && orgUserIds.has(u.id)) userPhoneById.set(u.id, u.phone);
     }
     const eventsById = new Map(store.events.map((e) => [e.id, e]));
     rows = store.bookings
@@ -426,6 +426,7 @@ export async function getOrganizerCrmProfiles(params: {
           venueName: b.venueName,
           attendeeName: b.attendeeName,
           attendeeEmail: b.attendeeEmail.toLowerCase(),
+          attendeePhone: b.attendeePhone ?? null,
           subtotalInr: b.subtotalInr,
           discountInr: b.discountInr,
           status: b.status,
@@ -451,7 +452,15 @@ export async function getOrganizerCrmProfiles(params: {
          ORDER BY b.created_at DESC`,
         params.eventId ? [params.organizationId, params.eventId] : [params.organizationId]
       ),
-      pool.query("SELECT id, email, phone FROM users WHERE phone IS NOT NULL"),
+      // Only this organisation's own linked customers. A platform-wide users read here once
+      // mapped any account's phone onto a guest booking that merely typed the same email
+      // (cross-tenant PII disclosure; R2 security finding S1).
+      pool.query(
+        `SELECT id, phone FROM users
+         WHERE phone IS NOT NULL
+           AND id IN (SELECT user_id FROM bookings WHERE organization_id = $1 AND user_id IS NOT NULL)`,
+        [params.organizationId]
+      ),
       pool.query(
         `SELECT t.booking_id, t.status FROM tickets t
          JOIN bookings b ON b.id = t.booking_id
@@ -469,7 +478,6 @@ export async function getOrganizerCrmProfiles(params: {
     for (const u of uRes.rows) {
       if (u.phone) {
         userPhoneById.set(String(u.id), String(u.phone));
-        if (u.email) userPhoneByEmail.set(String(u.email).toLowerCase(), String(u.phone));
       }
     }
     const tktsByB = new Map<string, { used: number }>();
@@ -499,6 +507,7 @@ export async function getOrganizerCrmProfiles(params: {
         venueName: String(r.venue_name),
         attendeeName: String(r.attendee_name),
         attendeeEmail: String(r.attendee_email).toLowerCase(),
+        attendeePhone: r.attendee_phone ? String(r.attendee_phone) : null,
         subtotalInr: Number(r.subtotal_inr),
         discountInr: Number(r.discount_inr),
         status: String(r.status),
@@ -543,7 +552,10 @@ export async function getOrganizerCrmProfiles(params: {
     list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     const latest = list[0]!;
     const userId = latest.userId;
-    const rawPhone = (userId && userPhoneById.get(userId)) || userPhoneByEmail.get(email) || null;
+    // The account phone for linked bookings, else the phone typed on this org's own booking.
+    // Never another account's phone looked up by a typed email.
+    const rawPhone =
+      (userId && userPhoneById.get(userId)) || list.find((b) => b.attendeePhone)?.attendeePhone || null;
     const paidList = list.filter(
       (b) =>
         isEligibleRealPaidBooking({

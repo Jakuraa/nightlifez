@@ -74,6 +74,7 @@ export type Permission =
   | "org:commissions:pay"
   | "org:crm:read"
   | "org:crm:export"
+  | "org:crm:pii"
   | "org:comms:read"
   | "org:comms:send"
   | "promoter:portal:read"
@@ -146,6 +147,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "org:commissions:pay",
     "org:crm:read",
     "org:crm:export",
+    "org:crm:pii",
     "org:comms:read",
     "org:comms:send",
     "promoter:portal:read",
@@ -214,6 +216,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "org:commissions:pay",
     "org:crm:read",
     "org:crm:export",
+    "org:crm:pii",
     "org:comms:read",
     "org:comms:send",
     "venue:read",
@@ -243,6 +246,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "org:commissions:approve",
     "org:crm:read",
     "org:crm:export",
+    "org:crm:pii",
     "org:comms:read",
     "org:comms:send",
     "staff:events:read",

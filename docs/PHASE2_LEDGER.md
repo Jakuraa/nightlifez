@@ -3,12 +3,10 @@
 Persistent state for the Phase 2 programme. Read this first every session and resume from
 "Next step". Keep it short and current.
 
-## Spec status (blocker)
+## Spec status
 
-`docs/PHASE2_MASTER_SPEC.md` does **not exist** on any branch, in git history, or on disk
-(checked 2026-12-07). Until the owner commits it, releases run on the release definitions in
-the session brief (R0–R8, absolute rules, section-15 report fields as listed there). R2+ need
-the spec's workstream detail (A–H) and release-specific test lists before design starts.
+`docs/PHASE2_MASTER_SPEC.md` committed 2026-12-07 (695a2d1, on the R2 branch). Part II
+(workstream A) is complete; workstreams B–H are summaries with OPEN owner items.
 
 ## Baseline (verified 2026-12-07, origin/main 564664f)
 
@@ -35,7 +33,8 @@ Reserve the next version here before writing any DDL.
 |---|---|---|
 | (main) | nlz-2026-12-08-promoter-hardening-v1 | PR #18 |
 | R1 | nlz-2026-12-08-r1-perf-indexes-v1 | 11 additive CREATE INDEX IF NOT EXISTS (used) |
-| next | nlz-2026-12-xx-r2-… | reserve before R2 design |
+| R2 | nlz-2026-12-09-r2-crm-readmodel-v1 | RESERVED: crm_normalize_phone(), VIEW crm_org_purchases, 5 indexes (spec §12) |
+| next | nlz-2026-12-xx-r3-… | reserve before R3 design |
 
 ## Releases
 
@@ -104,10 +103,52 @@ Status: **done; awaiting owner review and decisions.** Full write-up:
   - public-page caching
   - AppHeader bundle
 
+
+### R2 Organiser CRM (workstream A): branch `phase2/r2-organiser-crm`, stacked on #20 (base c6fd502)
+Status: **built; draft PR #23** (base `phase2/r1-perf-baseline`), commits 1042a26 (S1 fix +
+export audits), 055bd27 (feature), 1b688c7 (docs). Schema `nlz-2026-12-09-r2-crm-readmodel-v1`.
+
+- **Tests (local):** full serial PG suite 194 (192 pass, 2 skip, 0 fail), incl. r2-organiser-crm-pg
+  17/17 and r2-crm-permissions 4/4; unit 160 (144 pass, 16 skip); shared 39/39; build pass;
+  e2e-organiser-customers 17 checks at 4 viewports (added to ci.yml); organizer-os 21; checkout
+  gate 13/6/17. Scale (12k purchases / 4k customers): list 511 ms, metrics 867 ms, detail 368 ms.
+- **Security:** S1 (high, on main) cross-account phone disclosure in legacy CRM, fixed; S2/S3
+  fixed; S4 (legacy route event scope) and S5 (suspension outside CRM) OPEN. Spec §9.9.
+- **Preview:** see PR #23 comment.
+
+- **Spec:** `docs/PHASE2_MASTER_SPEC.md` Part II, written 2026-12-07 from the owner's R2 brief.
+- **Base:** #19 and #20 are unmerged (verified via the GitHub API). R0 head c8df508 is an
+  ancestor of R1 head c6fd502, so R2 branches from c6fd502.
+- **Reuse:**
+  - `assertAuthorized` / `ROLE_PERMISSIONS` (`org:crm:read`, `org:crm:export`)
+  - `recordAuditLog`
+  - `csvCell` / `csvRow`
+  - `maskPhoneNumber` / `maskEmailAddress`
+  - the `listPaymentInbox` pagination pattern
+  - the organiser OS tab pattern
+- **Gaps found (spec §5):**
+  - The legacy CRM reads every platform user with a phone, keys customers by email only,
+    has no pagination, and covers no passes or trips.
+  - No export is audited.
+  - The analytics CSV has no formula guard.
+  - Event-scoped event managers see the whole organisation's CRM.
+  - Organisation suspension is never enforced.
+- **Design (spec §6–§11):**
+  - Derived phone-first customer identity; opaque `c_<md5>` id.
+  - Additive VIEW `crm_org_purchases` over bookings, memberships and trip_bookings, with a
+    normalised payment state. A submitted UTR is never "verified".
+  - New permission `org:crm:pii` (owner, admin, super admin).
+  - 4 endpoints under `/api/organiser/customers`.
+  - New "customers" tab.
+  - Every detail view, export and platform access is audited.
+- **Metrics:** 14 metrics plus segments, each defined in spec §10. Null means unavailable,
+  which is distinct from 0.
+
 ## Blockers needing the owner
 
-1. **`docs/PHASE2_MASTER_SPEC.md` is missing.** R2 (organiser CRM) and later releases need
-   workstream A–H detail and the release-specific test lists before design.
+1. **Spec OPEN items (owner):** `docs/PHASE2_MASTER_SPEC.md`. Workstreams B–H still need
+   detail before their releases start. Two A-items are open: customer merge/split, and a
+   masked support view.
 2. **PR #16 device test** (R0).
 3. **Merge decision on PR #22 (sin1), and the Neon auto-suspend setting.**
 4. **PR #21 (feat/ux-overhaul, not from this programme).**
@@ -120,12 +161,8 @@ Status: **done; awaiting owner review and decisions.** Full write-up:
 
 ## Next step
 
-RESUME: if the spec has been committed, start R2 on `phase2/r2-organiser-crm`, branched
-from origin/main once #19 and #20 are merged (otherwise from `phase2/r1-perf-baseline`,
-noted in the PR). Order:
-1. Discovery: what exists in Organizer OS / Attendee CRM (`crmCommsService.ts`,
-   `organizerAnalyticsService.ts`, `/api/organiser/*`).
-2. Design in the ledger: data model, APIs, permission matrix, metrics with exact SQL.
-3. Reserve the `SCHEMA_VERSION` above.
-
-If the spec is still missing, ask the owner for it; do not invent workstream A.
+RESUME: confirm PR #23 CI + Preview (comment posted on the PR). Then R3 (workstream C: event
+tracking, funnel, attribution, abandonment) on `phase2/r3-…` branched from `phase2/r2-organiser-crm`
+unless #19–#23 are merged: discovery → design in ledger → reserve the next schema version. The
+spec's workstream C section is a summary with OPEN items; record any owner-only decisions.
+Optional hardening before R3: S4/S5 from spec §9.9.
