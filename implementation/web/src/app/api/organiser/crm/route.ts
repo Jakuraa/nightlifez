@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { hasPermission, type AttendeeSegmentKey } from "@nightlifez/shared";
 import { assertAuthorized } from "@/lib/auth";
-import { getSessionFromRequest } from "@/lib/authStore";
+import { getSessionFromRequest, recordAuditLog } from "@/lib/authStore";
 import { getOrganizerCrmProfiles, recordCommunicationConsent } from "@/lib/crmCommsService";
 import { csvRow } from "@/lib/csv";
 
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
 
   if (includeRaw) {
     const csvLines = [
-      ["Name", "Email", "Phone", "PaidBookings", "Tickets", "Attended", "LifetimeSpendInr", "Segments", "MarketingConsent"].join(","),
+      csvRow(["Name", "Email", "Phone", "PaidBookings", "Tickets", "Attended", "LifetimeSpendInr", "Segments", "MarketingConsent"]),
       ...data.profiles.map((p) =>
         csvRow([
           p.fullName,
@@ -51,6 +51,15 @@ export async function GET(request: Request) {
         ])
       )
     ];
+    await recordAuditLog({
+      actorUserId: session.user.id,
+      actorEmail: session.user.email ?? "",
+      actorRole: auth.role,
+      action: "CRM_LEGACY_EXPORTED",
+      targetType: "organization",
+      targetId: organizationId,
+      afterJson: { organizationId, eventId: eventId ?? null, segment: segment ?? null, rows: data.profiles.length }
+    });
     return new NextResponse(csvLines.join("\n"), {
       status: 200,
       headers: {
