@@ -8,6 +8,7 @@ import {
   type QaIdentitySpec
 } from "@nightlifez/shared";
 import { extractRolesFromAssignments, hashSessionToken } from "./auth.ts";
+import { recordAuditLog } from "./authStore.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
 import { getMemoryStore } from "./memoryStore.ts";
@@ -63,6 +64,38 @@ export function isDemoPersonaId(userId: string): boolean {
  * Only DEMO_PERSONA_IDS are touched; platform/finance/support QA identities are
  * never re-activated here.
  */
+export const DEMO_PERSONA_INACTIVE =
+  "Demo persona is not active. A demo operator must run POST /api/demo/repair.";
+
+/**
+ * Explicit demo repair: re-activate the shared personas, un-hide the seed
+ * catalogue and top up sample data. Demo-only (asserts isolation from the
+ * production database), idempotent, and audited. Never called by readiness or
+ * health probes; only by an authorized operator (POST /api/demo/repair) or a
+ * full demo reset.
+ */
+export async function repairDemoEnvironment(actor: {
+  userId: string | null;
+  email: string | null;
+  role: string;
+}): Promise<{ restored: string[]; seeded: boolean }> {
+  assertDemoEnvironmentAllowed();
+  const pool = getPool();
+  if (pool) await ensureSchemaBootstrapped(pool);
+  const { restored } = await restoreDemoPersonaAccess();
+  const seeded = await seedRealisticDemoData();
+  await recordAuditLog({
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: "DEMO_ENVIRONMENT_REPAIRED",
+    targetType: "demo_environment",
+    targetId: "demo",
+    afterJson: { restoredPersonas: restored, seeded: seeded.seeded }
+  });
+  return { restored, seeded: seeded.seeded };
+}
+
 export async function restoreDemoPersonaAccess(): Promise<{ restored: string[] }> {
   assertDemoEnvironmentAllowed();
   const personas = listDemoPersonas();
@@ -187,10 +220,21 @@ export async function verifyDemoEnvironmentReadiness(): Promise<{
   }
 
   try {
-    await ensureSchemaBootstrapped(pool);
-    await pool.query("SELECT 1");
-    await restoreDemoPersonaAccess();
-    await seedRealisticDemoData();
+    // Strictly read-only: readiness probes (Vercel, uptime monitors, /api/ready,
+    // /api/demo/status) must never migrate, seed or repair. Repair is the explicit,
+    // operator-authorized repairDemoEnvironment().
+    const schema = await pool.query("SELECT to_regclass('public.users') IS NOT NULL AS ok");
+    if (!schema.rows[0]?.ok) {
+      return {
+        ready: false,
+        demoMode: true,
+        isolated: true,
+        database: "postgres-connected",
+        personasCount,
+        canFullReset,
+        error: "Demo schema is not initialised yet. An operator must run POST /api/demo/repair."
+      };
+    }
     const blocked = await pool.query(
       "SELECT COUNT(*)::int AS cnt FROM users WHERE id = ANY($1::text[]) AND status <> 'ACTIVE'",
       [listDemoPersonas().map((p) => p.id)]
@@ -204,7 +248,21 @@ export async function verifyDemoEnvironmentReadiness(): Promise<{
         database: "postgres-connected",
         personasCount,
         canFullReset,
-        error: `${blockedPersonas} demo persona(s) cannot sign in (account not ACTIVE).`
+        error: `${blockedPersonas} demo persona(s) cannot sign in (account not ACTIVE). An operator must run POST /api/demo/repair.`
+      };
+    }
+    const catalogue = await pool.query(
+      "SELECT COUNT(*)::int AS cnt FROM events WHERE lifecycle_status = 'PUBLISHED' AND visibility = 'PUBLIC'"
+    );
+    if (Number(catalogue.rows[0]?.cnt ?? 0) === 0) {
+      return {
+        ready: false,
+        demoMode: true,
+        isolated: true,
+        database: "postgres-connected",
+        personasCount,
+        canFullReset,
+        error: "Demo catalogue has no public events. An operator must run POST /api/demo/repair."
       };
     }
     return {
@@ -247,14 +305,13 @@ export async function switchDemoPersona(personaId: string): Promise<{
   const orgMap = new Map(orgs.map((o) => [o.id, o.name]));
 
   // Never hand out a session for an account the server will then reject.
-  await restoreDemoPersonaAccess();
 
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
     const user = store.users.find((u) => u.id === persona.id);
     if (!user) throw new Error("Demo user missing from store.");
-    if (user.status !== "ACTIVE") throw new Error("Demo persona is not active.");
+    if (user.status !== "ACTIVE") throw new Error(DEMO_PERSONA_INACTIVE);
     store.sessions.push({
       id: sessionId,
       userId: user.id,

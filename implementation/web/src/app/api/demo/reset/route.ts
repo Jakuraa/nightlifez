@@ -1,25 +1,8 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
+import { matchesDemoOperatorSecret } from "@/lib/demoOperatorAuth";
 import { resetDemoDatabase, resetDemoUserPracticeData } from "@/lib/demoService";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
-
-function matchesDemoResetSecret(request: Request): boolean {
-  const configured = process.env.NIGHTLIFEZ_DEMO_RESET_SECRET?.trim() || "";
-  if (configured.length < 16) return false;
-
-  const headerSecret = request.headers.get("x-demo-reset-secret")?.trim() || "";
-  const authHeader = request.headers.get("authorization")?.trim() || "";
-  const bearerSecret = authHeader.toLowerCase().startsWith("bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
-  const candidate = headerSecret || bearerSecret;
-  if (!candidate) return false;
-
-  const a = Buffer.from(candidate, "utf8");
-  const b = Buffer.from(configured, "utf8");
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
 
 export async function POST(request: Request) {
   if (isProductionRuntime() || !isDemoMode()) {
@@ -41,7 +24,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const hasOperatorSecret = matchesDemoResetSecret(request);
+  const hasOperatorSecret = matchesDemoOperatorSecret(request);
   const session = await getSessionFromRequest(request);
   const isPlatformAdmin = Boolean(session.user && session.roles.includes("platform_super_admin"));
 
