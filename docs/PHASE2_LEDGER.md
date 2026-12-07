@@ -3,12 +3,10 @@
 Persistent state for the Phase 2 programme. Read this first every session and resume from
 "Next step". Keep it short and current.
 
-## Spec status (blocker)
+## Spec status
 
-`docs/PHASE2_MASTER_SPEC.md` does **not exist** on any branch, in git history, or on disk
-(checked 2026-12-07). Until the owner commits it, releases run on the release definitions in
-the session brief (R0–R8, absolute rules, section-15 report fields as listed there). R2+ need
-the spec's workstream detail (A–H) and release-specific test lists before design starts.
+`docs/PHASE2_MASTER_SPEC.md` committed 2026-12-07 (695a2d1, on the R2 branch). Part II
+(workstream A) is complete; workstreams B–H are summaries with OPEN owner items.
 
 ## Baseline (verified 2026-12-07, origin/main 564664f)
 

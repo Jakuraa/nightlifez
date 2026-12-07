@@ -474,6 +474,21 @@ allowed events), returns **404**. It is never a 403, so existence elsewhere is n
 7. **Suspended user or organisation:** see §2.
 8. **Input bounds:** `q` ≤ 100 characters, page ≤ 400, pageSize ≤ 100, date range ≤ 731 days.
    Everything is parameterised SQL; there is no string interpolation of user input.
+9. **Findings from the R2 audit (fixed in R2 unless marked open).**
+   - **S1 (high; code on main): cross-account phone disclosure in the legacy CRM.**
+     `crmCommsService.getOrganizerCrmProfiles` loaded every platform user with a phone and
+     mapped a guest booking's typed attendee email to that account's phone. An organiser who
+     added a manual guest with someone's email could read that person's phone in the legacy
+     CRM CSV, or message it through comms with raw PII. **Fix:** only accounts linked by
+     `user_id` to the organisation's own bookings are read; otherwise the booking's own
+     attendee phone is used. Regression test T19. Whether this was ever exploited in production
+     was not checked (the production database is out of bounds for the agent).
+   - **S2 (medium):** exports (legacy CRM, analytics, guest list) were not audited. Fixed (§9.4).
+   - **S3 (medium):** the analytics CSV had no formula-injection guard. Fixed (`csvRow`).
+   - **S4 (medium):** event-scoped event managers saw the whole organisation in the CRM. Fixed for
+     the new endpoints. **OPEN:** the legacy `/api/organiser/crm` route still checks org scope only.
+   - **S5 (medium, OPEN):** organisation suspension is enforced in the new CRM endpoints only;
+     other organiser endpoints ignore it.
 
 ### 10. Analytics and metric definitions
 
