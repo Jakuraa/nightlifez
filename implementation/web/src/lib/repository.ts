@@ -458,21 +458,20 @@ export async function getEventDetail(
   }
 
   await ensureSchemaBootstrapped(pool);
-  const evtRes = await pool.query(
-    "SELECT * FROM events WHERE slug = $1 OR id = $1 LIMIT 1",
-    [slug]
-  );
-  if ((evtRes.rowCount ?? 0) === 0) return null;
-
-  const evtRow = evtRes.rows[0];
-  const eventId = String(evtRow.id);
-  const venueSlug = String(evtRow.venue_slug);
-
-  const [tierRes, offerRes, venueRes] = await Promise.all([
-    pool.query("SELECT * FROM ticket_tiers WHERE event_id = $1 ORDER BY price_inr ASC", [eventId]),
-    pool.query("SELECT * FROM offers WHERE event_id = $1 ORDER BY min_order_inr ASC", [eventId]),
-    pool.query("SELECT * FROM venues WHERE slug = $1 LIMIT 1", [venueSlug])
+  // One round trip: the event and its tiers, offers and venue are read in parallel; each
+  // dependent query resolves the event itself (same deterministic pick: a slug match wins).
+  const pick = "SELECT id FROM events WHERE slug = $1 OR id = $1 ORDER BY (slug = $1) DESC, id LIMIT 1";
+  const [evtRes, tierRes, offerRes, venueRes] = await Promise.all([
+    pool.query("SELECT * FROM events WHERE slug = $1 OR id = $1 ORDER BY (slug = $1) DESC, id LIMIT 1", [slug]),
+    pool.query(`SELECT * FROM ticket_tiers WHERE event_id = (${pick}) ORDER BY price_inr ASC`, [slug]),
+    pool.query(`SELECT * FROM offers WHERE event_id = (${pick}) ORDER BY min_order_inr ASC`, [slug]),
+    pool.query(
+      `SELECT * FROM venues WHERE slug = (SELECT venue_slug FROM events WHERE slug = $1 OR id = $1 ORDER BY (slug = $1) DESC, id LIMIT 1) LIMIT 1`,
+      [slug]
+    )
   ]);
+  if ((evtRes.rowCount ?? 0) === 0) return null;
+  const evtRow = evtRes.rows[0];
 
   const event = mapRowToEvent(
     evtRow,
@@ -719,28 +718,24 @@ export async function expireStaleHolds(): Promise<number> {
     return count;
   }
 
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const expired = await client.query(
-      `UPDATE inventory_holds SET status = 'EXPIRED'
-       WHERE status = 'ACTIVE' AND expires_at <= NOW()
-       RETURNING id, tier_id, quantity`
-    );
-    for (const row of expired.rows) {
-      await client.query(
-        "UPDATE ticket_tiers SET remaining_quota = remaining_quota + $1 WHERE id = $2",
-        [Number(row.quantity), String(row.tier_id)]
-      );
-    }
-    await client.query("COMMIT");
-    return expired.rowCount ?? 0;
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
-  }
+  // One atomic statement: expire the holds and return their stock per tier (no N+1).
+  const res = await pool.query(
+    `WITH expired AS (
+       UPDATE inventory_holds SET status = 'EXPIRED'
+        WHERE status = 'ACTIVE' AND expires_at <= NOW()
+       RETURNING tier_id, quantity
+     ),
+     released AS (
+       SELECT tier_id, SUM(quantity)::int AS qty FROM expired GROUP BY tier_id
+     ),
+     restocked AS (
+       UPDATE ticket_tiers t SET remaining_quota = t.remaining_quota + r.qty
+         FROM released r WHERE t.id = r.tier_id
+       RETURNING t.id
+     )
+     SELECT (SELECT COUNT(*) FROM expired)::int AS expired, (SELECT COUNT(*) FROM restocked)::int AS restocked`
+  );
+  return Number(res.rows[0]?.expired ?? 0);
 }
 
 export async function createInventoryHold(

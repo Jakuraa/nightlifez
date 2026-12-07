@@ -225,37 +225,33 @@ export async function expireStaleUpiBookings(): Promise<number> {
   }
 
   await ensureSchemaBootstrapped(pool);
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const expiredRes = await client.query(
-      `UPDATE bookings SET status = 'EXPIRED', payment_status = 'CANCELLED'
-       WHERE status = 'AWAITING_PAYMENT_VERIFICATION'
-         AND payment_submitted_at IS NULL
-         AND payment_expires_at IS NOT NULL
-         AND payment_expires_at <= NOW()
-       RETURNING id`
-    );
-    for (const row of expiredRes.rows) {
-      const itemsRes = await client.query(
-        "SELECT tier_id, quantity FROM booking_items WHERE booking_id = $1",
-        [String(row.id)]
-      );
-      for (const item of itemsRes.rows) {
-        await client.query(
-          "UPDATE ticket_tiers SET remaining_quota = remaining_quota + $1 WHERE id = $2",
-          [Number(item.quantity), String(item.tier_id)]
-        );
-      }
-    }
-    await client.query("COMMIT");
-    return expiredRes.rowCount ?? 0;
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
-  }
+  // One atomic statement (one round trip): expire the unpaid holds, then return their stock.
+  // It runs on the checkout and quote polls, so it must stay cheap: the partial index
+  // idx_bookings_upi_unpaid_expiry covers the WHERE. A concurrent sweep blocks on the
+  // booking row lock, re-checks status = AWAITING_PAYMENT_VERIFICATION and skips the row, so
+  // stock is never returned twice.
+  const res = await pool.query(
+    `WITH expired AS (
+       UPDATE bookings SET status = 'EXPIRED', payment_status = 'CANCELLED'
+        WHERE status = 'AWAITING_PAYMENT_VERIFICATION'
+          AND payment_submitted_at IS NULL
+          AND payment_expires_at IS NOT NULL
+          AND payment_expires_at <= NOW()
+       RETURNING id
+     ),
+     released AS (
+       SELECT bi.tier_id, SUM(bi.quantity)::int AS qty
+         FROM booking_items bi JOIN expired e ON e.id = bi.booking_id
+        GROUP BY bi.tier_id
+     ),
+     restocked AS (
+       UPDATE ticket_tiers t SET remaining_quota = t.remaining_quota + r.qty
+         FROM released r WHERE t.id = r.tier_id
+       RETURNING t.id
+     )
+     SELECT (SELECT COUNT(*) FROM expired)::int AS expired, (SELECT COUNT(*) FROM restocked)::int AS restocked`
+  );
+  return Number(res.rows[0]?.expired ?? 0);
 }
 
 export async function listOrganiserPaymentVerifications(organizationId: string): Promise<BookingRecord[]> {

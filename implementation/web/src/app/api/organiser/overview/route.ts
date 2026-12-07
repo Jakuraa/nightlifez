@@ -17,11 +17,17 @@ export async function GET(request: Request) {
   const auth = assertAuthorized(session, "org:read");
   if (!auth.ok) return auth.response;
 
-  await expireStaleHolds();
-  await expireStaleUpiBookings();
+  // The two sweeps stay sequential (both restock ticket_tiers; running them concurrently
+  // could deadlock), but together they overlap with the organisation list.
+  const [, allOrgs] = await Promise.all([
+    (async () => {
+      await expireStaleHolds();
+      await expireStaleUpiBookings();
+    })(),
+    listOrganizations()
+  ]);
 
   const isPlatform = hasPermission(session.assignments, "platform:kpi:read");
-  const allOrgs = await listOrganizations();
   const permittedOrgs = isPlatform
     ? allOrgs
     : allOrgs.filter((o) =>
@@ -30,7 +36,18 @@ export async function GET(request: Request) {
   const orgIds = new Set(permittedOrgs.map((o) => o.id));
   const orgIdList = [...orgIds];
 
-  const [{ cities, events }, allVenues, allBookings, allRefunds, invites, ledger, settlements] =
+  // Finance summaries depend only on the permitted organisations, so they load in the same
+  // parallel batch as the lists instead of after it.
+  const financeOrgIds = permittedOrgs
+    .filter(
+      (o) =>
+        isPlatform ||
+        hasPermission(session.assignments, "org:settlements:read", { organizationId: o.id }) ||
+        hasPermission(session.assignments, "org:payments:manage", { organizationId: o.id })
+    )
+    .map((o) => o.id);
+
+  const [{ cities, events }, allVenues, allBookings, allRefunds, invites, ledger, settlements, financeSummaries] =
     await Promise.all([
       listCitiesAndEvents({}, { includeNonPublished: true }),
       listVenues(),
@@ -38,7 +55,8 @@ export async function GET(request: Request) {
       listRefundRequests(),
       listStaffInvitations(),
       listLedgerEntries(),
-      listSettlements()
+      listSettlements(),
+      Promise.all(financeOrgIds.map((id) => getOrganizationFinanceSummary(id)))
     ]);
 
   const venues = allVenues.filter((v) => !v.organizationId || orgIds.has(v.organizationId) || isPlatform);
@@ -96,15 +114,6 @@ export async function GET(request: Request) {
           organizationId: s.organizationId
         }))
   );
-  const financeOrgIds = permittedOrgs
-    .filter(
-      (o) =>
-        isPlatform ||
-        hasPermission(session.assignments, "org:settlements:read", { organizationId: o.id }) ||
-        hasPermission(session.assignments, "org:payments:manage", { organizationId: o.id })
-    )
-    .map((o) => o.id);
-  const financeSummaries = await Promise.all(financeOrgIds.map((id) => getOrganizationFinanceSummary(id)));
 
   return NextResponse.json({
     organizations: permittedOrgs,

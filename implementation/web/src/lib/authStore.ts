@@ -346,22 +346,34 @@ export async function getSessionByToken(token: string | null): Promise<AuthSessi
   }
   await ensureSchemaBootstrapped(pool);
 
+  // One round trip: session → user → the user's role assignments with their org names.
+  // (Every authenticated request pays this; the function→DB hop is ~220 ms in production.)
   const res = await pool.query(
-    `SELECT u.* FROM sessions s
-     JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > NOW()
-     LIMIT 1`,
+    `SELECT u.*,
+            COALESCE(
+              (SELECT json_agg(json_build_object('ra', to_jsonb(ra), 'org_name', o.name))
+                 FROM role_assignments ra
+                 LEFT JOIN organizations o ON o.id = ra.organization_id
+                WHERE ra.user_id = u.id),
+              '[]'::json
+            ) AS nlz_role_assignments
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = $1 AND s.expires_at > NOW()
+      LIMIT 1`,
     [tokenHash]
   );
   if (res.rowCount === 0) return { user: null, assignments: [], roles: [] };
-  const user = mapUserRow(res.rows[0]);
-  let [raRes, orgRes] = await Promise.all([
-    pool.query("SELECT * FROM role_assignments WHERE user_id = $1", [user.id]),
-    pool.query("SELECT id, name FROM organizations")
-  ]);
+  const { nlz_role_assignments: raJson, ...userRow } = res.rows[0] as Record<string, unknown>;
+  const user = mapUserRow(userRow);
+  const raRows = (Array.isArray(raJson) ? raJson : []) as { ra: Record<string, unknown>; org_name: string | null }[];
+  const orgMap = new Map<string, string>();
+  for (const r of raRows) {
+    if (r.ra.organization_id && r.org_name != null) orgMap.set(String(r.ra.organization_id), String(r.org_name));
+  }
 
   // Suspended: identity only, no privileges (see memory branch above).
-  let assignments = user.status === "SUSPENDED" ? [] : raRes.rows.map(mapRoleRow);
+  let assignments = user.status === "SUSPENDED" ? [] : raRows.map((r) => mapRoleRow(r.ra));
   if (
     user.phoneVerifiedAt &&
     user.status !== "SUSPENDED" &&
@@ -373,7 +385,7 @@ export async function getSessionByToken(token: string | null): Promise<AuthSessi
       await client.query("BEGIN");
       await reconcileInitialPlatformAdmin(client, user);
       await client.query("COMMIT");
-      raRes = await pool.query("SELECT * FROM role_assignments WHERE user_id = $1", [user.id]);
+      const raRes = await pool.query("SELECT * FROM role_assignments WHERE user_id = $1", [user.id]);
       assignments = raRes.rows.map(mapRoleRow);
     } catch {
       await client.query("ROLLBACK").catch(() => {});
@@ -382,7 +394,6 @@ export async function getSessionByToken(token: string | null): Promise<AuthSessi
     }
   }
 
-  const orgMap = new Map(orgRes.rows.map((o) => [String(o.id), String(o.name)]));
   const { workspaces, defaultWorkspacePath } = resolveWorkspaces(assignments, orgMap);
   return { user, assignments, roles: extractRolesFromAssignments(assignments), workspaces, defaultWorkspacePath };
 }
