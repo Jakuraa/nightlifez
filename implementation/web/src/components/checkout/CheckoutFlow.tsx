@@ -11,6 +11,7 @@ import {
   type CheckoutView
 } from "@nightlifez/shared";
 import { InlinePhoneOtpGate } from "@/components/InlinePhoneOtpGate";
+import { DigitalTicket } from "@/components/ui/DigitalTicket";
 import {
   APP_NOT_OPENED_HASH,
   UPI_APPS,
@@ -129,7 +130,7 @@ export function CheckoutFlow({ kind, id }: { kind: CheckoutKind; id: string }) {
     return <PayScreen checkout={c} variant={load.variant} launchMethod={load.launchMethod} onChanged={refresh} />;
   }
   if (c.state === "WAITING") return <WaitingScreen checkout={c} />;
-  if (c.state === "CONFIRMED") return <ConfirmedScreen checkout={c} />;
+  if (c.state === "CONFIRMED") return <DigitalTicket checkout={c} />;
   return <EndedScreen checkout={c} />;
 }
 
@@ -411,38 +412,7 @@ function WaitingScreen({ checkout: c }: { checkout: CheckoutView }) {
   );
 }
 
-function ConfirmedScreen({ checkout: c }: { checkout: CheckoutView }) {
-  return (
-    <ScreenCard testId="checkout-confirmed">
-      <p className="text-center text-sm font-extrabold uppercase tracking-wide text-emerald-700">Payment confirmed</p>
-      <h1 className="text-center text-xl font-extrabold text-[#111319]">
-        {c.kind === "ticket" ? `Your ticket${c.tickets.length === 1 ? "" : "s"}` : "Your pass"}
-      </h1>
-      <Summary checkout={c} />
-      <div className="space-y-4">
-        {c.tickets.map((t) => (
-          <div key={t.code} className="flex flex-col items-center gap-2 rounded-2xl border border-[#e4e6f0] p-4" data-testid="ticket-card">
-            <QrImage payload={t.qrToken} size={200} alt={`QR for ${t.code}`} testId="ticket-qr" />
-            <p className="font-mono text-base font-extrabold text-[#111319]" data-testid="ticket-code">{t.code}</p>
-            <p className="text-sm text-[#5e6473]">{t.label}</p>
-          </div>
-        ))}
-      </div>
-      {c.accessLinks.length > 0 ? (
-        <div className="space-y-2">
-          {c.accessLinks.map((l) => (
-            <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center rounded-xl border border-[#d6d9e4] text-sm font-bold text-[#5b3df5]">
-              {l.label}
-            </a>
-          ))}
-        </div>
-      ) : null}
-      <Link href="/bookings" data-primary="true" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white" data-testid="confirmed-bookings-link">
-        Go to My bookings
-      </Link>
-    </ScreenCard>
-  );
-}
+// ConfirmedScreen replaced by DigitalTicket in @/components/ui/DigitalTicket
 
 function EndedScreen({ checkout: c }: { checkout: CheckoutView }) {
   const noun = c.kind === "ticket" ? "tickets" : "spot";

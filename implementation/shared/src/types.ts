@@ -737,6 +737,8 @@ export interface MembershipPlan {
   id: string;
   organizationId: string;
   organizationName?: string;
+  organizationSlug?: string | null;
+  organizationLogoUrl?: string | null;
   directUpiConfigured?: boolean;
   slug: string;
   name: string;
@@ -760,7 +762,12 @@ export interface MembershipRecord {
   planName?: string;
   planCategory?: string;
   planColourTag?: string;
+  planDurationDays?: number | null;
+  planPerks?: string[];
   organizationId: string;
+  organizationName?: string;
+  organizationSlug?: string | null;
+  organizationLogoUrl?: string | null;
   userId?: string | null;
   referenceCode: string;
   passCode?: string | null;

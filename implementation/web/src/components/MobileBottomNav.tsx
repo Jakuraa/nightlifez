@@ -32,6 +32,8 @@ export function MobileBottomNav() {
   if (
     nonConsumerHost ||
     PARTNER_OR_ADMIN_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)) ||
+    pathname.startsWith("/checkout/") ||
+    pathname.startsWith("/exclusive-access/join/") ||
     /^\/events\/[^/]+\/book/.test(pathname) ||
     /^\/events\/[^/]+$/.test(pathname)
   ) {

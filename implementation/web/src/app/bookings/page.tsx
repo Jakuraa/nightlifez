@@ -254,12 +254,19 @@ export default function BookingsPage() {
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold text-[#111319]">My Tickets & Digital Passes</h1>
-            <p className="text-sm text-[#5e6473]">
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#111319]">My Tickets & Digital Passes</h1>
+            <p className="text-sm text-[#555c6e]">
               Signed QR passes, Free RSVPs, validation statuses, receipts & refund requests.
             </p>
           </div>
-          <div className="flex flex-wrap rounded-full border border-[#e4e6f0] bg-white p-1 text-xs font-bold">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/exclusive-access/wallet"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#e5e3f1] bg-white px-4 text-xs font-bold text-[#111319] transition hover:border-[#5b3df5] hover:text-[#5b3df5]"
+            >
+              My Memberships →
+            </Link>
+            <div className="flex flex-wrap rounded-full border border-[#e5e3f1] bg-white p-1 text-xs font-bold">
             <button
               type="button"
               onClick={() => setTab("upcoming")}
@@ -289,6 +296,7 @@ export default function BookingsPage() {
               Cancelled / Refunded
             </button>
           </div>
+        </div>
         </div>
 
         {notice ? (
@@ -557,9 +565,16 @@ export default function BookingsPage() {
                         <Link
                           href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
                           data-testid={`booking-continue-${b.referenceCode}`}
-                          className="inline-flex min-h-11 items-center rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white"
+                          className="inline-flex min-h-11 items-center rounded-full bg-[#5b3df5] px-4 text-sm font-bold text-white"
                         >
                           {b.paymentSubmittedAt ? "See payment status" : "Continue to pay"}
+                        </Link>
+                      ) : isConfirmed ? (
+                        <Link
+                          href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
+                          className="inline-flex min-h-10 items-center rounded-full bg-[#5b3df5] px-4 text-xs font-bold text-white transition hover:bg-[#4629d9]"
+                        >
+                          Open Digital Ticket
                         </Link>
                       ) : null}
                       <button

@@ -13,9 +13,9 @@ export default async function CheckoutPage({ params }: { params: Promise<{ kind:
   if (!kind) notFound();
   const list = await listCitiesAndEvents();
   return (
-    <div className="min-h-screen bg-[#f6f7fb]">
+    <div className="min-h-screen bg-[#f7f6fc]">
       <AppHeader cities={list.cities} />
-      <main className="mx-auto max-w-md px-3 pb-32 pt-5 lg:pb-10">
+      <main className="mx-auto max-w-5xl px-3 pb-28 pt-5 sm:px-6 lg:pb-12">
         <CheckoutFlow kind={kind} id={id} />
       </main>
     </div>
