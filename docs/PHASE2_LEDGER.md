@@ -37,6 +37,8 @@ Reserved: none yet. Next reservation goes here before any file is written:
 
 ### R0 Checkout gate — branch `phase2/r0-checkout-gate`
 Status: **blocked on owner device test** (PR #16 yano/applaunch on real Android/iOS).
+Draft PR: https://github.com/Jakuraa/nightlifez/pull/19 (head c8f84b1). Local e2e gate: yano 13 + upi-hardening + applaunch 17 = 36 checks PASS.
+Preview `dpl_D4ufPn1zdbK5bQoQ4p8TZ1ujKVfn` was BUILDING at session end — not yet verified; PR #19 CI run not yet observed.
 Done:
 - CI gap found: 6 PG suites guarding #16/#17/#18 (checkout-hold-pg, payment-webhook-refund-
   adversarial, promoter-hardening, readiness-readonly, security-audit-regression,
@@ -66,5 +68,5 @@ role_assignments(user_id), ticket_tiers(event_id), offers(event_id), memberships
 
 ## Next step
 
-RESUME: R0 PR open → start R1 on `phase2/r1-perf-baseline` off origin/main: reserve schema
+RESUME: (1) check PR #19 CI + verify Preview dpl_D4uf… (/api/health, /api/ready, /events, pass picker) and post result as a PR comment; (2) start R1 on `phase2/r1-perf-baseline` off origin/main: reserve schema
 bump, add Server-Timing, then quick wins in audit order with before/after local timings.
