@@ -82,9 +82,22 @@ Status: **done; awaiting owner review and decisions.** Full write-up:
 | auth/me | 451 | 228 |
 | my bookings | 675 | 450 |
 
-- **Owner decisions (production infra; not executed):**
-  1. Move the function region next to Neon (sin1 or bom1). Confirm the Neon region first.
-  2. Disable or extend Neon auto-suspend for production.
+- **Region.** The owner confirmed Neon is `aws-ap-southeast-1` (Singapore) on 2026-12-07.
+  - **Draft PR #22** (`phase2/r1b-region-sin1`, stacked on #20) sets
+    `vercel.json` `regions: ["sin1"]`. Merging it is the production change, which is the
+    owner's decision.
+  - Measured on Previews of identical code, from India (median TTFB):
+
+| Path | iad1 | sin1 |
+|---|---|---|
+| DB round trip | 227.8 ms | 2.1 ms |
+| home | 1252 ms | 473 ms |
+| /events | 1245 ms | 492 ms |
+| book page | 1379 ms | 442 ms |
+| quote poll | 1516 ms | 412 ms |
+
+- **Still an owner decision:** disable or extend Neon auto-suspend for production (a cold
+  first query took 2.65 s).
 - **Deferred (doc §5):**
   - org-scoped SQL for overview and analytics, including the ledger 500-row cutoff
     correctness issue (R2/R4)
@@ -96,7 +109,14 @@ Status: **done; awaiting owner review and decisions.** Full write-up:
 1. **`docs/PHASE2_MASTER_SPEC.md` is missing.** R2 (organiser CRM) and later releases need
    workstream A–H detail and the release-specific test lists before design.
 2. **PR #16 device test** (R0).
-3. **Neon region, and the two R1 infrastructure decisions.**
+3. **Merge decision on PR #22 (sin1), and the Neon auto-suspend setting.**
+4. **PR #21 (feat/ux-overhaul, not from this programme).**
+   - It sets `CHECKOUT_HOLD_MINUTES` to 5 but leaves `tests/e2e-linear-checkout.mjs`
+     unchanged. Line 271 there asserts a `29:xx`/`30:xx` hold timer.
+   - Once #19 puts that suite in CI, #21 needs the assertion to derive from
+     `CHECKOUT_HOLD_MINUTES`.
+   - It also touches PassPicker, TicketPicker and repository.ts. The hunks are disjoint
+     from #19/#20 apart from adjacent import lines, so expect trivial conflicts.
 
 ## Next step
 

@@ -94,12 +94,26 @@ has no pending booking.
 
 ## 4. Region recommendation (owner decision, NOT executed)
 
-**Recommendation:** run Vercel Functions in the region next to the Neon database, not iad1.
+**Recommendation:** run Vercel Functions in **`sin1`**. The owner confirmed on 2026-12-07
+that Neon is in `aws-ap-southeast-1` (Singapore).
 
-- If Neon is in `aws-ap-southeast-1` (Singapore), set `"regions": ["sin1"]`.
-- If it is in `aws-ap-south-1` (Mumbai), set `"regions": ["bom1"]`.
+The change is ready as draft **PR #22**: `implementation/web/vercel.json` →
+`"regions": ["sin1"]`. Merging it is the production change.
 
-Either setting goes in `vercel.json`, or in Project → Settings → Functions.
+**Measured on Previews of identical code, from India** (median TTFB, 7 samples, PR #22
+comment):
+
+| Path | iad1 | sin1 |
+|---|---|---|
+| DB round trip (`Server-Timing`) | 227.8 ms | **2.1 ms** |
+| home | 1252 ms | **473 ms** |
+| `/events` | 1245 ms | **492 ms** |
+| `/api/events` | 1287 ms | **431 ms** |
+| event page | 1185 ms | **473 ms** |
+| book page | 1379 ms | **442 ms** |
+| quote poll | 1516 ms | **412 ms** |
+
+Routing changes from `bom1::iad1` to `bom1::sin1`.
 
 **Why:**
 
@@ -108,19 +122,14 @@ Either setting goes in `vercel.json`, or in Project → Settings → Functions.
 - The cost moves to one bom1→sin1 hop, roughly 60 ms, paid once per request rather than per
   query.
 
-Estimates (not measured):
-
-- **Home:** median TTFB from about 1.16 s to roughly 0.3–0.4 s.
-- **Organiser overview:** roughly 0.9 s (after R1) to under 0.2 s of server time.
-
-Even after the R1 cuts, every remaining sequential query still pays the full 220 ms, so this
-is the single largest remaining win.
+Even after the R1 cuts, every remaining sequential query on iad1 still pays the full ~220 ms,
+so this is the single largest remaining win. That is confirmed by the table above.
 
 **Owner steps:**
 
-1. Confirm the region in the Neon console (Project → Settings → Region).
-2. Change the Vercel function region to match.
-3. Redeploy, then compare `Server-Timing: db` on `/api/ready` before and after.
+1. Merge #19, then #20, then #22.
+2. After the production deploy, check that `x-vercel-id` on nightlifez.com shows `::sin1::`.
+3. Check that `Server-Timing: db` on `/api/ready` reads in single-digit milliseconds.
 
 **Rollback:** restore `iad1` and redeploy. No data moves; only where functions execute
 changes.
