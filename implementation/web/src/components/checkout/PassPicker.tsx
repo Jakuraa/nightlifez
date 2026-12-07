@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { formatExactInr, type MembershipPlan } from "@nightlifez/shared";
 import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "@/components/InlinePhoneOtpGate";
+import { useSessionUser } from "./useSessionUser";
 import { PrimaryButton, ScreenCard } from "./ui";
 
 /**
@@ -14,7 +15,7 @@ import { PrimaryButton, ScreenCard } from "./ui";
 export function PassPicker({ plan, payReady }: { plan: Omit<MembershipPlan, "privateInviteUrl" | "accessLinks">; payReady: boolean }) {
   const router = useRouter();
   const [spotsLeft, setSpotsLeft] = useState<number | null>(null);
-  const [user, setUser] = useState<VerifiedPhoneUser | null>(null);
+  const { user, setUser, resolveUser } = useSessionUser();
   const [needOtp, setNeedOtp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,22 +42,20 @@ export function PassPicker({ plan, payReady }: { plan: Omit<MembershipPlan, "pri
     const onVis = () => (document.visibilityState === "visible" ? (void fetchSpots(), start()) : stop());
     if (document.visibilityState === "visible") start();
     document.addEventListener("visibilitychange", onVis);
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d?.user?.phone && setUser(d.user as VerifiedPhoneUser))
-      .catch(() => {});
     return () => {
       stop();
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [fetchSpots]);
 
-  async function join(verified: VerifiedPhoneUser | null) {
+  async function join(known: VerifiedPhoneUser | null) {
+    setBusy(true);
+    const verified = await resolveUser(known);
     if (!verified?.phone) {
+      setBusy(false);
       setNeedOtp(true);
       return;
     }
-    setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/exclusive-access", {
