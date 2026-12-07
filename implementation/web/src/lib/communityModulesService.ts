@@ -1555,6 +1555,7 @@ export async function listUserMemberships(params: {
   userId: string;
   phone?: string | null;
 }): Promise<MembershipRecord[]> {
+  await expireStalePassRequests();
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
@@ -1651,6 +1652,13 @@ export async function submitMembershipUpiClaim(
     if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(m.status) || m.revokedAt) {
       throw new Error(`Exclusive Access pass is in state ${m.status} and cannot accept a UPI claim.`);
     }
+    if (
+      m.status === "PENDING_PAYMENT" &&
+      !m.paymentSubmittedAt &&
+      Date.parse(m.createdAt) + CHECKOUT_HOLD_MS <= Date.now()
+    ) {
+      throw new Error("Exclusive Access pass hold expired. Please start checkout again.");
+    }
     if (ref && findActiveUtrClaimInMemory(m.organizationId, ref, { kind: "EXCLUSIVE_ACCESS", id: m.id })) {
       throw new Error(DUPLICATE_UTR_MESSAGE);
     }
@@ -1693,6 +1701,13 @@ export async function submitMembershipUpiClaim(
     // Raw stored status (mapMembershipRow derives EXPIRED/REJECTED for display).
     if (!MEMBERSHIP_CLAIMABLE_STATUSES.has(String(row.status)) || row.revoked_at) {
       throw new Error(`Exclusive Access pass is in state ${current.status} and cannot accept a UPI claim.`);
+    }
+    if (
+      String(row.status) === "PENDING_PAYMENT" &&
+      !row.payment_submitted_at &&
+      Date.parse(current.createdAt) + CHECKOUT_HOLD_MS <= Date.now()
+    ) {
+      throw new Error("Exclusive Access pass hold expired. Please start checkout again.");
     }
     if (ref) {
       await lockUtrForOrg(client, current.organizationId, ref);

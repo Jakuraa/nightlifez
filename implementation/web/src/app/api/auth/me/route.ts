@@ -1,9 +1,20 @@
 import { NextResponse } from "next/server";
-import { getSessionFromRequest, updateUserProfile } from "@/lib/authStore";
+import { getSessionFromRequest } from "@/lib/authStore";
+import { updateUserProfile } from "@/lib/authStore";
+import { derivePromoterPortalAccess } from "@/lib/creatorService";
 import { isNonProductionEnvironment } from "@/lib/smsProvider";
 
 export async function GET(request: Request) {
-  const session = await getSessionFromRequest(request);
+  let session = await getSessionFromRequest(request);
+  if (session.user && session.user.status === "ACTIVE" && session.user.phoneVerifiedAt) {
+    const derivedOrgIds = await derivePromoterPortalAccess(session.user);
+    const hasAllPromoterOrgs = derivedOrgIds.every((orgId) =>
+      session.assignments.some((a) => a.role === "promoter_partner" && a.organizationId === orgId)
+    );
+    if (derivedOrgIds.length > 0 && !hasAllPromoterOrgs) {
+      session = await getSessionFromRequest(request);
+    }
+  }
   return NextResponse.json({
     ...session,
     qaDirectoryAvailable: isNonProductionEnvironment()

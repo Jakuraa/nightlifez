@@ -48,6 +48,7 @@ export function MembershipWalletView({
 }) {
   const [memberships, setMemberships] = useState<MembershipRecord[]>([]);
   const [activePlanIds, setActivePlanIds] = useState<Set<string>>(new Set());
+  const [activePlanIdsLoaded, setActivePlanIdsLoaded] = useState(false);
   const [verifiedUser, setVerifiedUser] = useState<VerifiedPhoneUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -60,6 +61,8 @@ export function MembershipWalletView({
       const res = await fetch("/api/exclusive-access?scope=wallet", { cache: "no-store" });
       if (res.status === 401) {
         setMemberships([]);
+        setActivePlanIds(new Set());
+        setActivePlanIdsLoaded(false);
         onCountChange?.(0);
         return;
       }
@@ -68,6 +71,7 @@ export function MembershipWalletView({
         const list = (data.memberships ?? []) as MembershipRecord[];
         setMemberships(list);
         setActivePlanIds(new Set(Array.isArray(data.activePlanIds) ? data.activePlanIds : []));
+        setActivePlanIdsLoaded(true);
         onCountChange?.(list.length);
       }
     } finally {
@@ -141,7 +145,7 @@ export function MembershipWalletView({
     };
   }, [memberships, activeTab]);
 
-  const canRenewPlan = (planId: string) => activePlanIds.size === 0 || activePlanIds.has(planId);
+  const canRenewPlan = (planId: string) => activePlanIdsLoaded && activePlanIds.has(planId);
 
   return (
     <div className="space-y-5" data-testid="my-exclusive-access-wallet">

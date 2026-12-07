@@ -355,20 +355,20 @@ export default function BookingsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleRecoverWallet} className="flex flex-wrap gap-2 rounded-2xl border border-[#e4e6f0] bg-white p-3 text-xs">
+            <form onSubmit={handleRecoverWallet} className="grid grid-cols-1 gap-2 rounded-2xl border border-[#e4e6f0] bg-white p-3 text-xs sm:flex sm:flex-wrap">
               <input
                 type="text"
                 value={recoverRef}
                 onChange={(e) => setRecoverRef(e.target.value)}
                 placeholder="Booking Ref (e.g. NLZ-123456)"
-                className="min-w-0 flex-1 rounded-xl border border-[#e4e6f0] px-3 py-2"
+                className="w-full min-w-0 rounded-xl border border-[#e4e6f0] px-3 py-2 sm:flex-1"
               />
               <input
                 type="email"
                 value={recoverEmail}
                 onChange={(e) => setRecoverEmail(e.target.value)}
                 placeholder="Booking email"
-                className="min-w-0 flex-1 rounded-xl border border-[#e4e6f0] px-3 py-2"
+                className="w-full min-w-0 rounded-xl border border-[#e4e6f0] px-3 py-2 sm:flex-1"
               />
               {recoverStep === "verify" ? (
                 <input
@@ -376,12 +376,12 @@ export default function BookingsPage() {
                   value={recoverCode}
                   onChange={(e) => setRecoverCode(e.target.value)}
                   placeholder="6-digit email code"
-                  className="w-40 rounded-xl border border-[#e4e6f0] px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#e4e6f0] px-3 py-2 font-mono sm:w-40"
                 />
               ) : null}
               <button
                 type="submit"
-                className="rounded-xl border border-[#e4e6f0] bg-[#f6f7fb] px-4 py-2 font-bold text-[#111319]"
+                className="w-full rounded-xl border border-[#e4e6f0] bg-[#f6f7fb] px-4 py-2 font-bold text-[#111319] sm:w-auto"
               >
                 {recoverStep === "verify" ? "Verify & Restore" : "Send Recovery Code"}
               </button>

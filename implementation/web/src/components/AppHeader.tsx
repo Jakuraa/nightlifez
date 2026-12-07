@@ -31,6 +31,27 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchScope, setSearchScope] = useState("all");
   const [detectedDemo, setDetectedDemo] = useState(Boolean(isDemoProp));
+  const [clientCity, setClientCity] = useState<string>(selectedCity);
+
+  useEffect(() => {
+    if (selectedCity && selectedCity !== "all") {
+      setClientCity(selectedCity);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      const fromUrl = new URLSearchParams(window.location.search).get("city")?.trim();
+      if (fromUrl) {
+        setClientCity(fromUrl);
+        return;
+      }
+      const match = document.cookie.match(/(?:^|;\s*)nlz_preferred_city=([^;]+)/);
+      if (match?.[1]) {
+        setClientCity(decodeURIComponent(match[1]));
+        return;
+      }
+    }
+    setClientCity(selectedCity);
+  }, [selectedCity, pathname]);
 
   useEffect(() => {
     if (isDemoProp !== undefined) {
@@ -42,11 +63,12 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
     }
   }, [isDemoProp]);
 
-  const activeCity = cities.find((c) => c.slug === selectedCity) ?? findLocationBySlug(selectedCity);
+  const effectiveCity = clientCity || selectedCity;
+  const activeCity = cities.find((c) => c.slug === effectiveCity) ?? findLocationBySlug(effectiveCity);
   const parentCity = activeCity?.parentSlug ? findLocationBySlug(activeCity.parentSlug) : null;
-  const activeCityLabel = selectedCity === "all" ? "All Cities" : activeCity?.name ?? selectedCity;
+  const activeCityLabel = effectiveCity === "all" ? "All Cities" : activeCity?.name ?? effectiveCity;
   const activeLocality =
-    selectedCity === "all"
+    effectiveCity === "all"
       ? "India · Pan-city discovery"
       : parentCity
         ? `${parentCity.name} · ${activeCity?.state ?? ""}`
@@ -57,6 +79,10 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
 
   function chooseCity(slug: string) {
     setCityModalOpen(false);
+    setClientCity(slug);
+    if (typeof document !== "undefined") {
+      document.cookie = `nlz_preferred_city=${encodeURIComponent(slug)}; path=/; max-age=2592000; samesite=lax`;
+    }
     const base =
       pathname === "/events" ||
       pathname === "/trips" ||
@@ -72,7 +98,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
     const params = new URLSearchParams();
     if (searchQuery.trim()) params.set("q", searchQuery.trim());
     if (searchScope !== "all") params.set("type", searchScope);
-    if (selectedCity !== "all") params.set("city", selectedCity);
+    if (effectiveCity !== "all") params.set("city", effectiveCity);
     router.push(`/search?${params.toString()}`);
   }
 
@@ -183,8 +209,8 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               tab.href === "/trips" ||
               tab.href === "/exclusive-access";
             const href =
-              isDiscoveryTab && selectedCity !== "all"
-                ? `${tab.href}?city=${encodeURIComponent(selectedCity)}`
+              isDiscoveryTab && effectiveCity !== "all"
+                ? `${tab.href}?city=${encodeURIComponent(effectiveCity)}`
                 : tab.href;
 
             return (
@@ -207,7 +233,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
       <LocationDirectoryModal
         open={cityModalOpen}
         onClose={() => setCityModalOpen(false)}
-        selectedCity={selectedCity}
+        selectedCity={effectiveCity}
         initialPopular={cities}
         onSelectCity={(slug) => chooseCity(slug)}
       />

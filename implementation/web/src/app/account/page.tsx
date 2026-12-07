@@ -291,6 +291,9 @@ export default function AccountPage() {
       setAuthError(json?.error ?? "Could not update profile.");
       return;
     }
+    if (typeof document !== "undefined" && citySlug) {
+      document.cookie = `nlz_preferred_city=${encodeURIComponent(citySlug)}; path=/; max-age=2592000; samesite=lax`;
+    }
     await refreshAccount();
     setNotice("Profile & preferences saved.");
   }

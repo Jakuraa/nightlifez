@@ -20,13 +20,26 @@ const BOTTOM_TABS = [
 export function MobileBottomNav() {
   const pathname = usePathname() || "/";
   const [nonConsumerHost, setNonConsumerHost] = useState(false);
+  const [activeCity, setActiveCity] = useState<string | null>(null);
 
   useEffect(() => {
     const h = window.location.hostname.toLowerCase();
     if (h.startsWith("admin.") || h.startsWith("partner.")) {
       setNonConsumerHost(true);
     }
-  }, []);
+    const fromUrl = new URLSearchParams(window.location.search).get("city")?.trim();
+    if (fromUrl) {
+      setActiveCity(fromUrl === "all" ? null : fromUrl);
+      return;
+    }
+    const match = document.cookie.match(/(?:^|;\s*)nlz_preferred_city=([^;]+)/);
+    if (match?.[1]) {
+      const decoded = decodeURIComponent(match[1]);
+      setActiveCity(decoded === "all" ? null : decoded);
+    } else {
+      setActiveCity(null);
+    }
+  }, [pathname]);
 
   // Hide consumer bottom nav on partner/admin portals and dedicated booking checkout flows
   if (
@@ -49,10 +62,11 @@ export function MobileBottomNav() {
       <div className="mx-auto grid max-w-lg grid-cols-4 px-1 pt-1">
         {BOTTOM_TABS.map((tab) => {
           const active = tab.match(pathname);
+          const href = activeCity ? `${tab.href}?city=${encodeURIComponent(activeCity)}` : tab.href;
           return (
             <Link
               key={tab.href}
-              href={tab.href}
+              href={href}
               className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl px-1 py-1 text-[10px] font-bold transition ${
                 active ? "text-[#5b3df5]" : "text-[#555c6e] hover:text-[#111319]"
               }`}
