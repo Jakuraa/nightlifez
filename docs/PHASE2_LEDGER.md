@@ -30,43 +30,68 @@ web suite on throwaway PG, serial: 166 pass / 2 skip / 0 fail (168); build 0.
 ## Migration numbering
 
 Schema is applied by `src/lib/bootstrapDb.ts` (`SCHEMA_VERSION`) plus `db/schema.sql`.
-Reserved: none yet. Next reservation goes here before any file is written:
-- R1: bump `SCHEMA_VERSION` for additive `CREATE INDEX IF NOT EXISTS` only (reserve on start).
+Reserve the next version here before writing any DDL.
+| Release | SCHEMA_VERSION | Contents |
+|---|---|---|
+| (main) | nlz-2026-12-08-promoter-hardening-v1 | PR #18 |
+| R1 | nlz-2026-12-08-r1-perf-indexes-v1 | 11 additive CREATE INDEX IF NOT EXISTS (used) |
+| next | nlz-2026-12-xx-r2-… | reserve before R2 design |
 
 ## Releases
 
-### R0 Checkout gate — branch `phase2/r0-checkout-gate`
-Status: **blocked on owner device test** (PR #16 yano/applaunch on real Android/iOS).
-Draft PR: https://github.com/Jakuraa/nightlifez/pull/19 (head c8f84b1). Local e2e gate: yano 13 + upi-hardening + applaunch 17 = 36 checks PASS.
-Preview `dpl_D4ufPn1zdbK5bQoQ4p8TZ1ujKVfn` was BUILDING at session end — not yet verified; PR #19 CI run not yet observed.
-Done:
-- CI gap found: 6 PG suites guarding #16/#17/#18 (checkout-hold-pg, payment-webhook-refund-
-  adversarial, promoter-hardening, readiness-readonly, security-audit-regression,
-  demo-persona-audit-actor) only ever skipped in CI. Added a serial full-suite PG step.
-- e2e-linear-checkout (yano + applaunch, 4 viewports, prod lab-404) and
-  e2e-upi-mobile-hardening were not in CI. Added via `scripts/run-checkout-e2e.sh`.
-- Bug fixed: signed-in buyer tapping Continue before `/api/auth/me` answered got the phone OTP
-  gate, which then vanished and swallowed the tap (PassPicker + TicketPicker). New hook
-  `useSessionUser`; deterministic e2e regression (auth lookup delayed 1.5 s).
-Owner action: run the device checklist from PR #16 and report results.
+### R0 Checkout gate: branch `phase2/r0-checkout-gate`, draft PR #19
+Status: **done; blocked on owner device test** (PR #16 yano/applaunch on real Android/iOS).
+- Head c8df508. CI verify **pass**: full PG suite 166/168 (2 skip, 0 fail); checkout gate
+  yano 13 + upi-hardening + applaunch 17 checks.
+- Preview `dpl_EaeMhCrehrXJT3MJDRMXfm3ZkrHG` **preview-verified**:
+  - health 200
+  - ready 200 (db 221/219 ms from iad1)
+  - /api/events 200 (10 events)
+  - result posted as a PR comment
+- Done:
+  - 6 PG suites guarding #16/#17/#18 now run in CI.
+  - Both checkout e2e suites now run in CI.
+  - Signed-in fast-Continue OTP-gate bug fixed (`useSessionUser`) with a deterministic e2e.
+- Owner action: run the PR #16 device checklist and report.
 
-### R1 Performance — branch `phase2/r1-perf-baseline` (next)
-Production measurement (2026-12-07, from India, 7 samples, median TTFB):
-home 1157 ms; /events 794; /api/events 817; /api/health 994; /api/ready 788;
-edge-static /account 245. Path is `bom1::iad1` (Mumbai edge → Washington function).
-`/api/ready` reports `dbLatencyMs: 231` constant across 11 cache-busted samples (locally
-0–3 ms, varies) — not trustworthy; add Server-Timing with a monotonic clock.
-Runtime logs + observability unavailable (empty / 404 on this plan). Env-var listing 403,
-so Neon region not confirmed: **owner to state the Neon region** (Neon console → project).
-Region change = recommendation only, never executed.
+### R1 Performance: branch `phase2/r1-perf-baseline` (from R0's branch, for the CI gate)
+Status: **implemented and tested locally; PR pending this session.**
+Full write-up: `docs/PHASE2_R1_PERFORMANCE.md`.
 
-Code audit (file:line in R1 PR): unbounded `listCitiesAndEvents` on every public page;
-write-sweep `expireStaleUpiBookings` (+N+1) on anonymous 15 s quote poll and 5 s checkout
-poll; 3 queries/authenticated request incl. unfiltered `organizations`; organiser overview
-~26 queries with platform-wide lists; ~12 missing indexes (booking_items(booking_id),
-role_assignments(user_id), ticket_tiers(event_id), offers(event_id), memberships(plan_id) …).
+Production baseline (median TTFB): home 1157 ms, /events 794 ms.
+Functions run in iad1; the DB is about 220 ms per round trip away.
+
+Bench with a 220 ms simulated round trip (before → after, ms):
+
+| Endpoint | Before | After |
+|---|---|---|
+| quote poll | 1118 | 453 |
+| organiser overview | 2488 | 909 |
+| event detail | 477 | 240 |
+| book page | 681 | 458 |
+| auth/me | 451 | 228 |
+| my bookings | 675 | 450 |
+
+Tests:
+- New `tests/r1-perf-paths-pg.test.ts`: 5/5 pass.
+- web unit: 143 pass, 14 skip.
+- serial PG suite: 166 pass, 2 skip, 0 fail (before the new test was added).
+
+Region: **recommendation only.** Move functions next to Neon (sin1 or bom1). The owner must
+confirm the Neon region; that is a production infrastructure change.
+
+Deferred, with reasons, in the doc section 5:
+- org-scoped SQL for the overview and analytics (R2/R4); this includes the ledger 500-row
+  cutoff correctness issue
+- caching for public pages
+- AppHeader bundle size
 
 ## Next step
 
-RESUME: (1) check PR #19 CI + verify Preview dpl_D4uf… (/api/health, /api/ready, /events, pass picker) and post result as a PR comment; (2) start R1 on `phase2/r1-perf-baseline` off origin/main: reserve schema
-bump, add Server-Timing, then quick wins in audit order with before/after local timings.
+RESUME: R1 needs these steps:
+1. Confirm the checkout e2e gate passed on the R1 build.
+2. Commit, push, and open a draft PR based on `phase2/r0-checkout-gate`.
+3. Verify the Preview: `Server-Timing` on `/api/ready`, plus health and events.
+4. Comment the result on the PR.
+
+Then R2 (organiser CRM), which needs `docs/PHASE2_MASTER_SPEC.md` (still missing) before design.
