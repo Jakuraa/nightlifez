@@ -2,7 +2,7 @@ name: NIGHTLIFEZ Web & Android CI
 
 on:
   push:
-    branches: ["feature/**", "feat/**"]
+    branches: ["feature/**", "feat/**", "phase2/**"]
   pull_request:
     branches: ["main", "qa/e2e-production-readiness"]
 
@@ -40,6 +40,19 @@ jobs:
           DATABASE_URL: ""
           NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
         run: npm --prefix implementation/web test
+      # Every *.test.ts with TEST_DATABASE_URL set, serially, on its own database. Without this the
+      # PG halves of checkout-hold, webhook replay / refund reconciliation, promoter suspension,
+      # read-only readiness, tenant-isolation and demo audit-actor suites only ever skip in CI.
+      - name: Run full web suite against PostgreSQL (serial; PR #16/#17/#18 guarantees)
+        env:
+          DATABASE_URL: ""
+          TEST_DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nlz_suite_pg
+          NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
+          NIGHTLIFEZ_SESSION_SECRET: ci-test-session-secret-with-at-least-32-bytes
+        run: |
+          node -e 'import("pg").then(async ({default:pg})=>{const c=new pg.Client({connectionString:"postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/postgres"});await c.connect();await c.query("CREATE DATABASE nlz_suite_pg");await c.end();})'
+          cd implementation/web
+          node --experimental-strip-types --test --test-concurrency=1 tests/*.test.ts
       - name: Run PostgreSQL integration tests (rate-limit, wallet-recovery, organizer-os & super-admin/settlement concurrency)
         env:
           DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
@@ -107,6 +120,16 @@ jobs:
           node implementation/web/tests/e2e-phase1-direct-upi.mjs
           clear_rate_limits
           node implementation/web/tests/e2e-legal-pages.mjs
+      # R0 checkout gate: linear checkout in both pay variants (yano, applaunch) at 360x800,
+      # 844x390, 820x1180 and 1440x900, the lab 404 under VERCEL_ENV=production, and the UPI
+      # mobile-hardening suite. Each variant gets a fresh database.
+      - name: Run checkout e2e gate (linear checkout yano + applaunch, UPI mobile hardening)
+        env:
+          E2E_PG_ADMIN_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/postgres
+          E2E_LOG_DIR: /tmp/nlz-ci-checkout
+          NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
+          NIGHTLIFEZ_SESSION_SECRET: ci-test-session-secret-with-at-least-32-bytes
+        run: bash implementation/web/scripts/run-checkout-e2e.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -115,4 +138,5 @@ jobs:
             /tmp/nlz-ci-shots
             /tmp/nlz-ci-traces
             /tmp/nlz-ci-next.log
+            /tmp/nlz-ci-checkout
           if-no-files-found: ignore
