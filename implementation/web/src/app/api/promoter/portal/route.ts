@@ -24,6 +24,11 @@ export async function GET(request: Request) {
   }
 
   const data = await getPromoterPortalData(session.user!);
+  if (data.promoters.length === 0) {
+    // Holding a (stale) promoter_partner role is not enough: the account must own
+    // an ACTIVE promoter record. Suspended promoters get nothing.
+    return NextResponse.json({ error: "Promoter access is suspended or inactive." }, { status: 403 });
+  }
   return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
 }
 

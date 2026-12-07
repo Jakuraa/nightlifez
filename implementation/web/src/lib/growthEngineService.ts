@@ -389,9 +389,46 @@ export async function upsertCampaign(
   return record;
 }
 
+/**
+ * A campaign is live when ACTIVE and startsAt <= at < endsAt, compared as
+ * absolute instants on the SERVER clock (timestamps are timestamptz / ISO UTC,
+ * so IST boundaries are exact). Client clocks are never consulted.
+ */
+export function isCampaignLiveAt(
+  c: { status: string; startsAt: string; endsAt: string },
+  atIso: string
+): boolean {
+  if (c.status !== "ACTIVE") return false;
+  const t = Date.parse(atIso);
+  return Date.parse(c.startsAt) <= t && t < Date.parse(c.endsAt);
+}
+
+export function campaignCoversEvent(c: { eventIds: string[] }, eventId: string | null | undefined): boolean {
+  if (!c.eventIds || c.eventIds.length === 0) return true;
+  return Boolean(eventId) && c.eventIds.includes(eventId!);
+}
+
+function groupByKey<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = key(r);
+    const arr = m.get(k);
+    if (arr) arr.push(r);
+    else m.set(k, [r]);
+  }
+  return m;
+}
+
+/** Promoter usable for links, attribution, payouts-to-earn and the portal. */
+export function isPromoterActive(p: { isActive: boolean; status?: string | null }): boolean {
+  return p.isActive && (!p.status || p.status === "ACTIVE");
+}
+
 export async function listOrganiserPromoters(
   organizationId: string,
-  eventId?: string
+  eventId?: string,
+  /** Restrict every query to these promoters (promoter portal). Omit for the organiser view. */
+  scope?: { promoterIds?: string[] }
 ): Promise<{
   promoters: Promoter[];
   payouts: PromoterPayout[];
@@ -406,16 +443,20 @@ export async function listOrganiserPromoters(
 
   if (!pool) {
     const store = getMemoryStore();
+    const inScope = (promoterId: string) => !scope?.promoterIds || scope.promoterIds.includes(promoterId);
     const rawPromoters = store.promoters.filter(
-      (p) => p.organizationId === organizationId && (!eventId || !p.eventId || p.eventId === eventId)
+      (p) => p.organizationId === organizationId && inScope(p.id) && (!eventId || !p.eventId || p.eventId === eventId)
     );
-    const payouts = store.promoterPayouts.filter((pay) => pay.organizationId === organizationId);
-    const commissions = store.promoterCommissions.filter((c) => c.organizationId === organizationId);
-    const attributions = store.referralAttributions.filter((a) => a.organizationId === organizationId);
-    const links = store.referralLinks.filter((l) => l.organizationId === organizationId);
+    const payouts = store.promoterPayouts.filter((pay) => pay.organizationId === organizationId && inScope(pay.promoterId));
+    const commissions = store.promoterCommissions.filter((c) => c.organizationId === organizationId && inScope(c.promoterId));
+    const attributions = store.referralAttributions.filter((a) => a.organizationId === organizationId && inScope(a.promoterId));
+    const links = store.referralLinks.filter((l) => l.organizationId === organizationId && inScope(l.promoterId));
     const assets = store.campaignAssets.filter((a) => a.organizationId === organizationId);
-    const campaigns = store.campaigns.filter((c) => c.organizationId === organizationId);
-    const touchpoints = store.referralTouchpoints.filter((t) => t.organizationId === organizationId);
+    const campaigns = scope?.promoterIds ? [] : store.campaigns.filter((c) => c.organizationId === organizationId);
+    const touchpoints = store.referralTouchpoints.filter((t) => t.organizationId === organizationId && inScope(t.promoterId));
+    const touchesByPromoter = groupByKey(touchpoints, (t) => t.promoterId);
+    const commsByPromoter = groupByKey(commissions, (c) => c.promoterId);
+    const attrsByPromoter = groupByKey(attributions, (a) => a.promoterId);
     const bookingsById = new Map(store.bookings.map((b) => [b.id, b]));
     const ticketsByBooking = new Map<string, typeof store.tickets>();
     for (const t of store.tickets) {
@@ -425,20 +466,18 @@ export async function listOrganiserPromoters(
     }
 
     const promoters = rawPromoters.map((p) => {
-      const pTouches = touchpoints.filter((t) => t.promoterId === p.id && (!eventId || t.eventId === eventId));
+      const pTouches = (touchesByPromoter.get(p.id) ?? []).filter((t) => !eventId || t.eventId === eventId);
       const clicks = pTouches.filter((t) => t.touchType === "CLICK").length;
       const uniqueVisitors = new Set(pTouches.map((t) => t.visitorTokenHash)).size;
       const checkoutStarts = pTouches.filter((t) => t.touchType === "CHECKOUT_START").length;
 
-      const pComms = commissions.filter((c) => {
-        if (c.promoterId !== p.id) return false;
+      const pComms = (commsByPromoter.get(p.id) ?? []).filter((c) => {
         if (!eventId) return true;
         return bookingsById.get(c.bookingId)?.eventId === eventId;
       });
       const referredBookingsSet = new Set(
-        attributions
+        (attrsByPromoter.get(p.id) ?? [])
           .filter((a) => {
-            if (a.promoterId !== p.id) return false;
             const b = bookingsById.get(a.bookingId);
             return b && isEligibleRealPaidBooking(b) && (!eventId || b.eventId === eventId);
           })
@@ -511,35 +550,57 @@ export async function listOrganiserPromoters(
   }
 
   await ensureSchemaBootstrapped(pool);
+  // $2 = promoter scope (NULL = whole organisation, the organiser view). Every
+  // query is filtered by organisation and, for the portal, by promoter, using
+  // the (organization_id, promoter_id) indexes: no other promoter's rows load.
+  const scopeIds = scope?.promoterIds ?? null;
   const [promRes, payRes, commRes, attrRes, linkRes, assetRes, cmpRes, touchRes, bookRes, tktRes] =
     await Promise.all([
-      pool.query("SELECT * FROM promoters WHERE organization_id = $1 ORDER BY created_at DESC", [organizationId]),
-      pool.query("SELECT * FROM promoter_payouts WHERE organization_id = $1 ORDER BY paid_at DESC", [organizationId]),
-      pool.query("SELECT * FROM promoter_commissions WHERE organization_id = $1 ORDER BY created_at DESC", [
-        organizationId
-      ]),
-      pool.query("SELECT * FROM referral_attributions WHERE organization_id = $1 ORDER BY created_at DESC", [
-        organizationId
-      ]),
-      pool.query("SELECT * FROM referral_links WHERE organization_id = $1 ORDER BY created_at DESC", [organizationId]),
-      pool.query("SELECT * FROM campaign_assets WHERE organization_id = $1 ORDER BY created_at DESC", [organizationId]),
-      pool.query("SELECT * FROM marketing_campaigns WHERE organization_id = $1 ORDER BY created_at DESC", [
-        organizationId
-      ]),
       pool.query(
-        "SELECT promoter_id, event_id, visitor_token_hash, touch_type FROM referral_touchpoints WHERE organization_id = $1",
-        [organizationId]
+        "SELECT * FROM promoters WHERE organization_id = $1 AND ($2::text[] IS NULL OR id = ANY($2)) ORDER BY created_at DESC",
+        [organizationId, scopeIds]
+      ),
+      pool.query(
+        "SELECT * FROM promoter_payouts WHERE organization_id = $1 AND ($2::text[] IS NULL OR promoter_id = ANY($2)) ORDER BY paid_at DESC",
+        [organizationId, scopeIds]
+      ),
+      pool.query(
+        "SELECT * FROM promoter_commissions WHERE organization_id = $1 AND ($2::text[] IS NULL OR promoter_id = ANY($2)) ORDER BY created_at DESC",
+        [organizationId, scopeIds]
+      ),
+      pool.query(
+        "SELECT * FROM referral_attributions WHERE organization_id = $1 AND ($2::text[] IS NULL OR promoter_id = ANY($2)) ORDER BY created_at DESC",
+        [organizationId, scopeIds]
+      ),
+      pool.query(
+        "SELECT * FROM referral_links WHERE organization_id = $1 AND ($2::text[] IS NULL OR promoter_id = ANY($2)) ORDER BY created_at DESC",
+        [organizationId, scopeIds]
+      ),
+      pool.query("SELECT * FROM campaign_assets WHERE organization_id = $1 ORDER BY created_at DESC LIMIT 200", [organizationId]),
+      pool.query(
+        "SELECT * FROM marketing_campaigns WHERE organization_id = $1 AND $2::text[] IS NULL ORDER BY created_at DESC",
+        [organizationId, scopeIds]
+      ),
+      pool.query(
+        `SELECT promoter_id, event_id, visitor_token_hash, touch_type FROM referral_touchpoints
+         WHERE organization_id = $1 AND ($2::text[] IS NULL OR promoter_id = ANY($2))`,
+        [organizationId, scopeIds]
       ),
       pool.query(
         `SELECT id, event_id, subtotal_inr, discount_inr, status, payment_status, payment_channel
-         FROM bookings WHERE organization_id = $1`,
-        [organizationId]
+         FROM bookings
+         WHERE organization_id = $1
+           AND ($2::text[] IS NULL OR id IN (
+             SELECT booking_id FROM referral_attributions WHERE organization_id = $1 AND promoter_id = ANY($2)))`,
+        [organizationId, scopeIds]
       ),
       pool.query(
         `SELECT t.booking_id, t.status FROM tickets t
          JOIN bookings b ON b.id = t.booking_id
-         WHERE b.organization_id = $1`,
-        [organizationId]
+         WHERE b.organization_id = $1
+           AND ($2::text[] IS NULL OR b.id IN (
+             SELECT booking_id FROM referral_attributions WHERE organization_id = $1 AND promoter_id = ANY($2)))`,
+        [organizationId, scopeIds]
       )
     ]);
 
@@ -585,26 +646,27 @@ export async function listOrganiserPromoters(
     ticketCountByBooking.set(bid, cur);
   }
 
+  const touchesByPromoter = groupByKey(touchRes.rows, (t) => String(t.promoter_id));
+  const commsByPromoter = groupByKey(commissions, (c) => c.promoterId);
+  const attrsByPromoter = groupByKey(attributions, (a) => a.promoterId);
   const promoters = promRes.rows
     .map(mapPromoterRow)
     .filter((p) => !eventId || !p.eventId || p.eventId === eventId)
     .map((p) => {
-      const pTouches = touchRes.rows.filter(
-        (t) => String(t.promoter_id) === p.id && (!eventId || String(t.event_id ?? "") === eventId)
+      const pTouches = (touchesByPromoter.get(p.id) ?? []).filter(
+        (t) => !eventId || String(t.event_id ?? "") === eventId
       );
       const clicks = pTouches.filter((t) => String(t.touch_type) === "CLICK").length;
       const uniqueVisitors = new Set(pTouches.map((t) => String(t.visitor_token_hash))).size;
       const checkoutStarts = pTouches.filter((t) => String(t.touch_type) === "CHECKOUT_START").length;
 
-      const pComms = commissions.filter((c) => {
-        if (c.promoterId !== p.id) return false;
+      const pComms = (commsByPromoter.get(p.id) ?? []).filter((c) => {
         if (!eventId) return true;
         return bookMap.get(c.bookingId)?.eventId === eventId;
       });
       const paidBookingIds = new Set(
-        attributions
+        (attrsByPromoter.get(p.id) ?? [])
           .filter((a) => {
-            if (a.promoterId !== p.id) return false;
             const b = bookMap.get(a.bookingId);
             return b && isEligibleRealPaidBooking(b) && (!eventId || b.eventId === eventId);
           })
@@ -678,6 +740,18 @@ export async function listOrganiserPromoters(
 }
 
 export async function upsertPromoter(
+  rawInput: unknown,
+  actor: { id: string; email: string | null; role: string }
+): Promise<Promoter> {
+  const promoter = await upsertPromoterRecord(rawInput, actor);
+  if (!isPromoterActive(promoter)) {
+    // Suspension/deactivation takes portal access away immediately (server-side).
+    await revokePromoterPortalRoleIfInactive(promoter.id, actor);
+  }
+  return promoter;
+}
+
+async function upsertPromoterRecord(
   rawInput: unknown,
   actor: { id: string; email: string | null; role: string }
 ): Promise<Promoter> {
@@ -858,6 +932,26 @@ export async function createPromoter(
   return upsertPromoter(rawInput, actor);
 }
 
+export const PROMOTER_INACTIVE_ERROR = "Promoter is suspended or inactive. Reactivate the promoter first.";
+
+/** Links may be created ahead of a campaign, never for an ended/foreign/mismatched one. */
+function assertCampaignAcceptsNewLinks(
+  campaign: MarketingCampaign | undefined,
+  organizationId: string,
+  eventId: string,
+  nowIso: string
+): void {
+  if (!campaign || campaign.organizationId !== organizationId) {
+    throw new Error("Campaign not found in organization.");
+  }
+  if (campaign.status === "ENDED" || Date.parse(campaign.endsAt) <= Date.parse(nowIso)) {
+    throw new Error("Campaign has ended; referral links can no longer be attached to it.");
+  }
+  if (!campaignCoversEvent(campaign, eventId)) {
+    throw new Error("Event is not part of this campaign.");
+  }
+}
+
 export async function createReferralLink(
   rawInput: unknown,
   actor: { id: string; email: string | null; role: string }
@@ -873,9 +967,13 @@ export async function createReferralLink(
     if (!promoter || promoter.organizationId !== input.organizationId) {
       throw new Error("Promoter not found in organization.");
     }
+    if (!isPromoterActive(promoter)) throw new Error(PROMOTER_INACTIVE_ERROR);
     const event = store.events.find((e) => e.id === input.eventId);
     if (!event || event.organizationId !== input.organizationId) {
       throw new Error("Event not found in organization.");
+    }
+    if (input.campaignId) {
+      assertCampaignAcceptsNewLinks(store.campaigns.find((c) => c.id === input.campaignId), input.organizationId, event.id, nowIso);
     }
     if (input.vanitySlug && store.referralLinks.some((l) => l.vanitySlug?.toLowerCase() === input.vanitySlug!.toLowerCase())) {
       throw new Error("Vanity slug already exists.");
@@ -901,15 +999,29 @@ export async function createReferralLink(
   }
 
   await ensureSchemaBootstrapped(pool);
-  const [prmRes, evtRes] = await Promise.all([
-    pool.query("SELECT id, referral_code, organization_id FROM promoters WHERE id = $1 LIMIT 1", [input.promoterId]),
-    pool.query("SELECT id, slug, organization_id FROM events WHERE id = $1 LIMIT 1", [input.eventId])
+  const [prmRes, evtRes, cmpRes] = await Promise.all([
+    pool.query("SELECT id, referral_code, organization_id, is_active, status FROM promoters WHERE id = $1 LIMIT 1", [input.promoterId]),
+    pool.query("SELECT id, slug, organization_id FROM events WHERE id = $1 LIMIT 1", [input.eventId]),
+    input.campaignId
+      ? pool.query("SELECT * FROM marketing_campaigns WHERE id = $1 LIMIT 1", [input.campaignId])
+      : Promise.resolve({ rows: [] as Record<string, unknown>[], rowCount: 0 })
   ]);
   if (prmRes.rowCount === 0 || String(prmRes.rows[0].organization_id) !== input.organizationId) {
     throw new Error("Promoter not found in organization.");
   }
+  if (!isPromoterActive({ isActive: Boolean(prmRes.rows[0].is_active), status: prmRes.rows[0].status ? String(prmRes.rows[0].status) : null })) {
+    throw new Error(PROMOTER_INACTIVE_ERROR);
+  }
   if (evtRes.rowCount === 0 || String(evtRes.rows[0].organization_id ?? "") !== input.organizationId) {
     throw new Error("Event not found in organization.");
+  }
+  if (input.campaignId) {
+    assertCampaignAcceptsNewLinks(
+      cmpRes.rowCount ? mapCampaignRow(cmpRes.rows[0]) : undefined,
+      input.organizationId,
+      String(evtRes.rows[0].id),
+      nowIso
+    );
   }
   const code = `${String(prmRes.rows[0].referral_code)}-${makeCodeSuffix(2)}`;
   const dest = `/events/${String(evtRes.rows[0].slug)}`;
@@ -1031,6 +1143,26 @@ export function isLinkPreviewOrBot(userAgent: string | null | undefined): boolea
 /** A repeat click by the same visitor for the same promoter within this window is not re-counted. */
 export const CLICK_DEDUPE_WINDOW_MS = 30 * 60 * 1000;
 
+/** The link's campaign id if that campaign is live now (server clock) and covers the event; else null. */
+async function liveCampaignIdAt(
+  campaignId: string | null,
+  organizationId: string,
+  eventId: string | null,
+  atIso: string
+): Promise<string | null> {
+  if (!campaignId) return null;
+  const pool = getPool();
+  let campaign: MarketingCampaign | undefined;
+  if (!pool) {
+    campaign = getMemoryStore().campaigns.find((c) => c.id === campaignId);
+  } else {
+    const r = await pool.query("SELECT * FROM marketing_campaigns WHERE id = $1 LIMIT 1", [campaignId]);
+    campaign = r.rowCount ? mapCampaignRow(r.rows[0]) : undefined;
+  }
+  if (!campaign || campaign.organizationId !== organizationId) return null;
+  return isCampaignLiveAt(campaign, atIso) && campaignCoversEvent(campaign, eventId) ? campaign.id : null;
+}
+
 export async function recordReferralTouchpoint(
   rawInput: unknown,
   context: { visitorToken: string; userId?: string | null; clientIp?: string | null }
@@ -1043,10 +1175,11 @@ export async function recordReferralTouchpoint(
   const visitorTokenHash = hashTrackingIdentifier(context.visitorToken);
   const ipHash = context.clientIp ? hashTrackingIdentifier(context.clientIp) : null;
   const nowIso = new Date().toISOString();
+  const touchEventId = input.eventId ?? resolved.link?.eventId ?? promoter.eventId ?? null;
   const touch: ReferralTouchpoint = {
     id: `tch_${crypto.randomUUID().slice(0, 10)}`,
     organizationId: promoter.organizationId,
-    campaignId: resolved.link?.campaignId ?? null,
+    campaignId: await liveCampaignIdAt(resolved.link?.campaignId ?? null, promoter.organizationId, touchEventId, nowIso),
     promoterId: promoter.id,
     linkId: resolved.link?.id ?? null,
     eventId: input.eventId ?? resolved.link?.eventId ?? promoter.eventId ?? null,
@@ -1319,16 +1452,38 @@ export async function resolveAndRecordBookingAttributionTx(
     }
   }
 
+  // Campaign credit (server clock only): a touch earns its campaign only if the
+  // campaign was live and covered this event at the moment of the touch (so a
+  // click during the campaign still converts inside the attribution window after
+  // the campaign ends); a client hint, coupon or link campaign only if live now.
+  // The fallback is the event's live campaign, never "first campaign in the org".
+  const attributionNowIso = new Date().toISOString();
+  campaigns = campaigns.filter((c) => campaignCoversEvent(c, params.event.id));
   const promoterById = new Map(promoters.map((p) => [p.id, p]));
   const campaignById = new Map(campaigns.map((c) => [c.id, c]));
+  const liveNow = (c: MarketingCampaign | undefined) => (c && isCampaignLiveAt(c, attributionNowIso) ? c : undefined);
+  // The event's own campaign (live now, covering this event; event-specific before
+  // organisation-wide, then latest start) sets the attribution rules when no touch
+  // carries one. Never an ended, future, paused or other-event campaign.
+  const eventCampaign = campaigns
+    .filter((c) => isCampaignLiveAt(c, attributionNowIso))
+    .sort(
+      (x, y) =>
+        Number(y.eventIds.includes(params.event.id)) - Number(x.eventIds.includes(params.event.id)) ||
+        Date.parse(y.startsAt) - Date.parse(x.startsAt) ||
+        x.id.localeCompare(y.id)
+    )[0];
   const touchCampaign =
     recentTouches
-      .map((t) => (t.campaignId ? campaignById.get(t.campaignId) : undefined))
-      .find((c): c is MarketingCampaign => Boolean(c)) ?? campaigns[0];
+      .map((t) => {
+        const c = t.campaignId ? campaignById.get(t.campaignId) : undefined;
+        return c && isCampaignLiveAt(c, t.createdAt) ? c : undefined;
+      })
+      .find((c): c is MarketingCampaign => Boolean(c)) ?? eventCampaign;
   let chosenPromoter: Promoter | undefined;
   let chosenLink: ReferralLink | undefined;
   let chosenCampaign: MarketingCampaign | undefined =
-    (params.campaignIdHint ? campaignById.get(params.campaignIdHint) : undefined) ?? touchCampaign;
+    (params.campaignIdHint ? liveNow(campaignById.get(params.campaignIdHint)) : undefined) ?? touchCampaign;
   let attributionSource: AttributionSource = "REFERRAL_LINK";
 
   // 1. Coupon linked directly to active promoter overrides click links
@@ -1336,7 +1491,7 @@ export async function resolveAndRecordBookingAttributionTx(
     chosenPromoter = promoterById.get(offerPromoterId);
     attributionSource = "COUPON";
     if (offerCampaignId) {
-      chosenCampaign = campaigns.find((c) => c.id === offerCampaignId) ?? chosenCampaign;
+      chosenCampaign = liveNow(campaigns.find((c) => c.id === offerCampaignId)) ?? chosenCampaign;
     }
   }
 
@@ -1361,7 +1516,7 @@ export async function resolveAndRecordBookingAttributionTx(
         ? "QR_LINK"
         : "REFERRAL_LINK";
       if (chosenLink.campaignId) {
-        chosenCampaign = campaigns.find((c) => c.id === chosenLink!.campaignId) ?? chosenCampaign;
+        chosenCampaign = liveNow(campaigns.find((c) => c.id === chosenLink!.campaignId)) ?? chosenCampaign;
       }
     } else {
       chosenPromoter = promoters.find((p) => p.referralCode.toLowerCase() === explicitCode.toLowerCase());
@@ -1560,9 +1715,11 @@ export async function evaluateCommissionForBookingTx(
 
     const totalCommissionInr = calc.payable ? calc.baseCommissionInr + bonusCommissionInr : 0;
     const eligibleAt = new Date(now.getTime() + rule.holdDays * 24 * 60 * 60 * 1000).toISOString();
+    // A promoter suspended between attribution and organiser verification does
+    // not earn automatically: the commission is held for the organiser to decide.
     const status: CommissionStatus = !calc.payable
       ? "NON_PAYABLE_DEMO"
-      : attr.isSuspicious
+      : attr.isSuspicious || !isPromoterActive(promoter)
       ? "HELD_REVIEW"
       : rule.holdDays === 0
       ? "ELIGIBLE"
@@ -1655,7 +1812,7 @@ export async function evaluateCommissionForBookingTx(
   const eligibleAt = new Date(now.getTime() + rule.holdDays * 24 * 60 * 60 * 1000).toISOString();
   const status: CommissionStatus = !calc.payable
     ? "NON_PAYABLE_DEMO"
-    : attr.isSuspicious
+    : attr.isSuspicious || !promoter || !isPromoterActive(promoter)
     ? "HELD_REVIEW"
     : rule.holdDays === 0
     ? "ELIGIBLE"
@@ -2149,6 +2306,70 @@ export async function recordPromoterPayout(
  * PII-safe Promoter Self-Service Portal data loader.
  * Never exposes attendee emails, phones, names, or private booking details.
  */
+export const PORTAL_COMMISSION_LIMIT = 200;
+export const PORTAL_PAYOUT_LIMIT = 100;
+export const PORTAL_LINK_LIMIT = 200;
+export const PORTAL_EVENT_LIMIT = 200;
+
+export interface PromoterPortalCommission {
+  id: string;
+  bookingId: string;
+  eventId: string | null;
+  totalCommissionInr: number;
+  reversedCommissionInr: number;
+  netCommissionInr: number;
+  baseCommissionInr: number;
+  bonusCommissionInr: number;
+  status: CommissionStatus;
+  eligibleAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * Active promoter records owned by this account: account id, or an OTP-verified
+ * phone (email is self-asserted and never proves ownership). Suspended or
+ * deactivated promoter records grant nothing.
+ */
+export async function listOwnActivePromoters(user: { id: string; phone?: string | null; phoneVerifiedAt?: string | null }): Promise<Promoter[]> {
+  const verifiedPhone = user.phoneVerifiedAt && user.phone ? user.phone : null;
+  const pool = getPool();
+  if (!pool) {
+    return getMemoryStore().promoters.filter(
+      (p) => isPromoterActive(p) && (p.userId === user.id || (verifiedPhone !== null && p.phone === verifiedPhone))
+    );
+  }
+  await ensureSchemaBootstrapped(pool);
+  const res = await pool.query(
+    `SELECT * FROM promoters
+     WHERE is_active = TRUE AND status = 'ACTIVE'
+       AND (user_id = $1 OR ($2::text IS NOT NULL AND phone = $2))`,
+    [user.id, verifiedPhone]
+  );
+  return res.rows.map(mapPromoterRow);
+}
+
+function toPortalCommission(c: PromoterCommissionRecord, eventId: string | null): PromoterPortalCommission {
+  return {
+    id: c.id,
+    bookingId: c.bookingId,
+    eventId,
+    totalCommissionInr: c.totalCommissionInr,
+    reversedCommissionInr: commissionReversedInr(c),
+    netCommissionInr: commissionNetInr(c),
+    baseCommissionInr: c.baseCommissionInr,
+    bonusCommissionInr: c.bonusCommissionInr,
+    status: c.status,
+    eligibleAt: c.eligibleAt,
+    createdAt: c.createdAt
+  };
+}
+
+/**
+ * Promoter portal payload. Every read is scoped to the caller's ACTIVE promoter
+ * records (no other promoter's rows are loaded); lists are bounded, and totals /
+ * charts come from server-side aggregates over all of the promoter's rows.
+ * Full history: GET /api/promoter/portal/commissions (paginated, filterable).
+ */
 export async function getPromoterPortalData(user: UserAccount): Promise<{
   promoters: Promoter[];
   assignedEvents: { id: string; slug: string; title: string; dateLabel: string; venueName: string; organizationId: string | null }[];
@@ -2156,158 +2377,286 @@ export async function getPromoterPortalData(user: UserAccount): Promise<{
   assets: CampaignAsset[];
   coupons: { code: string; title: string; description: string; eventId?: string }[];
   payouts: PromoterPayout[];
-  commissions: {
-    id: string;
-    totalCommissionInr: number;
-    reversedCommissionInr: number;
-    netCommissionInr: number;
-    baseCommissionInr: number;
-    bonusCommissionInr: number;
-    status: CommissionStatus;
-    eligibleAt: string | null;
-    createdAt: string;
-  }[];
+  commissions: PromoterPortalCommission[];
+  commissionSummary: {
+    total: number;
+    truncated: boolean;
+    byStatus: { status: string; count: number; netInr: number }[];
+    byDay: { day: string; netInr: number }[];
+  };
 }> {
+  const myPromoters = await listOwnActivePromoters(user);
+  const orgIds = [...new Set(myPromoters.map((p) => p.organizationId))];
+  const enrichedPromoters: Promoter[] = [];
+  let links: ReferralLink[] = [];
+  let assets: CampaignAsset[] = [];
+  let payouts: PromoterPayout[] = [];
+  let comms: PromoterCommissionRecord[] = [];
+  for (const orgId of orgIds) {
+    const myIds = myPromoters.filter((p) => p.organizationId === orgId).map((p) => p.id);
+    const ov = await listOrganiserPromoters(orgId, undefined, { promoterIds: myIds });
+    // Organiser-only fields never leave the organiser workspace.
+    enrichedPromoters.push(...ov.promoters.map((p) => ({ ...p, notes: null })));
+    links.push(...ov.links);
+    assets.push(...ov.assets);
+    payouts.push(...ov.payouts);
+    comms.push(...ov.commissions);
+  }
+  const myPromIds = myPromoters.map((p) => p.id);
   const pool = getPool();
+
+  // Event id per commission (the UI's event filter) and the promoter's events:
+  // the pinned event, organiser "Assign to event" rows, or, for an unpinned
+  // promoter, the organisation's events (bounded).
+  let eventIdByBooking = new Map<string, string>();
+  let assignedEvents: { id: string; slug: string; title: string; dateLabel: string; venueName: string; organizationId: string | null }[] = [];
+  let coupons: { code: string; title: string; description: string; eventId?: string }[] = [];
   if (!pool) {
     const store = getMemoryStore();
-    // Ownership: account id, or an OTP-verified phone. Email is self-asserted
-    // (unverified) and must not unlock another promoter's earnings.
-    const verifiedPhone = user.phoneVerifiedAt && user.phone ? user.phone : null;
-    const myPromoters = store.promoters.filter(
-      (p) => p.userId === user.id || (verifiedPhone && p.phone && p.phone === verifiedPhone)
+    eventIdByBooking = new Map(store.bookings.filter((b) => comms.some((c) => c.bookingId === b.id)).map((b) => [b.id, b.eventId]));
+    const assigned = new Set(
+      store.promoterEventAssignments.filter((a) => myPromIds.includes(a.promoterId) && a.status === "ACTIVE").map((a) => a.eventId)
     );
-    const orgIds = [...new Set(myPromoters.map((p) => p.organizationId))];
-    let enrichedPromoters: Promoter[] = [];
-    let allLinks: ReferralLink[] = [];
-    let allAssets: CampaignAsset[] = [];
-    let allPayouts: PromoterPayout[] = [];
-    let allComms: PromoterCommissionRecord[] = [];
-    for (const orgId of orgIds) {
-      const ov = await listOrganiserPromoters(orgId);
-      const myIds = new Set(myPromoters.filter((p) => p.organizationId === orgId).map((p) => p.id));
-      enrichedPromoters.push(...ov.promoters.filter((p) => myIds.has(p.id)));
-      allLinks.push(...ov.links.filter((l) => myIds.has(l.promoterId)));
-      allAssets.push(...ov.assets);
-      allPayouts.push(...ov.payouts.filter((pay) => myIds.has(pay.promoterId)));
-      allComms.push(...ov.commissions.filter((c) => myIds.has(c.promoterId)));
-    }
-    const myPromIds = new Set(myPromoters.map((p) => p.id));
-    const assignedEvents = store.events
-      .filter((e) => orgIds.includes(e.organizationId ?? "") && myPromoters.some((p) => !p.eventId || p.eventId === e.id))
-      .map((e) => ({
-        id: e.id,
-        slug: e.slug,
-        title: e.title,
-        dateLabel: e.dateLabel,
-        venueName: e.venueName,
-        organizationId: e.organizationId ?? null
-      }));
-    const coupons = store.events
+    const unpinnedOrgs = new Set(myPromoters.filter((p) => !p.eventId).map((p) => p.organizationId));
+    assignedEvents = store.events
+      .filter(
+        (e) =>
+          orgIds.includes(e.organizationId ?? "") &&
+          (assigned.has(e.id) || myPromoters.some((p) => p.eventId === e.id) || unpinnedOrgs.has(e.organizationId ?? ""))
+      )
+      .slice(0, PORTAL_EVENT_LIMIT)
+      .map((e) => ({ id: e.id, slug: e.slug, title: e.title, dateLabel: e.dateLabel, venueName: e.venueName, organizationId: e.organizationId ?? null }));
+    coupons = store.events
       .filter((e) => orgIds.includes(e.organizationId ?? ""))
-      .flatMap((e) => e.offers.filter((o) => o.promoterId && myPromIds.has(o.promoterId)).map((o) => ({
-        code: o.code,
-        title: o.title,
-        description: o.description,
-        eventId: e.id
-      })));
-
-    return {
-      promoters: enrichedPromoters,
-      assignedEvents,
-      links: allLinks,
-      assets: allAssets,
-      coupons,
-      payouts: allPayouts,
-      commissions: allComms.map((c) => ({
-        id: c.id,
-        totalCommissionInr: c.totalCommissionInr,
-        reversedCommissionInr: commissionReversedInr(c),
-        netCommissionInr: commissionNetInr(c),
-        baseCommissionInr: c.baseCommissionInr,
-        bonusCommissionInr: c.bonusCommissionInr,
-        status: c.status,
-        eligibleAt: c.eligibleAt,
-        createdAt: c.createdAt
-      }))
-    };
-  }
-
-  await ensureSchemaBootstrapped(pool);
-  const promRes = await pool.query(
-    // Ownership: account id, or an OTP-verified phone. Email is self-asserted
-    // (unverified) and must not unlock another promoter's earnings.
-    `SELECT * FROM promoters
-     WHERE user_id = $1
-        OR ($2::text IS NOT NULL AND phone = $2)`,
-    [user.id, user.phoneVerifiedAt && user.phone ? user.phone : null]
-  );
-  const myPromoters = promRes.rows.map(mapPromoterRow);
-  const orgIds = [...new Set(myPromoters.map((p) => p.organizationId))];
-  let enrichedPromoters: Promoter[] = [];
-  let allLinks: ReferralLink[] = [];
-  let allAssets: CampaignAsset[] = [];
-  let allPayouts: PromoterPayout[] = [];
-  let allComms: PromoterCommissionRecord[] = [];
-  for (const orgId of orgIds) {
-    const ov = await listOrganiserPromoters(orgId);
-    const myIds = new Set(myPromoters.filter((p) => p.organizationId === orgId).map((p) => p.id));
-    enrichedPromoters.push(...ov.promoters.filter((p) => myIds.has(p.id)));
-    allLinks.push(...ov.links.filter((l) => myIds.has(l.promoterId)));
-    allAssets.push(...ov.assets);
-    allPayouts.push(...ov.payouts.filter((pay) => myIds.has(pay.promoterId)));
-    allComms.push(...ov.commissions.filter((c) => myIds.has(c.promoterId)));
-  }
-
-  const myPromIds = myPromoters.map((p) => p.id);
-  const [evtRes, offRes] = orgIds.length
-    ? await Promise.all([
-        pool.query(
-          "SELECT id, slug, title, date_label, venue_name, organization_id FROM events WHERE organization_id = ANY($1::text[])",
-          [orgIds]
-        ),
-        pool.query(
-          "SELECT code, title, description, event_id FROM offers WHERE promoter_id = ANY($1::text[]) AND is_active = TRUE",
-          [myPromIds]
-        )
-      ])
-    : [{ rows: [] }, { rows: [] }];
-
-  const assignedEvents = evtRes.rows
-    .map((e) => ({
+      .flatMap((e) =>
+        e.offers
+          .filter((o) => o.promoterId && myPromIds.includes(o.promoterId))
+          .map((o) => ({ code: o.code, title: o.title, description: o.description, eventId: e.id }))
+      );
+  } else if (myPromIds.length > 0) {
+    const pinned = myPromoters.map((p) => p.eventId).filter((x): x is string => Boolean(x));
+    const unpinnedOrgs = [...new Set(myPromoters.filter((p) => !p.eventId).map((p) => p.organizationId))];
+    const [bkRes, evtRes, offRes] = await Promise.all([
+      pool.query(
+        `SELECT c.booking_id, b.event_id FROM promoter_commissions c
+         JOIN bookings b ON b.id = c.booking_id
+         WHERE c.promoter_id = ANY($1::text[])`,
+        [myPromIds]
+      ),
+      pool.query(
+        `SELECT id, slug, title, date_label, venue_name, organization_id FROM events
+         WHERE organization_id = ANY($1::text[])
+           AND (id = ANY($2::text[])
+                OR organization_id = ANY($3::text[])
+                OR id IN (SELECT event_id FROM promoter_event_assignments
+                          WHERE promoter_id = ANY($4::text[]) AND status = 'ACTIVE'))
+         ORDER BY starts_at DESC NULLS LAST
+         LIMIT ${PORTAL_EVENT_LIMIT}`,
+        [orgIds, pinned, unpinnedOrgs, myPromIds]
+      ),
+      pool.query(
+        "SELECT code, title, description, event_id FROM offers WHERE promoter_id = ANY($1::text[]) AND is_active = TRUE LIMIT 200",
+        [myPromIds]
+      )
+    ]);
+    eventIdByBooking = new Map(bkRes.rows.map((r) => [String(r.booking_id), String(r.event_id)]));
+    assignedEvents = evtRes.rows.map((e) => ({
       id: String(e.id),
       slug: String(e.slug),
       title: String(e.title),
       dateLabel: String(e.date_label),
       venueName: String(e.venue_name),
       organizationId: e.organization_id ? String(e.organization_id) : null
-    }))
-    .filter((e) => myPromoters.some((p) => !p.eventId || p.eventId === e.id));
+    }));
+    coupons = offRes.rows.map((o) => ({
+      code: String(o.code),
+      title: String(o.title),
+      description: String(o.description),
+      eventId: o.event_id ? String(o.event_id) : undefined
+    }));
+  }
 
-  const coupons = offRes.rows.map((o) => ({
-    code: String(o.code),
-    title: String(o.title),
-    description: String(o.description),
-    eventId: o.event_id ? String(o.event_id) : undefined
-  }));
+  comms.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const byStatus = new Map<string, { status: string; count: number; netInr: number }>();
+  const byDay = new Map<string, number>();
+  for (const c of comms) {
+    const net = commissionNetInr(c);
+    const st = byStatus.get(c.status) ?? { status: c.status, count: 0, netInr: 0 };
+    st.count += 1;
+    st.netInr += net;
+    byStatus.set(c.status, st);
+    if (c.status !== "REVERSED" && c.status !== "NON_PAYABLE_DEMO") {
+      const day = c.createdAt.slice(0, 10);
+      byDay.set(day, (byDay.get(day) ?? 0) + net);
+    }
+  }
+  payouts.sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  links = links.slice(0, PORTAL_LINK_LIMIT);
+  assets = assets.slice(0, 100);
 
   return {
     promoters: enrichedPromoters,
     assignedEvents,
-    links: allLinks,
-    assets: allAssets,
+    links,
+    assets,
     coupons,
-    payouts: allPayouts,
-    commissions: allComms.map((c) => ({
-      id: c.id,
-      totalCommissionInr: c.totalCommissionInr,
-      reversedCommissionInr: commissionReversedInr(c),
-      netCommissionInr: commissionNetInr(c),
-      baseCommissionInr: c.baseCommissionInr,
-      bonusCommissionInr: c.bonusCommissionInr,
-      status: c.status,
-      eligibleAt: c.eligibleAt,
-      createdAt: c.createdAt
-    }))
+    payouts: payouts.slice(0, PORTAL_PAYOUT_LIMIT),
+    commissions: comms.slice(0, PORTAL_COMMISSION_LIMIT).map((c) => toPortalCommission(c, eventIdByBooking.get(c.bookingId) ?? null)),
+    commissionSummary: {
+      total: comms.length,
+      truncated: comms.length > PORTAL_COMMISSION_LIMIT,
+      byStatus: [...byStatus.values()],
+      byDay: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, netInr]) => ({ day, netInr }))
+    }
   };
+}
+
+export interface PortalCommissionQuery {
+  page?: number;
+  pageSize?: number;
+  status?: string;
+  eventId?: string;
+  from?: string;
+  to?: string;
+  sort?: "newest" | "oldest" | "amount_desc";
+}
+
+/** Server-side paginated / filtered / sorted commission history for the caller's active promoters. */
+export async function listPromoterPortalCommissions(
+  user: { id: string; phone?: string | null; phoneVerifiedAt?: string | null },
+  q: PortalCommissionQuery
+): Promise<{ items: PromoterPortalCommission[]; total: number; page: number; pageSize: number }> {
+  const page = Math.max(1, Math.min(10_000, Math.trunc(q.page ?? 1)));
+  const pageSize = Math.max(1, Math.min(100, Math.trunc(q.pageSize ?? 50)));
+  const ids = (await listOwnActivePromoters(user)).map((p) => p.id);
+  if (ids.length === 0) return { items: [], total: 0, page, pageSize };
+  const from = q.from && !Number.isNaN(Date.parse(q.from)) ? new Date(q.from).toISOString() : null;
+  const to = q.to && !Number.isNaN(Date.parse(q.to)) ? new Date(q.to).toISOString() : null;
+  const pool = getPool();
+  if (!pool) {
+    const store = getMemoryStore();
+    const evt = new Map(store.bookings.map((b) => [b.id, b.eventId]));
+    let rows = store.promoterCommissions.filter(
+      (c) =>
+        ids.includes(c.promoterId) &&
+        (!q.status || c.status === q.status) &&
+        (!q.eventId || evt.get(c.bookingId) === q.eventId) &&
+        (!from || c.createdAt >= from) &&
+        (!to || c.createdAt < to)
+    );
+    rows = rows.sort((a, b) =>
+      q.sort === "oldest"
+        ? a.createdAt.localeCompare(b.createdAt)
+        : q.sort === "amount_desc"
+        ? commissionNetInr(b) - commissionNetInr(a)
+        : b.createdAt.localeCompare(a.createdAt)
+    );
+    return {
+      items: rows.slice((page - 1) * pageSize, page * pageSize).map((c) => toPortalCommission(c, evt.get(c.bookingId) ?? null)),
+      total: rows.length,
+      page,
+      pageSize
+    };
+  }
+  await ensureSchemaBootstrapped(pool);
+  const order =
+    q.sort === "oldest"
+      ? "c.created_at ASC, c.id ASC"
+      : q.sort === "amount_desc"
+      ? "(c.total_commission_inr - c.reversed_commission_inr) DESC, c.id ASC"
+      : "c.created_at DESC, c.id DESC";
+  const where = `c.promoter_id = ANY($1::text[])
+       AND ($2::text IS NULL OR c.status = $2)
+       AND ($3::text IS NULL OR b.event_id = $3)
+       AND ($4::timestamptz IS NULL OR c.created_at >= $4)
+       AND ($5::timestamptz IS NULL OR c.created_at < $5)`;
+  const args = [ids, q.status ?? null, q.eventId ?? null, from, to];
+  const [rows, cnt] = await Promise.all([
+    pool.query(
+      `SELECT c.*, b.event_id AS booking_event_id FROM promoter_commissions c
+       JOIN bookings b ON b.id = c.booking_id
+       WHERE ${where}
+       ORDER BY ${order}
+       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+      args
+    ),
+    pool.query(`SELECT COUNT(*)::int AS cnt FROM promoter_commissions c JOIN bookings b ON b.id = c.booking_id WHERE ${where}`, args)
+  ]);
+  return {
+    items: rows.rows.map((r) => toPortalCommission(mapCommissionRow(r), r.booking_event_id ? String(r.booking_event_id) : null)),
+    total: Number(cnt.rows[0]?.cnt ?? 0),
+    page,
+    pageSize
+  };
+}
+
+/**
+ * Keep the org-scoped promoter_partner role in step with promoter status. When a
+ * promoter is suspended/deactivated, every linked account (account id or
+ * OTP-verified phone) that no longer owns an ACTIVE promoter in that
+ * organisation loses the role. Sessions reload assignments on every request, so
+ * this takes effect immediately for already signed-in users. Reactivation
+ * re-grants through creator approval or derivePromoterPortalAccess.
+ */
+export async function revokePromoterPortalRoleIfInactive(
+  promoterId: string,
+  actor: { id: string; email: string | null; role: string }
+): Promise<string[]> {
+  const pool = getPool();
+  const revoked: string[] = [];
+  if (!pool) {
+    const store = getMemoryStore();
+    const p = store.promoters.find((x) => x.id === promoterId);
+    if (!p || isPromoterActive(p)) return [];
+    const linked = new Set(
+      store.users.filter((u) => p.phone && u.phoneVerifiedAt && u.phone === p.phone).map((u) => u.id)
+    );
+    if (p.userId) linked.add(p.userId);
+    for (const uid of linked) {
+      const u = store.users.find((x) => x.id === uid);
+      const vp = u?.phoneVerifiedAt && u.phone ? u.phone : null;
+      const stillActive = store.promoters.some(
+        (o) => o.organizationId === p.organizationId && isPromoterActive(o) && (o.userId === uid || (vp !== null && o.phone === vp))
+      );
+      if (stillActive) continue;
+      const before = store.roleAssignments.length;
+      store.roleAssignments = store.roleAssignments.filter(
+        (r) => !(r.userId === uid && r.role === "promoter_partner" && r.organizationId === p.organizationId)
+      );
+      if (store.roleAssignments.length !== before) revoked.push(uid);
+    }
+  } else {
+    await ensureSchemaBootstrapped(pool);
+    const pr = await pool.query("SELECT * FROM promoters WHERE id = $1", [promoterId]);
+    if (!pr.rowCount) return [];
+    const p = mapPromoterRow(pr.rows[0]);
+    if (isPromoterActive(p)) return [];
+    const del = await pool.query(
+      `DELETE FROM role_assignments ra
+       WHERE ra.role = 'promoter_partner' AND ra.organization_id = $1
+         AND ra.user_id IN (
+           SELECT u.id FROM users u
+           WHERE u.id = $2 OR ($3::text IS NOT NULL AND u.phone = $3 AND u.phone_verified_at IS NOT NULL))
+         AND NOT EXISTS (
+           SELECT 1 FROM promoters o, users u2
+           WHERE u2.id = ra.user_id AND o.organization_id = $1
+             AND o.is_active = TRUE AND o.status = 'ACTIVE'
+             AND (o.user_id = u2.id OR (u2.phone_verified_at IS NOT NULL AND o.phone = u2.phone)))
+       RETURNING ra.user_id`,
+      [p.organizationId, p.userId ?? null, p.phone ?? null]
+    );
+    revoked.push(...del.rows.map((r) => String(r.user_id)));
+  }
+  for (const uid of revoked) {
+    await recordAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "PROMOTER_PORTAL_ROLE_REVOKED",
+      targetType: "user",
+      targetId: uid,
+      afterJson: { promoterId, reason: "promoter suspended or inactive" }
+    });
+  }
+  return revoked;
 }

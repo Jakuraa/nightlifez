@@ -978,6 +978,17 @@ CREATE TABLE IF NOT EXISTS promoter_commission_reversals (
   UNIQUE (commission_id, refund_key)
 );
 
+-- 2026-12-08 promoter portal: scoped lookups instead of org-wide scans.
+CREATE INDEX IF NOT EXISTS idx_promoters_user ON promoters (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_promoters_phone ON promoters (phone) WHERE phone IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_referral_touchpoints_org_promoter ON referral_touchpoints (organization_id, promoter_id);
+CREATE INDEX IF NOT EXISTS idx_referral_attributions_org_promoter ON referral_attributions (organization_id, promoter_id);
+CREATE INDEX IF NOT EXISTS idx_promoter_payouts_org_promoter ON promoter_payouts (organization_id, promoter_id);
+CREATE INDEX IF NOT EXISTS idx_promoter_commissions_promoter_created ON promoter_commissions (promoter_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tickets_booking ON tickets (booking_id);
+CREATE INDEX IF NOT EXISTS idx_events_org ON events (organization_id);
+CREATE INDEX IF NOT EXISTS idx_offers_promoter ON offers (promoter_id) WHERE promoter_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS creator_applications (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

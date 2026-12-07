@@ -35,6 +35,13 @@ interface PortalPayload {
     eligibleAt: string | null;
     createdAt: string;
   }[];
+  /** Server-side aggregates over ALL of the promoter's commissions (the list above is the latest 200). */
+  commissionSummary?: {
+    total: number;
+    truncated: boolean;
+    byStatus: { status: string; count: number; netInr: number }[];
+    byDay: { day: string; netInr: number }[];
+  };
 }
 
 export default function PromoterSelfServicePortalPage() {
@@ -76,7 +83,12 @@ export default function PromoterSelfServicePortalPage() {
     });
   }, [data, eventFilter, fromDate]);
 
+  const unfiltered = eventFilter === "all" && !fromDate;
+
   const commissionTrendPoints = useMemo(() => {
+    if (unfiltered && data?.commissionSummary) {
+      return data.commissionSummary.byDay.map((d) => ({ label: d.day, value: d.netInr }));
+    }
     const byDay = new Map<string, number>();
     for (const c of filteredCommissions) {
       const day = new Date(c.createdAt).toISOString().slice(0, 10);
@@ -87,15 +99,18 @@ export default function PromoterSelfServicePortalPage() {
     return Array.from(byDay.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([label, value]) => ({ label, value }));
-  }, [filteredCommissions]);
+  }, [filteredCommissions, unfiltered, data]);
 
   const commissionByStatus = useMemo(() => {
+    if (unfiltered && data?.commissionSummary) {
+      return data.commissionSummary.byStatus.map((g) => ({ label: g.status, value: g.netInr }));
+    }
     const groups = new Map<string, number>();
     for (const c of filteredCommissions) {
       groups.set(c.status, (groups.get(c.status) ?? 0) + (c.netCommissionInr ?? c.totalCommissionInr));
     }
     return Array.from(groups.entries()).map(([label, value]) => ({ label, value }));
-  }, [filteredCommissions]);
+  }, [filteredCommissions, unfiltered, data]);
 
   useEffect(() => {
     if (!data || typeof window === "undefined") return;
@@ -258,6 +273,9 @@ export default function PromoterSelfServicePortalPage() {
                   onChange={(e) => setFromDate(e.target.value)}
                   className="rounded-xl border border-[#e4e6f0] px-3 py-1.5"
                 />
+                {data.commissionSummary?.truncated && !unfiltered ? (
+                  <span className="text-[11px] text-[#5e6473]">Filtered view covers your latest 200 commissions.</span>
+                ) : null}
                 {fromDate || eventFilter !== "all" ? (
                   <button
                     type="button"
