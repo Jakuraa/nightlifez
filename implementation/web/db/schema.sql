@@ -1076,3 +1076,20 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   version TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- R1 performance (additive only): hot-path lookups, poll sweeps and session resolution.
+CREATE INDEX IF NOT EXISTS idx_booking_items_booking ON booking_items (booking_id);
+CREATE INDEX IF NOT EXISTS idx_role_assignments_user ON role_assignments (user_id);
+CREATE INDEX IF NOT EXISTS idx_ticket_tiers_event ON ticket_tiers (event_id);
+CREATE INDEX IF NOT EXISTS idx_offers_event ON offers (event_id);
+CREATE INDEX IF NOT EXISTS idx_memberships_plan ON memberships (plan_id);
+CREATE INDEX IF NOT EXISTS idx_memberships_user ON memberships (user_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_user_created ON bookings (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action_target ON audit_logs (action, target_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_upi_unpaid_expiry
+  ON bookings (payment_expires_at)
+  WHERE status = 'AWAITING_PAYMENT_VERIFICATION' AND payment_submitted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_inventory_holds_active_expiry
+  ON inventory_holds (expires_at) WHERE status = 'ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_memberships_pending_created
+  ON memberships (created_at) WHERE status = 'PENDING_PAYMENT' AND revoked_at IS NULL;

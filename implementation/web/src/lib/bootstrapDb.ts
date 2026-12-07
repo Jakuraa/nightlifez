@@ -1113,13 +1113,30 @@ CREATE INDEX IF NOT EXISTS idx_trip_bookings_org_utr_lookup
   ON trip_bookings (organization_id, LOWER(BTRIM(upi_tx_ref)))
   WHERE upi_tx_ref IS NOT NULL;
 
+-- R1 performance (additive only): hot-path lookups, poll sweeps and session resolution.
+CREATE INDEX IF NOT EXISTS idx_booking_items_booking ON booking_items (booking_id);
+CREATE INDEX IF NOT EXISTS idx_role_assignments_user ON role_assignments (user_id);
+CREATE INDEX IF NOT EXISTS idx_ticket_tiers_event ON ticket_tiers (event_id);
+CREATE INDEX IF NOT EXISTS idx_offers_event ON offers (event_id);
+CREATE INDEX IF NOT EXISTS idx_memberships_plan ON memberships (plan_id);
+CREATE INDEX IF NOT EXISTS idx_memberships_user ON memberships (user_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_user_created ON bookings (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action_target ON audit_logs (action, target_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_upi_unpaid_expiry
+  ON bookings (payment_expires_at)
+  WHERE status = 'AWAITING_PAYMENT_VERIFICATION' AND payment_submitted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_inventory_holds_active_expiry
+  ON inventory_holds (expires_at) WHERE status = 'ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_memberships_pending_created
+  ON memberships (created_at) WHERE status = 'PENDING_PAYMENT' AND revoked_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-08-promoter-hardening-v1";
+export const SCHEMA_VERSION = "nlz-2026-12-08-r1-perf-indexes-v1";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
@@ -1131,6 +1148,20 @@ async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities =
     await client.query("BEGIN");
     // Serialize concurrent cold-start schema bootstraps so CREATE TABLE IF NOT EXISTS never collides on pg_type
     await client.query("SELECT pg_advisory_xact_lock(9283746501)");
+    if (!skipDdlAndCities && isProductionRuntime()) {
+      // Another instance may have finished the bootstrap while this one waited for the lock.
+      // Probe with to_regclass first: a SELECT on a missing table would abort this transaction
+      // (and Postgres resolves table names at parse time, so it cannot go in one statement).
+      const has = await client.query("SELECT to_regclass('public.schema_migrations') IS NOT NULL AS has");
+      const done =
+        has.rows[0]?.has === true
+          ? await client.query("SELECT 1 FROM schema_migrations WHERE version = $1 LIMIT 1", [migrationKey])
+          : null;
+      if ((done?.rowCount ?? 0) > 0) {
+        await client.query("COMMIT");
+        return;
+      }
+    }
     if (!skipDdlAndCities) {
       await client.query(DDL_STATEMENTS);
 

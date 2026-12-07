@@ -52,9 +52,12 @@ export async function GET() {
   }
 
   try {
-    const queryStart = Date.now();
+    // Monotonic clock: on the hosted runtime Date.now() returned one identical value for every
+    // request (231 ms on 11 cache-busted calls), so it cannot measure the DB hop.
+    const queryStart = performance.now();
     await pool.query("SELECT 1");
-    const dbLatencyMs = Date.now() - queryStart;
+    const dbMs = performance.now() - queryStart;
+    const dbLatencyMs = Math.round(dbMs);
     const totalReadyMs = Date.now() - start;
 
     const [payments, demoStatus] = await Promise.all([
@@ -71,7 +74,7 @@ export async function GET() {
       totalReadyMs,
       ...(demoStatus ? { demo: demoStatus } : {}),
       payments
-    });
+    }, { headers: { "Server-Timing": `db;desc="SELECT 1";dur=${dbMs.toFixed(1)}`, "Cache-Control": "no-store" } });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Database unavailable";
     await recordOpsEvent({
