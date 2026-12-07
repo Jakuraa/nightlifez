@@ -105,7 +105,16 @@ Status: **done; awaiting owner review and decisions.** Full write-up:
 
 
 ### R2 Organiser CRM (workstream A): branch `phase2/r2-organiser-crm`, stacked on #20 (base c6fd502)
-Status: **in progress.**
+Status: **built; draft PR #23** (base `phase2/r1-perf-baseline`), commits 1042a26 (S1 fix +
+export audits), 055bd27 (feature), 1b688c7 (docs). Schema `nlz-2026-12-09-r2-crm-readmodel-v1`.
+
+- **Tests (local):** full serial PG suite 193 (191 pass, 2 skip, 0 fail), incl. r2-organiser-crm-pg
+  17/17 and r2-crm-permissions 3/3; unit 159 (143 pass, 16 skip); shared 39/39; build pass;
+  e2e-organiser-customers 17 checks at 4 viewports (added to ci.yml); organizer-os 21; checkout
+  gate 13/6/17. Scale (12k purchases / 4k customers): list 511 ms, metrics 867 ms, detail 368 ms.
+- **Security:** S1 (high, on main) cross-account phone disclosure in legacy CRM, fixed; S2/S3
+  fixed; S4 (legacy route event scope) and S5 (suspension outside CRM) OPEN. Spec §9.9.
+- **Preview:** see PR #23 comment.
 
 - **Spec:** `docs/PHASE2_MASTER_SPEC.md` Part II, written 2026-12-07 from the owner's R2 brief.
 - **Base:** #19 and #20 are unmerged (verified via the GitHub API). R0 head c8df508 is an
@@ -152,14 +161,8 @@ Status: **in progress.**
 
 ## Next step
 
-RESUME: R2 on `phase2/r2-organiser-crm` (stacked on #20).
-- **Done:** spec, design, schema reservation.
-- **Next:**
-  1. DDL (view, function, indexes) plus the `org:crm:pii` permission.
-  2. `crmWorkspaceService.ts` and handlers.
-  3. Routes.
-  4. UI tab.
-  5. Legacy export audit fixes.
-  6. PG tests T1–T19.
-  7. e2e T20.
-  8. Draft PR and Preview.
+RESUME: confirm PR #23 CI + Preview (comment posted on the PR). Then R3 (workstream C: event
+tracking, funnel, attribution, abandonment) on `phase2/r3-…` branched from `phase2/r2-organiser-crm`
+unless #19–#23 are merged: discovery → design in ledger → reserve the next schema version. The
+spec's workstream C section is a summary with OPEN items; record any owner-only decisions.
+Optional hardening before R3: S4/S5 from spec §9.9.
