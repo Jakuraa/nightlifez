@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseUpiP2mIntentUri } from "@nightlifez/shared";
+import { parseUpiP2mIntentUri, parseUpiPaymentUri } from "@nightlifez/shared";
 import { getMemoryStore } from "../src/lib/memoryStore.ts";
 import { createDemoBooking, listCitiesAndEvents } from "../src/lib/repository.ts";
 import { getCheckoutView, submitCheckoutPaid } from "../src/lib/checkoutService.ts";
@@ -15,7 +15,9 @@ import {
 } from "../src/lib/upiLaunch.ts";
 import {
   evaluateOrgP2mIntentCheckout,
+  isAllowedByOneTapAllowlist,
   isAllowedByP2mAllowlist,
+  isUpiOneTapIntentEnabled,
   isUpiP2mIntentCheckoutEnabled,
   resolveOrgP2mMerchantMcc
 } from "../src/lib/upiP2mIntentService.ts";
@@ -435,6 +437,81 @@ test("controlled production rollout: allowlists restrict to owner/org and produc
     production: true
   });
   assert.equal(allowedProd.eligible, true);
+  assert.equal(allowedProd.intentMode, "P2M_MERCHANT");
   assert.equal(allowedProd.mcc, "5813");
   assert.equal(parseUpiP2mIntentUri(allowedProd.upiPayUri!).mc, "5813");
+});
+
+test("UPI_ONE_TAP_INTENT_ENABLED emits standard direct UPI intent in Production without inventing MCC or P2M metadata", async () => {
+  assert.equal(isUpiOneTapIntentEnabled({}), false);
+  assert.equal(isUpiOneTapIntentEnabled({ UPI_ONE_TAP_INTENT_ENABLED: "true" }), true);
+  assert.equal(isAllowedByOneTapAllowlist("org-a", "usr-1", {}), true);
+  assert.equal(isAllowedByOneTapAllowlist("org-a", "usr-1", { UPI_ONE_TAP_INTENT_ALLOWED_USER_IDS: "usr-2" }), false);
+
+  const ctx = await setupEvent(true, VPA, "P2M Club");
+  const booking = await createTicketHold(ctx, "usr-onetap-1", 1);
+
+  const res = await evaluateOrgP2mIntentCheckout({
+    organizationId: ctx.orgId,
+    amountInr: booking.totalInr,
+    referenceCode: booking.referenceCode,
+    payable: true,
+    holdExpiresAt: booking.paymentExpiresAt ?? null,
+    userAgent: ANDROID_CHROME_UA,
+    viewerUserId: "usr-onetap-1",
+    env: { UPI_ONE_TAP_INTENT_ENABLED: "true" },
+    production: true
+  });
+
+  assert.equal(res.enabled, true);
+  assert.equal(res.eligible, true);
+  assert.equal(res.intentMode, "STANDARD_UPI");
+  assert.equal(res.mcc, null);
+  assert.equal(res.signed, false);
+  assert.ok(res.upiPayUri);
+
+  const parsed = parseUpiPaymentUri(res.upiPayUri!);
+  assert.deepEqual(Object.keys(parsed), ["pa", "pn", "am", "cu", "tn"]);
+  assert.equal(parsed.pa, VPA);
+  assert.equal(parsed.pn, "P2M Club");
+  assert.equal(parsed.am, booking.totalInr.toFixed(2));
+  assert.equal(parsed.cu, "INR");
+  assert.equal(parsed.tn, `NIGHTLIFEZ ${booking.referenceCode}`);
+  assert.equal("mc" in parsed, false);
+  assert.equal("tr" in parsed, false);
+
+  const fb = fallbackUrlFor("https://nightlifez.com/checkout/ticket/bk_1", UPI_APP_UNAVAILABLE_HASH);
+  const androidIntent = buildP2mAndroidIntentUrl(res.upiPayUri!, fb);
+  assert.ok(androidIntent.startsWith("intent://pay?pa="));
+  assert.ok(androidIntent.includes(`S.browser_fallback_url=${encodeURIComponent(fb)};end`));
+  assert.equal(androidIntent.includes("package="), false);
+
+  // Desktop & iOS still get fallback (UNSUPPORTED_DEVICE) when UPI_ONE_TAP_INTENT_ENABLED=true
+  const desktopRes = await evaluateOrgP2mIntentCheckout({
+    organizationId: ctx.orgId,
+    amountInr: booking.totalInr,
+    referenceCode: booking.referenceCode,
+    payable: true,
+    userAgent: DESKTOP_UA,
+    viewerUserId: "usr-onetap-1",
+    env: { UPI_ONE_TAP_INTENT_ENABLED: "true" },
+    production: true
+  });
+  assert.equal(desktopRes.eligible, false);
+  assert.equal(desktopRes.ineligibleReason, "UNSUPPORTED_DEVICE");
+  assert.equal(desktopRes.upiPayUri, null);
+
+  // If P2M flag is ON without MCC in Production AND one-tap flag is ON, falls back safely to STANDARD_UPI
+  const p2mFallbackToOneTap = await evaluateOrgP2mIntentCheckout({
+    organizationId: ctx.orgId,
+    amountInr: booking.totalInr,
+    referenceCode: booking.referenceCode,
+    payable: true,
+    userAgent: ANDROID_CHROME_UA,
+    viewerUserId: "usr-onetap-1",
+    env: { UPI_P2M_INTENT_CHECKOUT_ENABLED: "true", UPI_ONE_TAP_INTENT_ENABLED: "true" },
+    production: true
+  });
+  assert.equal(p2mFallbackToOneTap.eligible, true);
+  assert.equal(p2mFallbackToOneTap.intentMode, "STANDARD_UPI");
 });

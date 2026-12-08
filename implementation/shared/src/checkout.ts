@@ -117,16 +117,20 @@ export type P2mIntentIneligibleReason =
   | "HOLD_EXPIRED"
   | "BOOKING_NOT_PAYABLE";
 
-/** Server-evaluated one-tap UPI P2M intent eligibility and payload. */
+export type UpiIntentMode = "P2M_MERCHANT" | "STANDARD_UPI";
+
+/** Server-evaluated one-tap UPI intent eligibility and payload. */
 export interface CheckoutP2mIntentView {
-  /** Server-controlled feature flag (`UPI_P2M_INTENT_CHECKOUT_ENABLED`). */
+  /** Server-controlled feature flag (`UPI_ONE_TAP_INTENT_ENABLED` or `UPI_P2M_INTENT_CHECKOUT_ENABLED`). */
   enabled: boolean;
   /** True only when flag is ON, session is an eligible Android mobile browser, and payee/amount/hold are valid. */
   eligible: boolean;
   ineligibleReason: P2mIntentIneligibleReason | null;
-  /** Validated NPCI `upi://pay?...` P2M intent URI (null unless `enabled && eligible`). */
+  /** Whether the emitted URI uses P2M merchant fields or standard direct UPI fields. */
+  intentMode?: UpiIntentMode | null;
+  /** Validated `upi://pay?...` intent URI (null unless `enabled && eligible`). */
   upiPayUri: string | null;
-  /** 4-digit MCC emitted in the URI (null unless `enabled && eligible`). */
+  /** 4-digit MCC emitted in P2M mode (null in standard UPI mode or when ineligible). */
   mcc: string | null;
   /** Always false in gateway-free direct-to-organiser mode (no PSP private key). */
   signed: false;

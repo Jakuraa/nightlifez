@@ -1,5 +1,6 @@
 import {
   buildUpiP2mIntentRequest,
+  buildUpiPaymentRequest,
   isValidUpiMcc,
   isValidUpiVpa,
   sanitizeUpiPayeeName,
@@ -13,13 +14,25 @@ import { isProductionRuntime } from "./runtimeEnv.ts";
 import { isEligibleP2mMobileUserAgent } from "./upiLaunch.ts";
 
 /**
- * Server-controlled feature flag for one-tap UPI P2M intent checkout.
+ * Server-controlled feature flag for P2M merchant intent checkout (requires valid MCC).
  * Default is OFF in all environments unless explicitly set to "true" / "1".
  */
 export function isUpiP2mIntentCheckoutEnabled(
   env: Record<string, string | undefined> = process.env
 ): boolean {
   const raw = String(env.UPI_P2M_INTENT_CHECKOUT_ENABLED ?? "").trim().toLowerCase();
+  return raw === "true" || raw === "1";
+}
+
+/**
+ * Server-controlled feature flag for standard direct UPI one-tap app launch
+ * (`upi://pay?pa=...&pn=...&am=...&cu=INR&tn=...` without inventing P2M merchant metadata).
+ * Default is OFF unless explicitly set to "true" / "1".
+ */
+export function isUpiOneTapIntentEnabled(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  const raw = String(env.UPI_ONE_TAP_INTENT_ENABLED ?? "").trim().toLowerCase();
   return raw === "true" || raw === "1";
 }
 
@@ -32,26 +45,53 @@ function parseCsvAllowlist(raw: string | undefined): Set<string> {
   return out;
 }
 
+function matchesAllowlists(
+  organizationId: string | null | undefined,
+  viewerUserId: string | null | undefined,
+  userEnvValue: string | undefined,
+  orgEnvValue: string | undefined
+): boolean {
+  const allowedUsers = parseCsvAllowlist(userEnvValue);
+  if (allowedUsers.size > 0) {
+    if (!viewerUserId || !allowedUsers.has(viewerUserId)) return false;
+  }
+  const allowedOrgs = parseCsvAllowlist(orgEnvValue);
+  if (allowedOrgs.size > 0) {
+    if (!organizationId || !allowedOrgs.has(organizationId)) return false;
+  }
+  return true;
+}
+
 /**
- * Optional server-side allowlists for controlled production testing:
- *  - `UPI_P2M_INTENT_ALLOWED_USER_IDS`: comma-separated user IDs (e.g. owner test account)
- *  - `UPI_P2M_INTENT_ALLOWED_ORGS`: comma-separated organisation IDs
- * When an allowlist env var is non-empty, only matching sessions/organisations are eligible.
+ * Optional server-side allowlists for P2M merchant mode.
  */
 export function isAllowedByP2mAllowlist(
   organizationId: string | null | undefined,
   viewerUserId: string | null | undefined,
   env: Record<string, string | undefined> = process.env
 ): boolean {
-  const allowedUsers = parseCsvAllowlist(env.UPI_P2M_INTENT_ALLOWED_USER_IDS);
-  if (allowedUsers.size > 0) {
-    if (!viewerUserId || !allowedUsers.has(viewerUserId)) return false;
-  }
-  const allowedOrgs = parseCsvAllowlist(env.UPI_P2M_INTENT_ALLOWED_ORGS);
-  if (allowedOrgs.size > 0) {
-    if (!organizationId || !allowedOrgs.has(organizationId)) return false;
-  }
-  return true;
+  return matchesAllowlists(
+    organizationId,
+    viewerUserId,
+    env.UPI_P2M_INTENT_ALLOWED_USER_IDS,
+    env.UPI_P2M_INTENT_ALLOWED_ORGS
+  );
+}
+
+/**
+ * Optional server-side allowlists for standard one-tap UPI app launch.
+ */
+export function isAllowedByOneTapAllowlist(
+  organizationId: string | null | undefined,
+  viewerUserId: string | null | undefined,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return matchesAllowlists(
+    organizationId,
+    viewerUserId,
+    env.UPI_ONE_TAP_INTENT_ALLOWED_USER_IDS,
+    env.UPI_ONE_TAP_INTENT_ALLOWED_ORGS
+  );
 }
 
 /**
@@ -85,11 +125,18 @@ const P2M_DISCLOSURES = Object.freeze([
   "Returning from a UPI app never confirms payment; tickets/passes issue only after organiser bank-credit verification."
 ]);
 
+const STANDARD_UPI_DISCLOSURES = Object.freeze([
+  "Direct organiser-to-buyer standard UPI app-launch intent (pa, pn, am, cu, tn; not P2M merchant-signed).",
+  "Payer PSP acceptance depends on the organiser's VPA and NPCI OC-76A risk rules; manual UPI ID and QR remain available as fallback.",
+  "Returning from a UPI app never confirms payment; tickets/passes issue only after organiser bank-credit verification."
+]);
+
 function ineligible(enabled: boolean, reason: P2mIntentIneligibleReason): CheckoutP2mIntentView {
   return {
     enabled,
     eligible: false,
     ineligibleReason: reason,
+    intentMode: null,
     upiPayUri: null,
     mcc: null,
     signed: false,
@@ -129,18 +176,27 @@ export interface EvaluateOrgP2mIntentInput {
 }
 
 /**
- * Evaluates server-side feature flag, owner/org allowlists, session device/browser eligibility,
- * organiser VPA/MCC readiness, hold status, and exact server amount for P2M intent.
+ * Evaluates server-side feature flags (`UPI_P2M_INTENT_CHECKOUT_ENABLED` and
+ * `UPI_ONE_TAP_INTENT_ENABLED`), allowlists, session device/browser eligibility,
+ * organiser VPA/MCC readiness, hold status, and exact server amount.
+ *
+ * If P2M mode is enabled with a valid MCC, emits a P2M intent URI (`mode=04`, `mc`, `tr`).
+ * If standard one-tap UPI mode is enabled (or P2M metadata is absent while one-tap is enabled),
+ * emits a standard direct UPI URI (`pa`, `pn`, `am`, `cu`, `tn`) without inventing an MCC.
  */
 export async function evaluateOrgP2mIntentCheckout(
   input: EvaluateOrgP2mIntentInput
 ): Promise<CheckoutP2mIntentView> {
   const env = input.env ?? process.env;
-  if (!isUpiP2mIntentCheckoutEnabled(env)) {
+  const p2mFlagOn = isUpiP2mIntentCheckoutEnabled(env);
+  const oneTapFlagOn = isUpiOneTapIntentEnabled(env);
+  if (!p2mFlagOn && !oneTapFlagOn) {
     return ineligible(false, "FEATURE_DISABLED");
   }
 
-  if (!isAllowedByP2mAllowlist(input.organizationId, input.viewerUserId, env)) {
+  const p2mAllowed = p2mFlagOn && isAllowedByP2mAllowlist(input.organizationId, input.viewerUserId, env);
+  const oneTapAllowed = oneTapFlagOn && isAllowedByOneTapAllowlist(input.organizationId, input.viewerUserId, env);
+  if (!p2mAllowed && !oneTapAllowed) {
     return ineligible(true, "ALLOWLIST_RESTRICTED");
   }
 
@@ -173,28 +229,56 @@ export async function evaluateOrgP2mIntentCheckout(
     return ineligible(true, "MISSING_PAYEE_NAME");
   }
 
-  const production = input.production ?? isProductionRuntime();
-  const mcc = resolveOrgP2mMerchantMcc(input.organizationId, env, production);
-  if (!isValidUpiMcc(mcc)) {
-    return ineligible(true, "INVALID_MCC");
+  if (p2mAllowed) {
+    const production = input.production ?? isProductionRuntime();
+    const mcc = resolveOrgP2mMerchantMcc(input.organizationId, env, production);
+    if (isValidUpiMcc(mcc)) {
+      try {
+        const req = buildUpiP2mIntentRequest({
+          upiId: profile.upiId,
+          payeeName: profile.payeeDisplayName ?? "",
+          amountInr: input.amountInr,
+          referenceCode: input.referenceCode,
+          merchantCategoryCode: mcc!
+        });
+        return {
+          enabled: true,
+          eligible: true,
+          ineligibleReason: null,
+          intentMode: "P2M_MERCHANT",
+          upiPayUri: req.uri,
+          mcc: req.merchantCategoryCode,
+          signed: false,
+          disclosures: [...P2M_DISCLOSURES]
+        };
+      } catch (err) {
+        if (err instanceof UpiPaymentRequestError) {
+          return ineligible(true, mapRequestErrorCode(err.code));
+        }
+        return ineligible(true, "INVALID_VPA");
+      }
+    }
+    if (!oneTapAllowed) {
+      return ineligible(true, "INVALID_MCC");
+    }
   }
 
   try {
-    const req = buildUpiP2mIntentRequest({
+    const standardReq = buildUpiPaymentRequest({
       upiId: profile.upiId,
       payeeName: profile.payeeDisplayName ?? "",
       amountInr: input.amountInr,
-      referenceCode: input.referenceCode,
-      merchantCategoryCode: mcc!
+      referenceCode: input.referenceCode
     });
     return {
       enabled: true,
       eligible: true,
       ineligibleReason: null,
-      upiPayUri: req.uri,
-      mcc: req.merchantCategoryCode,
+      intentMode: "STANDARD_UPI",
+      upiPayUri: standardReq.uri,
+      mcc: null,
       signed: false,
-      disclosures: [...P2M_DISCLOSURES]
+      disclosures: [...STANDARD_UPI_DISCLOSURES]
     };
   } catch (err) {
     if (err instanceof UpiPaymentRequestError) {

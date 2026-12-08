@@ -89,4 +89,15 @@ echo "── e2e-upi-p2m-intent (flag ON)"
 kill "$P2M_PID" 2>/dev/null || true
 wait "$P2M_PID" 2>/dev/null || true
 
+ONETAP_DB="nlz_checkout_e2e_onetap"
+fresh_db "$ONETAP_DB"
+start_server 3210 "$LOG_DIR/onetap.log" VERCEL_ENV=preview CHECKOUT_PAY_VARIANT=yano UPI_ONE_TAP_INTENT_ENABLED=true \
+  DATABASE_URL="$(db_url "$ONETAP_DB")"
+ONETAP_PID="$SERVER_PID"
+echo "── e2e-upi-p2m-intent (one-tap standard UPI ON)"
+(cd "$ROOT" && E2E_BASE_URL=http://127.0.0.1:3210 E2E_MODE=onetap E2E_SCREENSHOT_DIR="$LOG_DIR/shots-onetap-on" \
+  node tests/e2e-upi-p2m-intent.mjs)
+kill "$ONETAP_PID" 2>/dev/null || true
+wait "$ONETAP_PID" 2>/dev/null || true
+
 echo "checkout e2e gate: all suites passed"

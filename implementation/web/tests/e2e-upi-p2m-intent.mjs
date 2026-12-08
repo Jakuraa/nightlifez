@@ -34,7 +34,7 @@ import {
 } from "./checkout-e2e-helpers.mjs";
 
 const BASE_URL = (process.env.E2E_BASE_URL || "http://127.0.0.1:3210").replace(/\/$/, "");
-const MODE = process.env.E2E_MODE === "off" ? "off" : "on";
+const MODE = process.env.E2E_MODE === "off" ? "off" : process.env.E2E_MODE === "onetap" ? "onetap" : "on";
 const SHOTS = process.env.E2E_SCREENSHOT_DIR || path.join(os.tmpdir(), `nlz-p2m-intent-${MODE}`);
 const ORG_ID = "org-nightlifez-originals";
 const RUN = Date.now().toString(36).toUpperCase();
@@ -237,15 +237,18 @@ async function main() {
       const page = await ctx.newPage();
       const navs = await captureNavigations(page);
       const b = await bookTicketsToPay(page, { baseUrl: BASE_URL, eventSlug: event.slug, tierId: tier.id, qty: 1, phone: BUYER });
-      assert.equal(await page.getByTestId("pay-variant").getAttribute("data-variant"), "p2m-intent");
+      assert.equal(
+        await page.getByTestId("pay-variant").getAttribute("data-variant"),
+        MODE === "onetap" ? "one-tap-upi" : "p2m-intent"
+      );
       assert.match(await page.getByTestId("pay-hold-timer").innerText(), /^0[45]:\d\d$/, `${where}: 5-min hold timer`);
 
       const btn = page.getByTestId("pay-p2m-intent-btn");
-      assert.equal((await btn.innerText()).trim(), "Pay with any UPI app");
+      assert.equal((await btn.innerText()).trim(), "Pay with UPI");
       await assertResponsive(page, "checkout-pay", where, 1);
       await page.screenshot({ path: path.join(SHOTS, "android-portrait-p2m-pay.png"), fullPage: true });
 
-      // Tap Pay with any UPI app -> enters launching state, prevents duplicate tap, emits intent://pay?...
+      // Tap Pay with UPI -> enters launching state, prevents duplicate tap, emits intent://pay?...
       await btn.click();
       assert.equal((await btn.innerText()).trim(), "Opening your UPI app…");
       assert.equal(await btn.isDisabled(), true, `${where}: button disabled during launch to stop duplicate taps`);
@@ -256,13 +259,18 @@ async function main() {
       const { params, extras } = parseIntentParams(intent);
       assert.equal(params.pa, UPI_ID);
       assert.equal(params.pn, PAYEE);
-      assert.equal(params.mc, "7922");
-      assert.equal(params.tr, b.referenceCode);
       assert.equal(params.am, b.checkout.amountInr.toFixed(2));
       assert.equal(params.cu, "INR");
       assert.equal(params.tn, `NIGHTLIFEZ ${b.referenceCode}`);
-      assert.equal(params.mode, "04");
-      assert.equal(params.purpose, "00");
+      if (MODE === "onetap") {
+        assert.equal("mc" in params, false, "standard one-tap UPI must not invent mc");
+        assert.equal("tr" in params, false, "standard one-tap UPI must not invent tr");
+      } else {
+        assert.equal(params.mc, "7922");
+        assert.equal(params.tr, b.referenceCode);
+        assert.equal(params.mode, "04");
+        assert.equal(params.purpose, "00");
+      }
       assert.ok(extras.includes("scheme=upi;"), "uses scheme=upi");
       assert.equal(extras.includes("package="), false, "no package pinning (system chooser)");
       assert.ok(extras.includes(`S.browser_fallback_url=${encodeURIComponent(`${page.url().split("#")[0]}#upi-app-unavailable`)}`));
