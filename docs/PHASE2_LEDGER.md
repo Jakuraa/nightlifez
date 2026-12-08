@@ -204,9 +204,9 @@ organiser (`creatorService.ts:211`). `promoters.referral_code` is unique platfor
 
 **Build status (2026-12-08): BUILT, two stacked draft PRs (diff 3.3k non-test lines > 2.5k).**
 - PR A `phase2/r25a-backend-portal` (off main 66ce8bf): schema, shared rules, services/APIs,
-  `/r/<handle>[/<campaign>]`, creator portal `/creator`, PG + rule tests. PR: __PRA__
+  `/r/<handle>[/<campaign>]`, creator portal `/creator`, PG + rule tests. PR: #25
 - PR B `phase2/r25b-organiser-admin` (stacked on A): organiser Creators tab, super-admin
-  creators tab, Promoter→Creator copy in organiser panels, R2.5 e2e + CI. PR: __PRB__
+  creators tab, Promoter→Creator copy in organiser panels, R2.5 e2e + CI. PR: #26
 - All 10 gap rows are closed. The `createCampaignAsset` cross-org gap is fixed too.
 
 **Decisions (R2.5).**
@@ -261,7 +261,7 @@ payout leg verified)**, phase2-11, organiser-customers, responsive, legal-pages:
 
 ## Next step
 
-RESUME: R2.5 is built as draft PRs __PRA__ (A) and __PRB__ (B, stacked). Owner: review/merge A then B,
+RESUME: R2.5 is built as draft PRs #25 (A) and #26 (B, stacked). Owner: review/merge A then B,
 then run the launch checklist in PR A. After that, R3 (workstream C: event
 tracking, funnel, attribution, abandonment) on `phase2/r3-…` branched from `phase2/r2-organiser-crm`
 unless #19–#23 are merged: discovery → design in ledger → reserve the next schema version. The
