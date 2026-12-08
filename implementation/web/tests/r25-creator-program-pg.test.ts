@@ -26,6 +26,7 @@ import {
   verifyOrganiserUpiPayment
 } from "../src/lib/organiserPaymentService.ts";
 import { createDemoBooking, createRefundRequest, decideRefundRequest } from "../src/lib/repository.ts";
+import { reviewCreatorApplication, submitCreatorApplication } from "../src/lib/creatorService.ts";
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL?.trim();
 if (TEST_DB_URL) {
@@ -612,6 +613,24 @@ test(
         assert.equal((await post(ownerA.token, { organizationId: ORG_A, action: "SET_STATUS", promoterId, status: "ACTIVE" })).status, 200);
         assert.equal((await portal(creator.token)).status, 200);
         assert.equal((await pool.query("SELECT is_active FROM offers WHERE event_id = $1 AND code = $2", [evA.id, code])).rows[0].is_active, true);
+      });
+
+      await t.test("an invited creator who also applies is approved into the same record and keeps their code", async () => {
+        const before = await pool.query("SELECT COUNT(*)::int AS n FROM promoters WHERE organization_id = $1 AND phone = $2", [ORG_A, creator.phone]);
+        assert.equal(before.rows[0].n, 1);
+        const app = await submitCreatorApplication(
+          { displayName: "Priya Kapoor", primaryPlatform: "INSTAGRAM", instagramUrl: "https://instagram.com/priya_k", termsAccepted: true },
+          { userId: creator.userId, phone: creator.phone }
+        );
+        const res = await reviewCreatorApplication(
+          { applicationId: app.id, organizationId: ORG_A, decision: "APPROVED" },
+          { id: ownerA.userId, email: null, role: "organiser_owner" }
+        );
+        assert.equal(res.promoterId, promoterId, "approval reuses the invited creator record");
+        const after = await pool.query("SELECT referral_code FROM promoters WHERE organization_id = $1 AND phone = $2", [ORG_A, creator.phone]);
+        assert.equal(after.rowCount, 1, "still exactly one creator record for this person in this organisation");
+        assert.equal(after.rows[0].referral_code, code, "the creator keeps the code they were already sharing");
+        assert.equal((await portal(creator.token)).status, 200);
       });
     } finally {
       await resetPoolForTests();
