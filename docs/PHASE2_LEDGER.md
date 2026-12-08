@@ -234,11 +234,18 @@ organiser (`creatorService.ts:211`). `promoters.referral_code` is unique platfor
 10. Payout PAID-marking now spends unmatched credit from earlier partial payouts. Before, ₹100
     and then ₹402 against ₹102 + ₹200 + ₹200 left a sale "payable" with a ₹0 balance. Found by
     the e2e; regression-tested in PG.
+11. Approving an application reuses the person's existing creator record in that organisation
+    (matched by user or phone, as invites already do) and keeps their code. Before, an invited
+    creator who also applied got a second record and a second code. Suspended creators are
+    refused. Found by the e2e; regression-tested in PG.
 
-**Test evidence (local, 2026-12-08).** typecheck 0 errors; build OK; unit 177 (160 pass / 17 skip
-/ 0 fail); full serial PG 226 (224 pass / 2 skip / 0 fail). New: R2.5 PG 19/19, rules 7/7.
-e2e in CI order on a fresh DB: otp-login, organizer-os, **r25-creator (360x800 + 1440x900,
-payout leg verified)**, phase2-11, organiser-customers, responsive, legal-pages: all pass.
+**Test evidence (local, 2026-12-08, re-run after decision 11).** typecheck 0 errors; build OK;
+unit 177 (160 pass / 17 skip / 0 fail); full serial PG 227 (225 pass / 2 skip / 0 fail). New:
+R2.5 PG 20/20, rules 7/7. e2e in CI order on a fresh DB: otp-login, organizer-os,
+**r25-creator** (360x800 onboards by invite, 1440x900 by application + approval; payout leg
+verified in both; no sideways scroll on /creator or the Creators tab at 360x800, 844x390,
+820x1180, 1440x900; a re-run on the same DB also passes), phase2-11, organiser-customers,
+responsive, legal-pages: all pass.
 
 ## Blockers needing the owner
 
