@@ -14,7 +14,7 @@ export function ReferralTracker({
     const sp = new URLSearchParams(window.location.search);
     let ref = sp.get("ref")?.trim() || "";
     if (ref) {
-      document.cookie = `nlz_ref_code=${encodeURIComponent(ref.toUpperCase())}; path=/; max-age=${60 * 60 * 24 * 14}; samesite=lax`;
+      document.cookie = `nlz_ref_code=${encodeURIComponent(ref.toUpperCase())}; path=/; max-age=${60 * 60 * 24 * 30}; samesite=lax`;
     } else {
       const match = document.cookie.match(/(?:^|;\s*)nlz_ref_code=([^;]+)/);
       if (match?.[1]) {
@@ -31,6 +31,7 @@ export function ReferralTracker({
         eventId,
         touchType,
         placementId: sp.get("placementId") || undefined,
+        campaignId: sp.get("campaignId") || undefined,
         utmSource: sp.get("utm_source") || undefined,
         utmCampaign: sp.get("utm_campaign") || undefined
       })

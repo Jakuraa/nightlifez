@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
+import { syncCreatorCampaignOffers } from "@/lib/creatorProgramService";
+import { getPool } from "@/lib/db";
 import {
   createCampaignAsset,
   createReferralLink,
@@ -61,6 +63,8 @@ export async function POST(request: Request) {
     }
 
     const campaign = await upsertCampaign(body, actor);
+    // R2.5: keep every creator's code in step with the campaign's discount, dates and status.
+    if (getPool()) await syncCreatorCampaignOffers(organizationId, campaign.id);
     return NextResponse.json({ campaign }, { status: 201 });
   } catch (err) {
     return NextResponse.json(

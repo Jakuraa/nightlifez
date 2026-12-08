@@ -53,15 +53,23 @@ export default function PromoterSelfServicePortalPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [eventFilter, setEventFilter] = useState("all");
   const [fromDate, setFromDate] = useState("");
+  const [hasCampaigns, setHasCampaigns] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
+      // R2.5: a creator on a campaign is pointed to the creator portal (this page stays for older links).
+      void fetch("/api/creator/portal", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((view: { creators?: { campaigns?: unknown[] }[] } | null) =>
+          setHasCampaigns(Boolean(view?.creators?.some((c) => (c.campaigns?.length ?? 0) > 0)))
+        )
+        .catch(() => null);
       const res = await fetch("/api/promoter/portal");
       const json = await res.json();
       if (!res.ok) {
-        setError(json?.error ?? "Promoter portal authentication required.");
+        setError(json?.error ?? "Creator portal sign-in required.");
         return;
       }
       setData(json);
@@ -145,11 +153,11 @@ export default function PromoterSelfServicePortalPage() {
 
   return (
     <div className="min-h-screen pb-14">
-      <PartnerHeader surfaceLabel="Promoter Partner Portal" />
+      <PartnerHeader surfaceLabel="Creator Portal" />
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-6 sm:px-6">
         <div>
           <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">
-            nightlifez Promoter &amp; Creator Portal
+            nightlifez Creator Portal
           </span>
           <h1 className="mt-1 text-2xl font-extrabold text-[#111319]">
             Referral Links, Performance &amp; Commission Earnings
@@ -158,6 +166,12 @@ export default function PromoterSelfServicePortalPage() {
             Attendee personal contact information is privacy-protected and hidden from partner views.
           </p>
         </div>
+
+        {hasCampaigns ? (
+          <Link href="/creator" data-testid="open-creator-portal" className="flex min-h-11 items-center justify-between rounded-2xl border border-[#5b3df5] bg-[#f4f1ff] px-4 py-3 text-sm font-bold text-[#5b3df5]">
+            You are on a creator campaign: open your creator portal for your link, code and earnings <span aria-hidden>→</span>
+          </Link>
+        ) : null}
 
         {loading ? (
           <div className="rounded-2xl border border-[#e4e6f0] bg-white p-8 text-sm text-[#5e6473]">
@@ -169,10 +183,10 @@ export default function PromoterSelfServicePortalPage() {
             <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/account" className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
-                Sign in with Promoter Account →
+                Sign in with WhatsApp →
               </Link>
               <Link href="/promoter/apply" className="rounded-xl border border-[#5b3df5] px-4 py-2 text-xs font-bold text-[#5b3df5]">
-                Apply as a Creator / Promoter →
+                Apply as a creator →
               </Link>
             </div>
           </div>
