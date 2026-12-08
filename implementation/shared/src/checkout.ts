@@ -102,6 +102,38 @@ export interface CheckoutDetails {
   perks?: string[];
 }
 
+export type P2mIntentIneligibleReason =
+  | "FEATURE_DISABLED"
+  | "ALLOWLIST_RESTRICTED"
+  | "UNSUPPORTED_DEVICE"
+  | "UNSUPPORTED_BROWSER"
+  | "MISSING_VPA"
+  | "INVALID_VPA"
+  | "MISSING_PAYEE_NAME"
+  | "INVALID_AMOUNT"
+  | "AMOUNT_EXCEEDS_UPI_LIMIT"
+  | "INVALID_REFERENCE"
+  | "INVALID_MCC"
+  | "HOLD_EXPIRED"
+  | "BOOKING_NOT_PAYABLE";
+
+/** Server-evaluated one-tap UPI P2M intent eligibility and payload. */
+export interface CheckoutP2mIntentView {
+  /** Server-controlled feature flag (`UPI_P2M_INTENT_CHECKOUT_ENABLED`). */
+  enabled: boolean;
+  /** True only when flag is ON, session is an eligible Android mobile browser, and payee/amount/hold are valid. */
+  eligible: boolean;
+  ineligibleReason: P2mIntentIneligibleReason | null;
+  /** Validated NPCI `upi://pay?...` P2M intent URI (null unless `enabled && eligible`). */
+  upiPayUri: string | null;
+  /** 4-digit MCC emitted in the URI (null unless `enabled && eligible`). */
+  mcc: string | null;
+  /** Always false in gateway-free direct-to-organiser mode (no PSP private key). */
+  signed: false;
+  /** Honest regulatory / capability notes (never claims bank verification or gateway signing). */
+  disclosures: string[];
+}
+
 /** What the pay / waiting screens render. Every amount here comes from the server record. */
 export interface CheckoutView {
   kind: CheckoutKind;
@@ -115,6 +147,8 @@ export interface CheckoutView {
   /** Hold deadline (unpaid only). Null once the buyer has said "I've paid". */
   holdExpiresAt: string | null;
   payee: { upiId: string; payeeName: string; qrPayload: string } | null;
+  /** Present when server evaluates UPI P2M intent feature flag. */
+  p2mIntent?: CheckoutP2mIntentView;
   rejectionReason: string | null;
   /** Issued tickets or the active pass, once the organiser confirmed. */
   tickets: CheckoutTicketView[];

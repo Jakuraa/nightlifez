@@ -16,9 +16,12 @@ import { DigitalTicket } from "@/components/ui/DigitalTicket";
 import {
   APP_NOT_OPENED_HASH,
   UPI_APPS,
+  UPI_APP_UNAVAILABLE_HASH,
   buildIntentLaunchUrl,
+  buildP2mAndroidIntentUrl,
   fallbackUrlFor,
   isAndroidUserAgent,
+  isFirefoxAndroidUserAgent,
   upiAppInfo,
   type CheckoutLaunchMethod,
   type UpiApp
@@ -34,6 +37,8 @@ import { CopyRow, PrimaryButton, QrImage, ScreenCard, SecondaryButton, copyText,
  */
 
 const LAUNCH_APP_KEY = "nlz-launch-app";
+const P2M_LAUNCH_KEY = "nlz-p2m-launched";
+const P2M_LAUNCH_TIMEOUT_MS = 2200;
 
 type Loaded = { checkout: CheckoutView; variant: CheckoutPayVariant; launchMethod: CheckoutLaunchMethod };
 type LoadState = { kind: "loading" } | { kind: "signin" } | { kind: "missing" } | { kind: "error"; message: string } | ({ kind: "ready" } & Loaded);
@@ -161,21 +166,40 @@ function PayScreen({
   const left = useCountdown(c.holdExpiresAt, () => void onChanged());
   const [android, setAndroid] = useState(false);
   const [notOpened, setNotOpened] = useState<UpiApp | null>(null);
+  const [p2mLaunching, setP2mLaunching] = useState(false);
+  const [p2mFallbackReason, setP2mFallbackReason] = useState<"NO_APP" | "BLOCKED" | null>(null);
   const [returned, setReturned] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [submittingPaid, setSubmittingPaid] = useState(false);
   const launchedRef = useRef(false);
+  const p2mLaunchingRef = useRef(false);
+  const sawHiddenRef = useRef(false);
+  const p2mTimerRef = useRef<number | null>(null);
   const paidBtnRef = useRef<HTMLButtonElement>(null);
   const amount = formatExactInr(c.amountInr);
   const holdExpired = left === 0 && !submittingPaid;
   const isUrgent = left !== null && left > 0 && left <= 60;
 
   useEffect(() => setAndroid(isAndroidUserAgent(navigator.userAgent)), []);
-  const appGrid = variant === "applaunch" && android && Boolean(c.payee);
+  const p2mActive = Boolean(c.p2mIntent?.enabled && c.p2mIntent.eligible && c.p2mIntent.upiPayUri && c.payee);
+  const appGrid = !p2mActive && variant === "applaunch" && android && Boolean(c.payee);
 
-  // Chrome loads our page with #app-not-opened when the intent fails (no Play Store).
+  // Chrome loads our page with #app-not-opened (or #upi-app-unavailable for P2M intent) when no app opens.
   useEffect(() => {
     const check = () => {
+      if (window.location.hash === `#${UPI_APP_UNAVAILABLE_HASH}`) {
+        if (p2mTimerRef.current !== null) {
+          window.clearTimeout(p2mTimerRef.current);
+          p2mTimerRef.current = null;
+        }
+        p2mLaunchingRef.current = false;
+        setP2mLaunching(false);
+        setP2mFallbackReason("NO_APP");
+        setReturned(false);
+        window.sessionStorage.removeItem(P2M_LAUNCH_KEY);
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        return;
+      }
       if (window.location.hash !== `#${APP_NOT_OPENED_HASH}`) return;
       const app = (window.sessionStorage.getItem(LAUNCH_APP_KEY) as UpiApp | null) ?? "gpay";
       setNotOpened(UPI_APPS.some((a) => a.id === app) ? app : "gpay");
@@ -187,22 +211,51 @@ function PayScreen({
     return () => window.removeEventListener("hashchange", check);
   }, []);
 
-  // Back from the UPI app: ask whether they paid.
+  // Back from the UPI app: clear launching state and ask whether they paid (never auto-confirms).
   useEffect(() => {
+    const onHide = () => {
+      sawHiddenRef.current = true;
+      if (p2mTimerRef.current !== null) {
+        window.clearTimeout(p2mTimerRef.current);
+        p2mTimerRef.current = null;
+      }
+    };
     const back = () => {
-      if (launchedRef.current && document.visibilityState === "visible") {
-        setReturned(true);
-        paidBtnRef.current?.scrollIntoView({ block: "center" });
+      if (document.visibilityState === "hidden") {
+        onHide();
+        return;
+      }
+      if (document.visibilityState === "visible") {
+        const hadP2m = p2mLaunchingRef.current || window.sessionStorage.getItem(P2M_LAUNCH_KEY) === "1";
+        if (hadP2m) {
+          window.sessionStorage.removeItem(P2M_LAUNCH_KEY);
+          if (p2mTimerRef.current !== null) {
+            window.clearTimeout(p2mTimerRef.current);
+            p2mTimerRef.current = null;
+          }
+          p2mLaunchingRef.current = false;
+          setP2mLaunching(false);
+        }
+        if (launchedRef.current || hadP2m) {
+          setReturned(true);
+          paidBtnRef.current?.scrollIntoView({ block: "center" });
+        }
       }
     };
     const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted) back();
+      if (e.persisted || window.sessionStorage.getItem(P2M_LAUNCH_KEY) === "1") back();
     };
     document.addEventListener("visibilitychange", back);
+    window.addEventListener("pagehide", onHide);
     window.addEventListener("pageshow", onShow);
     return () => {
       document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("pagehide", onHide);
       window.removeEventListener("pageshow", onShow);
+      if (p2mTimerRef.current !== null) {
+        window.clearTimeout(p2mTimerRef.current);
+        p2mTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -216,13 +269,41 @@ function PayScreen({
     window.location.assign(buildIntentLaunchUrl(app, launchMethod, fallbackUrlFor(window.location.href, APP_NOT_OPENED_HASH)));
   }
 
+  function launchP2mIntent() {
+    if (!c.payee || !c.p2mIntent?.upiPayUri || holdExpired || p2mLaunchingRef.current) return;
+    p2mLaunchingRef.current = true;
+    sawHiddenRef.current = false;
+    setP2mLaunching(true);
+    setP2mFallbackReason(null);
+    setReturned(false);
+    launchedRef.current = true;
+    window.sessionStorage.setItem(P2M_LAUNCH_KEY, "1");
+    if (p2mTimerRef.current !== null) window.clearTimeout(p2mTimerRef.current);
+    p2mTimerRef.current = window.setTimeout(() => {
+      p2mTimerRef.current = null;
+      if (!sawHiddenRef.current && document.visibilityState === "visible") {
+        p2mLaunchingRef.current = false;
+        setP2mLaunching(false);
+        setP2mFallbackReason("BLOCKED");
+        window.sessionStorage.removeItem(P2M_LAUNCH_KEY);
+      }
+    }, P2M_LAUNCH_TIMEOUT_MS);
+
+    const intentUrl = buildP2mAndroidIntentUrl(
+      c.p2mIntent.upiPayUri,
+      fallbackUrlFor(window.location.href, UPI_APP_UNAVAILABLE_HASH),
+      { includeFallback: !isFirefoxAndroidUserAgent(navigator.userAgent) }
+    );
+    window.location.assign(intentUrl);
+  }
+
   if (holdExpired) {
     return <EndedScreen checkout={{ ...c, state: "EXPIRED" }} />;
   }
 
   return (
     <ScreenCard testId="checkout-pay">
-      <div data-testid="pay-variant" data-variant={appGrid ? "applaunch" : "yano"} hidden />
+      <div data-testid="pay-variant" data-variant={p2mActive ? "p2m-intent" : appGrid ? "applaunch" : "yano"} hidden />
       <Summary checkout={c} />
 
       <div className="text-center">
@@ -277,8 +358,99 @@ function PayScreen({
         <p className="rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-800" role="alert" data-testid="pay-unavailable">
           Payment details are not available right now. Don&apos;t pay yet. Contact the organiser with reference {c.referenceCode}.
         </p>
+      ) : p2mActive ? (
+        <>
+          {!formOpen ? (
+            <div className="space-y-2" data-testid="pay-p2m-intent-section">
+              <PrimaryButton
+                disabled={holdExpired || p2mLaunching}
+                onClick={launchP2mIntent}
+                aria-busy={p2mLaunching}
+                data-testid="pay-p2m-intent-btn"
+              >
+                {p2mLaunching ? "Opening your UPI app…" : "Pay with any UPI app"}
+              </PrimaryButton>
+              <p className="text-center text-xs text-[#5e6473]">
+                Opens your installed UPI app with {amount} to {c.payee.payeeName} prefilled.
+              </p>
+            </div>
+          ) : null}
+
+          {p2mFallbackReason ? (
+            <p
+              className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950"
+              role="alert"
+              data-testid="pay-p2m-fallback-alert"
+            >
+              {p2mFallbackReason === "NO_APP"
+                ? `No UPI app was detected on this device. Pay ${amount} manually using the organiser's UPI ID below or scan the QR from another phone.`
+                : `Couldn't open a UPI app automatically from this browser. Pay ${amount} manually using the organiser's UPI ID below or scan the QR from another phone.`}
+            </p>
+          ) : null}
+
+          {returned && !formOpen ? (
+            <p className="rounded-2xl bg-[#efeafe] p-3 text-center text-sm font-extrabold text-[#5b3df5]" role="status" data-testid="pay-return-prompt">
+              Returned from your UPI app. Payment is not confirmed yet — if you paid, tap I&apos;ve paid below.
+            </p>
+          ) : null}
+
+          {formOpen ? (
+            <div className="space-y-3">
+              <PaidForm checkout={c} onDone={onChanged} onBusyChange={setSubmittingPaid} />
+              <SecondaryButton className="w-full" onClick={() => setFormOpen(false)} data-testid="pay-back-to-upi">
+                Back to UPI options
+              </SecondaryButton>
+            </div>
+          ) : (
+            <SecondaryButton
+              ref={paidBtnRef}
+              className="w-full"
+              disabled={holdExpired}
+              onClick={() => setFormOpen(true)}
+              data-testid="pay-ive-paid"
+            >
+              I&apos;ve paid
+            </SecondaryButton>
+          )}
+
+          <details
+            className="rounded-2xl border border-[#e4e6f0] bg-[#f9f9fd] p-3"
+            open={Boolean(p2mFallbackReason)}
+            data-testid="pay-p2m-fallback"
+          >
+            <summary
+              className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#111319]"
+              data-testid="pay-p2m-fallback-toggle"
+            >
+              Can&apos;t open a UPI app? Pay using UPI ID or QR
+            </summary>
+            <div className="mt-3 space-y-3">
+              <p className="text-xs text-[#5e6473]" data-testid="pay-steps">
+                Open any UPI app → <strong>Pay to UPI ID</strong> → paste the UPI ID → enter <strong>{amount}</strong> → pay.
+              </p>
+              <div className="space-y-2">
+                <CopyRow label="UPI ID" value={c.payee.upiId} testId="pay-upi-id" />
+                <CopyRow label="Amount" value={upiAmountText(c.amountInr)} display={amount} testId="pay-amount-row" />
+              </div>
+              <details>
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#5b3df5]" data-testid="pay-qr-toggle">
+                  Paying from another phone? Show QR
+                </summary>
+                <div className="mt-2 flex justify-center">
+                  <QrImage payload={c.payee.qrPayload} size={200} alt={`QR to pay ${amount}`} testId="pay-qr-mobile" />
+                </div>
+              </details>
+            </div>
+          </details>
+        </>
       ) : (
         <>
+          {c.p2mIntent?.enabled && c.p2mIntent.ineligibleReason === "UNSUPPORTED_BROWSER" ? (
+            <p className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950" role="status" data-testid="pay-p2m-unsupported-browser">
+              In-app browsers often block one-tap UPI app launch. Open this page in Chrome, or pay manually with the UPI ID below.
+            </p>
+          ) : null}
+
           {appGrid ? (
             <div className="space-y-2" data-testid="pay-app-grid">
               <p className="text-sm font-extrabold text-[#111319]" data-testid="pay-app-grid-heading">
@@ -447,7 +619,7 @@ function WaitingScreen({ checkout: c }: { checkout: CheckoutView }) {
       <div className="flex justify-center">
         <span className="h-10 w-10 animate-spin rounded-full border-4 border-[#e4e6f0] border-t-[#5b3df5]" aria-hidden />
       </div>
-      <h1 className="text-center text-xl font-extrabold text-[#111319]">Waiting for organiser to confirm your payment</h1>
+      <h1 className="text-center text-xl font-extrabold text-[#111319]">Payment submitted — awaiting organiser verification</h1>
       <p className="text-center text-4xl font-black text-[#111319]">{formatExactInr(c.amountInr)}</p>
       <p className="text-center text-sm text-[#5e6473]">
         Reference <span className="font-mono font-bold text-[#111319]" data-testid="waiting-ref">{c.referenceCode}</span>
@@ -480,7 +652,7 @@ function EndedScreen({ checkout: c }: { checkout: CheckoutView }) {
       : c.state === "EXPIRED"
         ? {
             title: "Your hold ran out",
-            body: `You didn't tap "I've paid" within ${CHECKOUT_HOLD_MINUTES} minutes, so the ${noun} went back on sale.`
+            body: `You didn't submit payment within ${CHECKOUT_HOLD_MINUTES} minutes, so the ${noun} went back on sale. If money was debited from your UPI app, contact the organiser with reference ${c.referenceCode}.`
           }
         : { title: "This booking was cancelled", body: `Reference ${c.referenceCode}.` };
   return (

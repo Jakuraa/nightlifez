@@ -1,12 +1,19 @@
 "use client";
 
 import QRCode from "qrcode";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   formatExactInr,
+  type CheckoutP2mIntentView,
   type DirectUpiPaymentInstructions,
   type DirectUpiPaymentStatus
 } from "@nightlifez/shared";
+import {
+  buildP2mAndroidIntentUrl,
+  fallbackUrlFor,
+  isFirefoxAndroidUserAgent,
+  UPI_APP_UNAVAILABLE_HASH
+} from "@/lib/upiLaunch";
 import {
   bankLimitHelp,
   canOfferSavedQr,
@@ -39,6 +46,8 @@ export interface DirectUpiPaymentPanelProps {
   rejectionReason?: string | null;
   /** Submits the buyer's UTR; throw an Error with a user-facing message on failure. */
   onSubmitUtr: (utr: string) => Promise<void>;
+  /** Server-gated P2M intent state (null/omitted when flag is OFF). */
+  p2mIntent?: CheckoutP2mIntentView | null;
   testIdPrefix?: string;
 }
 
@@ -82,6 +91,7 @@ export function DirectUpiPaymentPanel({
   submittedUtr,
   rejectionReason,
   onSubmitUtr,
+  p2mIntent,
   testIdPrefix = "upi"
 }: DirectUpiPaymentPanelProps) {
   const t = (id: string) => `${testIdPrefix}-${id}`;
@@ -94,6 +104,91 @@ export function DirectUpiPaymentPanel({
   const [utrError, setUtrError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+  const [p2mLaunching, setP2mLaunching] = useState(false);
+  const [p2mFallbackReason, setP2mFallbackReason] = useState<"NO_APP" | "BLOCKED" | null>(null);
+  const [p2mReturned, setP2mReturned] = useState(false);
+  const p2mLaunchingRef = useRef(false);
+  const sawHiddenRef = useRef(false);
+  const p2mTimerRef = useRef<number | null>(null);
+  const utrInputRef = useRef<HTMLInputElement>(null);
+  const p2mActive = Boolean(
+    status === "PENDING_PAYMENT" && p2mIntent?.enabled && p2mIntent.eligible && p2mIntent.upiPayUri
+  );
+
+  useEffect(() => {
+    const checkHash = () => {
+      if (window.location.hash !== `#${UPI_APP_UNAVAILABLE_HASH}`) return;
+      if (p2mTimerRef.current !== null) {
+        window.clearTimeout(p2mTimerRef.current);
+        p2mTimerRef.current = null;
+      }
+      p2mLaunchingRef.current = false;
+      setP2mLaunching(false);
+      setP2mFallbackReason("NO_APP");
+      setP2mReturned(false);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    };
+    const onHide = () => {
+      sawHiddenRef.current = true;
+      if (p2mTimerRef.current !== null) {
+        window.clearTimeout(p2mTimerRef.current);
+        p2mTimerRef.current = null;
+      }
+    };
+    const onBack = () => {
+      if (document.visibilityState === "hidden") {
+        onHide();
+        return;
+      }
+      if (document.visibilityState === "visible" && p2mLaunchingRef.current) {
+        if (p2mTimerRef.current !== null) {
+          window.clearTimeout(p2mTimerRef.current);
+          p2mTimerRef.current = null;
+        }
+        p2mLaunchingRef.current = false;
+        setP2mLaunching(false);
+        setP2mReturned(true);
+        utrInputRef.current?.focus();
+      }
+    };
+    checkHash();
+    window.addEventListener("hashchange", checkHash);
+    document.addEventListener("visibilitychange", onBack);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("hashchange", checkHash);
+      document.removeEventListener("visibilitychange", onBack);
+      window.removeEventListener("pagehide", onHide);
+      if (p2mTimerRef.current !== null) {
+        window.clearTimeout(p2mTimerRef.current);
+        p2mTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  function handleP2mLaunch() {
+    if (!p2mIntent?.upiPayUri || p2mLaunchingRef.current) return;
+    p2mLaunchingRef.current = true;
+    sawHiddenRef.current = false;
+    setP2mLaunching(true);
+    setP2mFallbackReason(null);
+    setP2mReturned(false);
+    if (p2mTimerRef.current !== null) window.clearTimeout(p2mTimerRef.current);
+    p2mTimerRef.current = window.setTimeout(() => {
+      p2mTimerRef.current = null;
+      if (!sawHiddenRef.current && document.visibilityState === "visible") {
+        p2mLaunchingRef.current = false;
+        setP2mLaunching(false);
+        setP2mFallbackReason("BLOCKED");
+      }
+    }, 2200);
+    const launchTarget = buildP2mAndroidIntentUrl(
+      p2mIntent.upiPayUri,
+      fallbackUrlFor(window.location.href, UPI_APP_UNAVAILABLE_HASH),
+      { includeFallback: !isFirefoxAndroidUserAgent(navigator.userAgent) }
+    );
+    window.location.assign(launchTarget);
+  }
   useEffect(() => {
     let cancelled = false;
     QRCode.toDataURL(i.qrPayload, { width: 560, margin: 2, errorCorrectionLevel: "M" })
@@ -275,8 +370,45 @@ export function DirectUpiPaymentPanel({
             ) : null}
           </dl>
 
-          {/* Phone / touch tablet (any orientation): copy-first manual "Pay to UPI ID" */}
+          {/* Phone / touch tablet (any orientation): P2M intent when enabled & eligible, else copy-first manual */}
           <div className="mt-4 pay-desktop:hidden" data-testid={t("mobile-layout")}>
+            {p2mActive ? (
+              <div className="mb-4 space-y-2" data-testid={t("p2m-intent-section")}>
+                <button
+                  type="button"
+                  disabled={p2mLaunching}
+                  onClick={handleP2mLaunch}
+                  aria-busy={p2mLaunching}
+                  data-testid={t("p2m-intent-btn")}
+                  className="min-h-14 w-full rounded-xl bg-[#5b3df5] px-4 py-3.5 text-base font-extrabold text-white shadow-sm hover:bg-[#4b2fe0] disabled:opacity-60"
+                >
+                  {p2mLaunching ? "Opening your UPI app…" : "Pay with any UPI app"}
+                </button>
+                <p className="text-center text-[11px] text-[#5e6473]">
+                  Opens your installed UPI app with {amount} to {i.payeeName} prefilled.
+                </p>
+                {p2mFallbackReason ? (
+                  <p
+                    className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950"
+                    role="alert"
+                    data-testid={t("p2m-fallback-alert")}
+                  >
+                    {p2mFallbackReason === "NO_APP"
+                      ? `No UPI app was detected on this device. Pay ${amount} manually using the UPI ID below.`
+                      : `Couldn't open a UPI app automatically. Pay ${amount} manually using the UPI ID below.`}
+                  </p>
+                ) : null}
+                {p2mReturned ? (
+                  <p
+                    className="rounded-xl bg-[#efeafe] p-3 text-center text-xs font-bold text-[#5b3df5]"
+                    role="status"
+                    data-testid={t("p2m-return-prompt")}
+                  >
+                    Returned from your UPI app. Payment is not confirmed yet — submit your UTR below if you paid.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             <p className="mb-2 text-xs font-extrabold text-[#111319]" data-testid={t("mobile-primary-heading")}>
               Pay from this phone: use &ldquo;Pay to UPI ID&rdquo; in your UPI app
             </p>
@@ -382,6 +514,7 @@ export function DirectUpiPaymentPanel({
             {status === "AWAITING_ORGANISER_VERIFICATION" ? "Correct your UTR (only if you entered it wrongly)" : "UPI transaction reference (UTR)"}
           </label>
           <input
+            ref={utrInputRef}
             id={t("utr-input")}
             type="text"
             inputMode="numeric"

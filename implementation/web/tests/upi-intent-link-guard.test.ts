@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeviceLabEnabled } from "../src/lib/labGate.ts";
+import { evaluateOrgP2mIntentCheckout, isUpiP2mIntentCheckoutEnabled } from "../src/lib/upiP2mIntentService.ts";
 
 /**
  * NPCI OC-76A (Mar 2024): payer apps block P2P "intent" payments, i.e. a UPI app
@@ -138,4 +139,19 @@ test("the allowlist is exactly the lab file, which still carries no payment data
   assert.ok(findViolations(lab).length > 0, "the lab file is the reason for the allowlist entry");
   assert.doesNotMatch(lab, /[?&;]pa=|[?&;]am=|[?&;]pn=|upi:\/\/pay/i, "no payment parameters in any lab URL");
   assert.doesNotMatch(lab, /[a-z0-9._-]+@[a-z]{2,}/i, "no UPI ID in the lab");
+});
+
+test("P2M intent checkout is strictly server-gated and defaults OFF", async () => {
+  assert.equal(isUpiP2mIntentCheckoutEnabled({}), false);
+  const off = await evaluateOrgP2mIntentCheckout({
+    organizationId: "org-nightlifez-originals",
+    amountInr: 100,
+    referenceCode: "NLZ-GUARD1",
+    payable: true,
+    userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0.0.0 Mobile Safari/537.36",
+    env: {}
+  });
+  assert.equal(off.enabled, false);
+  assert.equal(off.eligible, false);
+  assert.equal(off.upiPayUri, null);
 });

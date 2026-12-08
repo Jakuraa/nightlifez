@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { getSessionFromRequest } from "@/lib/authStore";
 import { createTripBookingRequest, submitTripAdvanceUpiClaim } from "@/lib/communityModulesService";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
+import { evaluateOrgP2mIntentCheckout } from "@/lib/upiP2mIntentService";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -19,7 +21,16 @@ export async function POST(
       pickupPointId: String(body?.pickupPointId ?? ""),
       seats: Number(body?.seats ?? 1)
     });
-    return NextResponse.json(result, { status: 201, headers: NO_STORE });
+    const session = await getSessionFromRequest(request);
+    const p2mIntent = await evaluateOrgP2mIntentCheckout({
+      organizationId: result.booking.organizationId,
+      amountInr: result.booking.advanceInr,
+      referenceCode: result.booking.referenceCode,
+      payable: result.booking.advanceInr > 0 && result.booking.paymentStatus === "PENDING",
+      userAgent: request.headers.get("user-agent"),
+      viewerUserId: session.user?.id ?? null
+    });
+    return NextResponse.json({ ...result, p2mIntent }, { status: 201, headers: NO_STORE });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Could not submit trip request" },

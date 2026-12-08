@@ -13,6 +13,7 @@ import { listOrganizations } from "./operationsStore.ts";
 import { buildOrgDirectUpiInstructions, expireStaleUpiBookings, submitAttendeeUpiClaim } from "./organiserPaymentService.ts";
 import { getEventDetail, listBookings } from "./repository.ts";
 import { APP_LAUNCH_METHODS_FOR_CHECKOUT, type AppLaunchMethod } from "./upiLaunch.ts";
+import { evaluateOrgP2mIntentCheckout } from "./upiP2mIntentService.ts";
 
 /**
  * Buyer-facing reads and the "I've paid" claim for the linear checkout.
@@ -60,7 +61,16 @@ async function payee(organizationId: string | null | undefined, amountInr: numbe
   return i ? { upiId: i.upiId, payeeName: i.payeeName, qrPayload: i.qrPayload } : null;
 }
 
-async function ticketView(id: string, viewer: CheckoutViewer): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
+export interface CheckoutViewContext {
+  userAgent?: string | null;
+  env?: Record<string, string | undefined>;
+}
+
+async function ticketView(
+  id: string,
+  viewer: CheckoutViewer,
+  context?: CheckoutViewContext
+): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
   await expireStaleUpiBookings();
   const [b] = await listBookings({ id });
   if (!b) return null;
@@ -77,6 +87,20 @@ async function ticketView(id: string, viewer: CheckoutViewer): Promise<{ view: C
   const venue = eventDetail?.venue ?? null;
   const totalQuantity = b.items.reduce((sum, it) => sum + it.quantity, 0);
   const attendeeCount = b.attendees?.length || totalQuantity;
+  const holdExpiresAt = state === "PAY" ? b.paymentExpiresAt ?? null : null;
+  const [payeeInfo, p2mIntent] = await Promise.all([
+    state === "PAY" || state === "WAITING" ? payee(b.organizationId, b.totalInr, b.referenceCode) : Promise.resolve(null),
+    evaluateOrgP2mIntentCheckout({
+      organizationId: b.organizationId,
+      amountInr: b.totalInr,
+      referenceCode: b.referenceCode,
+      payable: state === "PAY",
+      holdExpiresAt,
+      userAgent: context?.userAgent,
+      viewerUserId: viewer.userId,
+      env: context?.env
+    })
+  ]);
   const view: CheckoutView = {
     kind: "ticket",
     id: b.id,
@@ -90,8 +114,9 @@ async function ticketView(id: string, viewer: CheckoutViewer): Promise<{ view: C
     ],
     amountInr: b.totalInr,
     state,
-    holdExpiresAt: state === "PAY" ? b.paymentExpiresAt ?? null : null,
-    payee: state === "PAY" || state === "WAITING" ? await payee(b.organizationId, b.totalInr, b.referenceCode) : null,
+    holdExpiresAt,
+    payee: payeeInfo,
+    p2mIntent,
     rejectionReason: state === "REJECTED" ? b.paymentRejectionReason ?? null : null,
     tickets:
       state === "CONFIRMED"
@@ -143,7 +168,11 @@ async function ticketView(id: string, viewer: CheckoutViewer): Promise<{ view: C
   return { view, organizationId: b.organizationId ?? null };
 }
 
-async function passView(id: string, viewer: CheckoutViewer): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
+async function passView(
+  id: string,
+  viewer: CheckoutViewer,
+  context?: CheckoutViewContext
+): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
   await expireStalePassRequests();
   // listUserMemberships is owner-scoped (user id or verified phone).
   const m = (await listUserMemberships({ userId: viewer.userId, phone: viewer.phone })).find((x) => x.id === id);
@@ -152,6 +181,20 @@ async function passView(id: string, viewer: CheckoutViewer): Promise<{ view: Che
   const amountInr = m.amountInr ?? 0;
   const orgs = m.organizationId ? await listOrganizations([m.organizationId]).catch(() => []) : [];
   const org = orgs[0] ?? null;
+  const holdExpiresAt = state === "PAY" ? new Date(Date.parse(m.createdAt) + CHECKOUT_HOLD_MS).toISOString() : null;
+  const [payeeInfo, p2mIntent] = await Promise.all([
+    state === "PAY" || state === "WAITING" ? payee(m.organizationId, amountInr, m.referenceCode) : Promise.resolve(null),
+    evaluateOrgP2mIntentCheckout({
+      organizationId: m.organizationId,
+      amountInr,
+      referenceCode: m.referenceCode,
+      payable: state === "PAY",
+      holdExpiresAt,
+      userAgent: context?.userAgent,
+      viewerUserId: viewer.userId,
+      env: context?.env
+    })
+  ]);
   const view: CheckoutView = {
     kind: "pass",
     id: m.id,
@@ -161,8 +204,9 @@ async function passView(id: string, viewer: CheckoutViewer): Promise<{ view: Che
     lines: [{ label: `1 × ${m.planName ?? "Pass"}`, amountInr }],
     amountInr,
     state,
-    holdExpiresAt: state === "PAY" ? new Date(Date.parse(m.createdAt) + CHECKOUT_HOLD_MS).toISOString() : null,
-    payee: state === "PAY" || state === "WAITING" ? await payee(m.organizationId, amountInr, m.referenceCode) : null,
+    holdExpiresAt,
+    payee: payeeInfo,
+    p2mIntent,
     rejectionReason: state === "REJECTED" ? m.paymentRejectionReason ?? m.revokedReason ?? null : null,
     tickets:
       state === "CONFIRMED" && m.passCode
@@ -199,9 +243,10 @@ async function passView(id: string, viewer: CheckoutViewer): Promise<{ view: Che
 export async function getCheckoutView(
   kind: CheckoutKind,
   id: string,
-  viewer: CheckoutViewer
+  viewer: CheckoutViewer,
+  context?: CheckoutViewContext
 ): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
-  return kind === "ticket" ? ticketView(id, viewer) : passView(id, viewer);
+  return kind === "ticket" ? ticketView(id, viewer, context) : passView(id, viewer, context);
 }
 
 /**
