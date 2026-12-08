@@ -15,6 +15,7 @@ import {
 } from "../src/lib/upiLaunch.ts";
 import {
   evaluateOrgP2mIntentCheckout,
+  isAllowedByP2mAllowlist,
   isUpiP2mIntentCheckoutEnabled,
   resolveOrgP2mMerchantMcc
 } from "../src/lib/upiP2mIntentService.ts";
@@ -376,4 +377,64 @@ test("payment integrity: app return & UTR submission never confirm, duplicate UT
     () => submitCheckoutPaid("ticket", b2.id, { payerName: "Late Buyer" }, v2),
     /expired/i
   );
+});
+
+test("controlled production rollout: allowlists restrict to owner/org and production requires explicit MCC", async () => {
+  const ctx = await setupEvent(true);
+  assert.equal(isAllowedByP2mAllowlist("org-a", "usr-1", {}), true);
+  assert.equal(isAllowedByP2mAllowlist("org-a", "usr-1", { UPI_P2M_INTENT_ALLOWED_USER_IDS: "usr-owner" }), false);
+  assert.equal(isAllowedByP2mAllowlist("org-a", "usr-owner", { UPI_P2M_INTENT_ALLOWED_USER_IDS: "usr-owner" }), true);
+  assert.equal(isAllowedByP2mAllowlist("org-a", "usr-owner", { UPI_P2M_INTENT_ALLOWED_ORGS: "org-b" }), false);
+  assert.equal(isAllowedByP2mAllowlist("org-b", "usr-owner", { UPI_P2M_INTENT_ALLOWED_ORGS: "org-b" }), true);
+
+  // Ordinary customer blocked when user allowlist is configured
+  const blockedUser = await evaluateOrgP2mIntentCheckout({
+    organizationId: ctx.orgId,
+    amountInr: 100,
+    referenceCode: "NLZ-ALLOW1",
+    payable: true,
+    userAgent: ANDROID_CHROME_UA,
+    viewerUserId: "usr-ordinary-buyer",
+    env: { UPI_P2M_INTENT_CHECKOUT_ENABLED: "true", UPI_P2M_INTENT_ALLOWED_USER_IDS: "usr-owner-test" },
+    production: true
+  });
+  assert.equal(blockedUser.eligible, false);
+  assert.equal(blockedUser.ineligibleReason, "ALLOWLIST_RESTRICTED");
+  assert.equal(blockedUser.upiPayUri, null);
+
+  // Production without explicit MCC refuses rather than inventing a default MCC
+  assert.equal(resolveOrgP2mMerchantMcc(ctx.orgId, {}, true), null);
+  const missingProdMcc = await evaluateOrgP2mIntentCheckout({
+    organizationId: ctx.orgId,
+    amountInr: 100,
+    referenceCode: "NLZ-ALLOW2",
+    payable: true,
+    userAgent: ANDROID_CHROME_UA,
+    viewerUserId: "usr-owner-test",
+    env: { UPI_P2M_INTENT_CHECKOUT_ENABLED: "true", UPI_P2M_INTENT_ALLOWED_USER_IDS: "usr-owner-test" },
+    production: true
+  });
+  assert.equal(missingProdMcc.eligible, false);
+  assert.equal(missingProdMcc.ineligibleReason, "INVALID_MCC");
+  assert.equal(missingProdMcc.upiPayUri, null);
+
+  // Production with explicit owner allowlist + explicit org MCC succeeds cleanly
+  const allowedProd = await evaluateOrgP2mIntentCheckout({
+    organizationId: ctx.orgId,
+    amountInr: 100,
+    referenceCode: "NLZ-ALLOW3",
+    payable: true,
+    userAgent: ANDROID_CHROME_UA,
+    viewerUserId: "usr-owner-test",
+    env: {
+      UPI_P2M_INTENT_CHECKOUT_ENABLED: "true",
+      UPI_P2M_INTENT_ALLOWED_USER_IDS: "usr-owner-test",
+      UPI_P2M_INTENT_ALLOWED_ORGS: ctx.orgId,
+      UPI_P2M_MERCHANT_MCC_ORGS: `${ctx.orgId}=5813`
+    },
+    production: true
+  });
+  assert.equal(allowedProd.eligible, true);
+  assert.equal(allowedProd.mcc, "5813");
+  assert.equal(parseUpiP2mIntentUri(allowedProd.upiPayUri!).mc, "5813");
 });

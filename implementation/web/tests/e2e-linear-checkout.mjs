@@ -8,7 +8,7 @@
  *
  * E2E_VARIANT must match the server's CHECKOUT_PAY_VARIANT. E2E_PROD_BASE_URL is a second
  * server started with VERCEL_ENV=production (for the lab 404 check). E2E_DATABASE_URL (local
- * only) is used to age one hold past 30 minutes instead of waiting.
+ * only) is used to age one hold past CHECKOUT_HOLD_MINUTES instead of waiting.
  *
  * Per viewport (360×800, 844×390, 820×1180, 1440×900): event page → Book now → picker →
  * hold → pay screen with the exact server amount → "I've paid" → waiting → organiser Confirm
@@ -47,6 +47,10 @@ const RUN = Date.now().toString(36).toUpperCase();
 const UPI_ID = "nightlifez.linear@ybl";
 const PAYEE = "Nightlifez Originals";
 const BUYER = "+919876500001";
+const checkoutConfigSrc = fs.readFileSync(new URL("../../shared/src/checkout.ts", import.meta.url), "utf8");
+const HOLD_MINUTES = Number(/export const CHECKOUT_HOLD_MINUTES\s*=\s*(\d+)/.exec(checkoutConfigSrc)?.[1]);
+assert.ok(Number.isInteger(HOLD_MINUTES) && HOLD_MINUTES > 0, "CHECKOUT_HOLD_MINUTES must be defined in shared/src/checkout.ts");
+const HOLD_TIMER_RE = new RegExp(`^(?:${String(HOLD_MINUTES - 1).padStart(2, "0")}|${String(HOLD_MINUTES).padStart(2, "0")}):\\d\\d$`);
 fs.mkdirSync(SHOTS, { recursive: true });
 if (DB_URL && !["127.0.0.1", "localhost"].includes(new URL(DB_URL).hostname)) throw new Error("E2E_DATABASE_URL must be local");
 
@@ -268,7 +272,7 @@ async function main() {
       assert.equal(amountTextOf(shownAmount), b.checkout.amountInr.toFixed(2), `${where}: pay screen shows the exact server amount`);
       assert.equal(amountTextOf(b.pickerTotal), b.checkout.amountInr.toFixed(2), `${where}: picker total = server total`);
       assert.equal((await page.getByTestId("pay-payee").innerText()).trim(), PAYEE);
-      assert.match(await page.getByTestId("pay-hold-timer").innerText(), /^(29|30):\d\d$/, `${where}: 30-minute hold timer`);
+      assert.match(await page.getByTestId("pay-hold-timer").innerText(), HOLD_TIMER_RE, `${where}: ${HOLD_MINUTES}-minute hold timer`);
       const expectGrid = VARIANT === "applaunch" && vp.android;
       assert.equal(await page.getByTestId("pay-variant").getAttribute("data-variant"), expectGrid ? "applaunch" : "yano", `${where}: UI variant`);
       assert.equal(await page.getByTestId("pay-upi-id-value").innerText(), UPI_ID);
@@ -405,7 +409,7 @@ async function main() {
       log(`${where}: buyer sees the reason + Try again; 2 tickets back in stock`);
     }
 
-    // ── Expiry: an unpaid hold older than 30 minutes returns its stock ────────────────────
+    // ── Expiry: an unpaid hold older than CHECKOUT_HOLD_MINUTES returns its stock ──────────
     if (DB_URL) {
       const where = `${VARIANT} expiry`;
       const before = await remaining(org, event.slug, tier.id);
@@ -418,7 +422,7 @@ async function main() {
       await buyer.reload({ waitUntil: "load" });
       await buyer.getByTestId("checkout-expired").waitFor({ timeout: 20000 });
       assert.equal(await remaining(org, event.slug, tier.id), before, `${where}: stock returned`);
-      log(`${where}: hold aged past 30 min → "expired" + Try again; stock returned`);
+      log(`${where}: hold aged past ${HOLD_MINUTES} min → "expired" + Try again; stock returned`);
     } else {
       console.log("  ! expiry check skipped (set E2E_DATABASE_URL)");
     }

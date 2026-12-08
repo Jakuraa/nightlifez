@@ -9,6 +9,7 @@ import {
   type P2mIntentIneligibleReason
 } from "@nightlifez/shared";
 import { getOrganiserPaymentProfile } from "./organiserPaymentService.ts";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 import { isEligibleP2mMobileUserAgent } from "./upiLaunch.ts";
 
 /**
@@ -22,15 +23,48 @@ export function isUpiP2mIntentCheckoutEnabled(
   return raw === "true" || raw === "1";
 }
 
+function parseCsvAllowlist(raw: string | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const item of String(raw ?? "").split(",")) {
+    const trimmed = item.trim();
+    if (trimmed) out.add(trimmed);
+  }
+  return out;
+}
+
+/**
+ * Optional server-side allowlists for controlled production testing:
+ *  - `UPI_P2M_INTENT_ALLOWED_USER_IDS`: comma-separated user IDs (e.g. owner test account)
+ *  - `UPI_P2M_INTENT_ALLOWED_ORGS`: comma-separated organisation IDs
+ * When an allowlist env var is non-empty, only matching sessions/organisations are eligible.
+ */
+export function isAllowedByP2mAllowlist(
+  organizationId: string | null | undefined,
+  viewerUserId: string | null | undefined,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  const allowedUsers = parseCsvAllowlist(env.UPI_P2M_INTENT_ALLOWED_USER_IDS);
+  if (allowedUsers.size > 0) {
+    if (!viewerUserId || !allowedUsers.has(viewerUserId)) return false;
+  }
+  const allowedOrgs = parseCsvAllowlist(env.UPI_P2M_INTENT_ALLOWED_ORGS);
+  if (allowedOrgs.size > 0) {
+    if (!organizationId || !allowedOrgs.has(organizationId)) return false;
+  }
+  return true;
+}
+
 /**
  * Resolves the 4-digit ISO 18245 MCC for an organisation without a schema migration.
- * Checks `UPI_P2M_MERCHANT_MCC_ORGS="org-a=7922,org-b=7999"`, then `UPI_P2M_DEFAULT_MCC`,
- * then falls back to `UPI_P2M_DEFAULT_MCC` ("7922" - Event/Ticket Agencies).
+ * Checks `UPI_P2M_MERCHANT_MCC_ORGS="org-a=7922,org-b=7999"`, then `UPI_P2M_DEFAULT_MCC`.
+ * In Production, an explicit MCC must be configured (never falls back to an unconfirmed default).
+ * In non-production Preview/dev, falls back to `UPI_P2M_DEFAULT_MCC` ("7922").
  */
 export function resolveOrgP2mMerchantMcc(
   organizationId: string | null | undefined,
-  env: Record<string, string | undefined> = process.env
-): string {
+  env: Record<string, string | undefined> = process.env,
+  production = isProductionRuntime()
+): string | null {
   const overrides = String(env.UPI_P2M_MERCHANT_MCC_ORGS ?? "");
   if (organizationId && overrides) {
     for (const pair of overrides.split(",")) {
@@ -41,7 +75,8 @@ export function resolveOrgP2mMerchantMcc(
     }
   }
   const configuredDefault = String(env.UPI_P2M_DEFAULT_MCC ?? "").trim();
-  return configuredDefault || UPI_P2M_DEFAULT_MCC;
+  if (configuredDefault) return configuredDefault;
+  return production ? null : UPI_P2M_DEFAULT_MCC;
 }
 
 const P2M_DISCLOSURES = Object.freeze([
@@ -88,11 +123,13 @@ export interface EvaluateOrgP2mIntentInput {
   payable: boolean;
   holdExpiresAt?: string | null;
   userAgent?: string | null;
+  viewerUserId?: string | null;
   env?: Record<string, string | undefined>;
+  production?: boolean;
 }
 
 /**
- * Evaluates server-side feature flag, session device/browser eligibility,
+ * Evaluates server-side feature flag, owner/org allowlists, session device/browser eligibility,
  * organiser VPA/MCC readiness, hold status, and exact server amount for P2M intent.
  */
 export async function evaluateOrgP2mIntentCheckout(
@@ -101,6 +138,10 @@ export async function evaluateOrgP2mIntentCheckout(
   const env = input.env ?? process.env;
   if (!isUpiP2mIntentCheckoutEnabled(env)) {
     return ineligible(false, "FEATURE_DISABLED");
+  }
+
+  if (!isAllowedByP2mAllowlist(input.organizationId, input.viewerUserId, env)) {
+    return ineligible(true, "ALLOWLIST_RESTRICTED");
   }
 
   if (!input.payable) {
@@ -132,7 +173,8 @@ export async function evaluateOrgP2mIntentCheckout(
     return ineligible(true, "MISSING_PAYEE_NAME");
   }
 
-  const mcc = resolveOrgP2mMerchantMcc(input.organizationId, env);
+  const production = input.production ?? isProductionRuntime();
+  const mcc = resolveOrgP2mMerchantMcc(input.organizationId, env, production);
   if (!isValidUpiMcc(mcc)) {
     return ineligible(true, "INVALID_MCC");
   }
@@ -143,7 +185,7 @@ export async function evaluateOrgP2mIntentCheckout(
       payeeName: profile.payeeDisplayName ?? "",
       amountInr: input.amountInr,
       referenceCode: input.referenceCode,
-      merchantCategoryCode: mcc
+      merchantCategoryCode: mcc!
     });
     return {
       enabled: true,

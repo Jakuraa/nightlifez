@@ -75,7 +75,17 @@ Per **NPCI UPI Linking & Intent Specification** and **NPCI Circular `NPCI/UPI/20
 
 ---
 
-## 5. Rollback Procedure
+## 5. Controlled Production Test & Rollback Procedure
+
+### Server-side Owner / Org Allowlists (Zero Public Exposure)
+
+Before running a controlled production test, **do not** enable `UPI_P2M_INTENT_CHECKOUT_ENABLED=true` without restricting it via the built-in server allowlists:
+
+- `UPI_P2M_INTENT_ALLOWED_USER_IDS`: comma-separated `userId`s (only the owner's test user ID). Ordinary buyers receive `ALLOWLIST_RESTRICTED` and see the unchanged production checkout.
+- `UPI_P2M_INTENT_ALLOWED_ORGS`: comma-separated `organizationId`s (only the verified merchant test organisation).
+- `UPI_P2M_MERCHANT_MCC_ORGS`: explicit `orgId=XXXX` 4-digit MCC (in Production, unconfigured MCCs fail closed as `INVALID_MCC` rather than guessing a default).
+
+### Rollback Procedure
 
 1. Set `UPI_P2M_INTENT_CHECKOUT_ENABLED=false` (or delete the env var) in the environment/Vercel project settings and redeploy/reload config.
 2. Server `isUpiP2mIntentCheckoutEnabled()` immediately returns `false`, `GET /api/checkout/[kind]/[id]` and `POST /api/trips/[slug]/book` emit `upiPayUri: null` (`FEATURE_DISABLED`), and all surfaces render the unchanged production checkout.

@@ -104,6 +104,7 @@ export interface CheckoutDetails {
 
 export type P2mIntentIneligibleReason =
   | "FEATURE_DISABLED"
+  | "ALLOWLIST_RESTRICTED"
   | "UNSUPPORTED_DEVICE"
   | "UNSUPPORTED_BROWSER"
   | "MISSING_VPA"

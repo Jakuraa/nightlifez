@@ -97,6 +97,7 @@ async function ticketView(
       payable: state === "PAY",
       holdExpiresAt,
       userAgent: context?.userAgent,
+      viewerUserId: viewer.userId,
       env: context?.env
     })
   ]);
@@ -190,6 +191,7 @@ async function passView(
       payable: state === "PAY",
       holdExpiresAt,
       userAgent: context?.userAgent,
+      viewerUserId: viewer.userId,
       env: context?.env
     })
   ]);
