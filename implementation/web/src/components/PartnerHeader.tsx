@@ -11,7 +11,8 @@ interface PartnerHeaderProps {
 
 const PARTNER_NAV = [
   { href: "/organiser", label: "Organizer OS" },
-  { href: "/promoter", label: "Promoter Portal" },
+  { href: "/creator", label: "Creator Portal" },
+  { href: "/promoter", label: "Partner Tools" },
   { href: "/promoter/apply", label: "Creator Apply" },
   { href: "/venue-portal", label: "Venue Portal" },
   { href: "/staff", label: "Staff Scanner" }

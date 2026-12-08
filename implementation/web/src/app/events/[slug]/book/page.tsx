@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
+import { ReferralTracker } from "@/components/ReferralTracker";
 import { TicketPicker } from "@/components/checkout/TicketPicker";
 import { getPublicOrganiserPaymentInfo } from "@/lib/organiserPaymentService";
 import { getEventDetail, listCitiesAndEvents } from "@/lib/repository";
@@ -20,6 +21,7 @@ export default async function BookEventPage({ params }: { params: Promise<{ slug
         <Link href={`/events/${detail.event.slug}`} className="inline-flex min-h-11 items-center text-sm font-bold text-[#5b3df5]">
           ← Back to event
         </Link>
+        <ReferralTracker eventId={detail.event.id} touchType="CHECKOUT_START" />
         <TicketPicker event={detail.event} payReady={Boolean(pay.upiEnabled && pay.upiId && pay.payeeDisplayName)} />
       </main>
     </div>

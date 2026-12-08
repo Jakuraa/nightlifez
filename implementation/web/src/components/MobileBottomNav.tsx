@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-const PARTNER_OR_ADMIN_PREFIXES = ["/organiser", "/promoter", "/venue-portal", "/staff", "/admin"];
+const PARTNER_OR_ADMIN_PREFIXES = ["/organiser", "/promoter", "/creator", "/venue-portal", "/staff", "/admin"];
 
 const BOTTOM_TABS = [
   { href: "/", label: "For You", match: (p: string) => p === "/" },

@@ -314,6 +314,10 @@ export interface Promoter {
   email: string;
   phone: string | null;
   handle?: string | null;
+  /** R2.5 vanity handle for /r/<handle>; unique platform-wide. */
+  creatorHandle?: string | null;
+  invitedAt?: string | null;
+  onboardedAt?: string | null;
   referralCode: string;
   commissionMode?: CommissionMode;
   commissionPercent: number;
@@ -353,6 +357,8 @@ export interface PromoterPayout {
   note: string | null;
   paidBy: string;
   paidAt: string;
+  upiId?: string | null;
+  paidOn?: string | null;
 }
 
 export interface MarketingCampaign {
@@ -370,6 +376,15 @@ export interface MarketingCampaign {
   endsAt: string;
   createdBy: string | null;
   createdAt: string;
+  /** R2.5: /r/<handle>/<slug> segment. */
+  slug?: string | null;
+  /** R2.5: campaign commission (null keeps the legacy promoter-level rule). */
+  commissionMode?: "FLAT" | "PERCENTAGE" | null;
+  commissionValue?: number | null;
+  discountMode?: "NONE" | "FLAT" | "PERCENT";
+  discountValue?: number;
+  refundHoldHours?: number;
+  briefText?: string | null;
 }
 
 export interface ReferralLink {

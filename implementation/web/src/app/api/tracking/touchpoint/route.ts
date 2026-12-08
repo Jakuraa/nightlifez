@@ -34,7 +34,9 @@ export async function POST(request: Request) {
     const touch = await recordReferralTouchpoint(body, {
       visitorToken,
       userId: session.user?.id ?? null,
-      clientIp: ip
+      clientIp: ip,
+      // Validated server-side: only a live campaign of the creator's organisation covering the event counts.
+      campaignId: typeof body?.campaignId === "string" && body.campaignId.trim() ? body.campaignId.trim().slice(0, 64) : null
     });
 
     const response = NextResponse.json({ tracked: Boolean(touch), touch });
@@ -54,7 +56,7 @@ export async function POST(request: Request) {
         sameSite: "lax",
         secure: isProd,
         path: "/",
-        maxAge: 60 * 60 * 24 * 14
+        maxAge: 60 * 60 * 24 * 30
       });
     }
     return response;
