@@ -66,8 +66,7 @@ jobs:
           node --experimental-strip-types --test implementation/web/tests/organizer-os-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/phase2-11-pg-concurrency.test.ts
           node --experimental-strip-types --test implementation/web/tests/seed-org-backfill-pg.test.ts
-          node --experimental-strip-types --test implementation/web/tests/phase1-direct-upi-pg.test.ts
-      - name: Build production Next.js server
+          node --experimental-strip-types --test implementation/web/tests/phase1-direct-upi-pg.test.ts      - name: Build production Next.js server
         env:
           DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
           NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
@@ -112,6 +111,8 @@ jobs:
           node implementation/web/tests/e2e-full-audit.mjs
           clear_rate_limits
           node implementation/web/tests/e2e-organizer-os.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-r25-creator.mjs
           clear_rate_limits
           node implementation/web/tests/e2e-organiser-customers.mjs
           clear_rate_limits

@@ -79,7 +79,7 @@ async function runOrganizerOsE2E() {
     await orgPage.locator("div.font-extrabold", { hasText: eventTitle }).first().waitFor({ timeout: UI_TIMEOUT });
 
     // 4. Promoters & Influencers -> onboard QA promoter partner (+919876500012, holdDays=0, HYBRID 10% + ₹50)
-    await orgPage.getByRole("button", { name: /promoters & influencers/i }).click();
+    await orgPage.getByRole("button", { name: /creator partners/i }).click();
     await orgPage.getByPlaceholder("Partner full name").fill("Karan Partner QA");
     await orgPage.getByPlaceholder("Partner email").fill("promoter@nightlifez.test");
     await orgPage.getByPlaceholder("Phone (+91...)").fill("+919876500012");
@@ -110,7 +110,7 @@ async function runOrganizerOsE2E() {
     await orgPage.getByText(new RegExp(`/r/${vanitySlug}`, "i")).first().waitFor({ timeout: UI_TIMEOUT });
 
     // Create promoter-linked coupon for that event
-    const couponForm = orgPage.locator("form", { hasText: /3\. Promoter Coupon Code/i });
+    const couponForm = orgPage.locator("form", { hasText: /3\. Creator Coupon Code/i });
     await couponForm.locator("select").first().selectOption(evtOptVal);
     await couponForm.locator("select").nth(1).selectOption(partnerOptVal);
     await couponForm.getByPlaceholder(/Code \(KARAN15\)/i).fill(couponCode);
@@ -283,7 +283,7 @@ async function runOrganizerOsE2E() {
     await saveShot(orgPage, "os-analytics.png");
 
     // 15. Finance records promoter payout in Promoters & Influencers tab
-    await orgPage.getByRole("button", { name: /promoters & influencers/i }).click();
+    await orgPage.getByRole("button", { name: /creator partners/i }).click();
     const promCard = orgPage.locator("div.rounded-xl.bg-\\[\\#f6f7fb\\]", { hasText: promoCode }).first();
     await promCard.getByRole("button", { name: /Record Payout/i }).click();
     await promCard.getByPlaceholder("Amount INR").fill("100");
