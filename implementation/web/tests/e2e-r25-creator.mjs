@@ -21,6 +21,14 @@ const UI_TIMEOUT = SHARE_URL ? 45000 : 15000;
 const ORG_ID = "org-nightlifez-originals";
 const ORGANISER_PHONE = "9876500005";
 
+const SPEC_VIEWPORTS = [
+  { width: 360, height: 800 },
+  { width: 844, height: 390 },
+  { width: 820, height: 1180 },
+  { width: 1440, height: 900 }
+];
+const overflows = (page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+
 const rnd = () => String(Math.floor(Math.random() * 1e5)).padStart(5, "0");
 
 async function ctxFor(browser, viewport) {
@@ -121,21 +129,52 @@ async function runAt(browser, viewport, label) {
   await terms.getByRole("button", { name: "Create campaign" }).click();
   await org.getByText("Campaign saved. Creator codes updated.").waitFor({ timeout: UI_TIMEOUT });
 
-  const invite = org.getByRole("form", { name: "Invite a creator" });
-  await invite.getByLabel("Campaign").selectOption({ label: campaignName });
-  await invite.getByPlaceholder("Creator name").fill(`Priya ${label}`);
-  await invite.getByPlaceholder("WhatsApp number (+91…)").fill(creatorPhone);
-  await invite.getByPlaceholder("Handle (a-z 0-9 _ -)").fill(handle);
-  await invite.getByRole("button", { name: "Invite creator" }).click();
-  const inviteResult = (await org.getByTestId("invite-result").innerText({ timeout: UI_TIMEOUT })).trim();
-  assert.match(inviteResult, new RegExp(`/r/${handle}`), "invite shows the vanity link");
-  assert.match(inviteResult, /not sent \(live sends are off\)/, "no real WhatsApp message");
-  await shot(org, `r25-${label}-organiser-invite.png`);
-
-  // 2. Creator: WhatsApp-OTP login -> first run (link, code, brief) -> copy the link.
+  // 2. Onboarding. 360: the organiser invites by WhatsApp number. 1440: the creator applies on
+  // /promoter/apply and the organiser approves the application into the campaign. (A creator who
+  // already applied on this database, i.e. a re-run, falls back to the invite path.)
   const crCtx = await ctxFor(browser, viewport);
   const cr = await crCtx.newPage();
   await login(cr, creatorPhone);
+  let onboarding = "invite";
+  if (label === "d1440") {
+    await cr.goto(`${BASE_URL}/promoter/apply`, { waitUntil: "networkidle" });
+    const nameInput = cr.getByTestId("creator-display-name");
+    if (await nameInput.isVisible().catch(() => false)) {
+      const appName = `Priya ${label} ${uniq}`;
+      await nameInput.fill(appName);
+      await cr.getByPlaceholder("https://instagram.com/yourhandle").fill(`https://instagram.com/${handle}`);
+      await cr.getByTestId("creator-terms-checkbox").check();
+      await cr.getByTestId("submit-creator-application").click();
+      await cr.getByTestId("creator-application-status").waitFor({ timeout: UI_TIMEOUT });
+
+      await org.goto(`${BASE_URL}/organiser?org=${ORG_ID}`, { waitUntil: "networkidle" });
+      await openSection(org, "creators");
+      await org.getByLabel(`Campaign for ${appName}`).selectOption({ label: campaignName });
+      await org.getByLabel(`Handle for ${appName}`).fill(handle);
+      const appRow = org.locator("div.grid", { has: org.getByLabel(`Handle for ${appName}`) });
+      await appRow.getByRole("button", { name: "Approve" }).click();
+      await org.getByText(`${appName} approved into the campaign.`).first().waitFor({ timeout: UI_TIMEOUT });
+      await org.getByTestId(`creator-${handle}`).waitFor({ timeout: UI_TIMEOUT });
+      await shot(org, `r25-${label}-organiser-approved.png`);
+      onboarding = "apply";
+    } else {
+      console.log(`[${label}] creator already applied on this database; using the invite path`);
+    }
+  }
+  if (onboarding === "invite") {
+    const invite = org.getByRole("form", { name: "Invite a creator" });
+    await invite.getByLabel("Campaign").selectOption({ label: campaignName });
+    await invite.getByPlaceholder("Creator name").fill(`Priya ${label}`);
+    await invite.getByPlaceholder("WhatsApp number (+91…)").fill(creatorPhone);
+    await invite.getByPlaceholder("Handle (a-z 0-9 _ -)").fill(handle);
+    await invite.getByRole("button", { name: "Invite creator" }).click();
+    const inviteResult = (await org.getByTestId("invite-result").innerText({ timeout: UI_TIMEOUT })).trim();
+    assert.match(inviteResult, new RegExp(`/r/${handle}`), "invite shows the vanity link");
+    assert.match(inviteResult, /not sent \(live sends are off\)/, "no real WhatsApp message");
+    await shot(org, `r25-${label}-organiser-invite.png`);
+  }
+
+  // 3. Creator: first run (link, code, brief) -> copy the link.
   await cr.goto(`${BASE_URL}/creator`, { waitUntil: "networkidle" });
   const welcome = cr.getByRole("region", { name: "Welcome" });
   const dashboard = cr.getByRole("region", { name: "Your earnings" });
@@ -212,7 +251,7 @@ async function runAt(browser, viewport, label) {
   if (!db) {
     console.log(`[${label}] SKIPPED payable/payout leg: no DATABASE_URL to shift the 48h-after-event window`);
     await Promise.all([orgCtx.close(), crCtx.close(), buyCtx.close(), buy2Ctx.close()]);
-    return { payout: "skipped" };
+    return { onboarding, payout: "skipped" };
   }
   try {
     const upd = await db.query(
@@ -254,8 +293,28 @@ async function runAt(browser, viewport, label) {
   await cr.getByText(/UTR PAYR25/).first().waitFor();
   await shot(cr, `r25-${label}-creator-paid.png`);
 
+  // Layout: with real data on screen, the creator portal and the organiser Creators tab must not
+  // scroll sideways at the spec's viewports (phone, phone landscape, tablet, desktop).
+  if (label === "d1440") {
+    for (const vp of SPEC_VIEWPORTS) {
+      await cr.setViewportSize(vp);
+      await cr.goto(`${BASE_URL}/creator`, { waitUntil: "networkidle" });
+      await cr.getByRole("region", { name: "Your earnings" }).waitFor({ timeout: UI_TIMEOUT });
+      assert.equal(await overflows(cr), false, `creator portal overflows at ${vp.width}x${vp.height}`);
+      await org.setViewportSize(vp);
+      await org.goto(`${BASE_URL}/organiser?org=${ORG_ID}`, { waitUntil: "networkidle" });
+      await openSection(org, "creators");
+      await org.getByTestId(`creator-${handle}`).waitFor({ timeout: UI_TIMEOUT });
+      assert.equal(await overflows(org), false, `organiser Creators tab overflows at ${vp.width}x${vp.height}`);
+    }
+    await cr.setViewportSize({ width: 844, height: 390 });
+    await shot(cr, "r25-creator-844x390.png");
+    await org.setViewportSize({ width: 820, height: 1180 });
+    await shot(org, "r25-organiser-creators-820x1180.png");
+  }
+
   await Promise.all([orgCtx.close(), crCtx.close(), buyCtx.close(), buy2Ctx.close()]);
-  return { payout: "verified" };
+  return { onboarding, payout: "verified" };
 }
 
 const browser = await launchPortableChromium();
