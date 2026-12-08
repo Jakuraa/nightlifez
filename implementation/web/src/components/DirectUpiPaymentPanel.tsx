@@ -382,7 +382,7 @@ export function DirectUpiPaymentPanel({
                   data-testid={t("p2m-intent-btn")}
                   className="min-h-14 w-full rounded-xl bg-[#5b3df5] px-4 py-3.5 text-base font-extrabold text-white shadow-sm hover:bg-[#4b2fe0] disabled:opacity-60"
                 >
-                  {p2mLaunching ? "Opening your UPI app…" : "Pay with any UPI app"}
+                  {p2mLaunching ? "Opening your UPI app…" : "Pay with UPI"}
                 </button>
                 <p className="text-center text-[11px] text-[#5e6473]">
                   Opens your installed UPI app with {amount} to {i.payeeName} prefilled.

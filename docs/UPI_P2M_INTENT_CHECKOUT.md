@@ -1,14 +1,14 @@
 # NIGHTLIFEZ — Surgical Build: One-Tap UPI P2M Intent Checkout
 
-**Branch:** `feature/upi-p2m-intent-checkout`  
-**Feature flag:** `UPI_P2M_INTENT_CHECKOUT_ENABLED` (server-controlled, default **OFF**)  
-**Status:** Built for Preview & real-device testing. Production unchanged.
+**Feature flags:**
+- `UPI_ONE_TAP_INTENT_ENABLED` — standard direct-to-organiser one-tap UPI app-launch intent (`pa, pn, am, cu, tn`; no invented MCC or P2M claim).
+- `UPI_P2M_INTENT_CHECKOUT_ENABLED` — P2M merchant intent (`pa, pn, mc, tr, am, cu, tn, mode=04, purpose=00`; requires explicit bank-confirmed 4-digit MCC in Production).
 
 ---
 
 ## 1. Objective & Non-Negotiable Architecture
 
-This surgical build implements a **reversible, server-gated one-tap UPI P2M intent checkout** to verify on real Android devices whether direct organiser-to-buyer P2M app-launch checkout succeeds for real NIGHTLIFEZ organiser UPI accounts without a payment gateway.
+This build implements a **reversible, server-gated one-tap UPI app-launch checkout** (**Pay with UPI**) separated cleanly from P2M merchant metadata requirements:
 
 - **Direct organiser-to-buyer only:** Uses only the organiser's configured VPA (`organiser_payment_profiles.upi_id`) and payee name (`payee_display_name`). Never substitutes a platform VPA or payment gateway.
 - **No auto-confirmation:** App launch, browser `visibilitychange` / `pageshow` return, `#upi-app-unavailable`, QR scan, or buyer UTR submission **never** marks a booking/pass/trip paid or issues tickets.

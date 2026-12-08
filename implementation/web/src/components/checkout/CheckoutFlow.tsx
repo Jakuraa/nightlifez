@@ -301,9 +301,11 @@ function PayScreen({
     return <EndedScreen checkout={{ ...c, state: "EXPIRED" }} />;
   }
 
+  const intentModeAttr = p2mActive ? (c.p2mIntent?.intentMode === "STANDARD_UPI" ? "one-tap-upi" : "p2m-intent") : appGrid ? "applaunch" : "yano";
+
   return (
     <ScreenCard testId="checkout-pay">
-      <div data-testid="pay-variant" data-variant={p2mActive ? "p2m-intent" : appGrid ? "applaunch" : "yano"} hidden />
+      <div data-testid="pay-variant" data-variant={intentModeAttr} hidden />
       <Summary checkout={c} />
 
       <div className="text-center">
@@ -368,7 +370,7 @@ function PayScreen({
                 aria-busy={p2mLaunching}
                 data-testid="pay-p2m-intent-btn"
               >
-                {p2mLaunching ? "Opening your UPI app…" : "Pay with any UPI app"}
+                {p2mLaunching ? "Opening your UPI app…" : "Pay with UPI"}
               </PrimaryButton>
               <p className="text-center text-xs text-[#5e6473]">
                 Opens your installed UPI app with {amount} to {c.payee.payeeName} prefilled.
