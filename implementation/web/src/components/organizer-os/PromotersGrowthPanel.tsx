@@ -120,8 +120,8 @@ export function PromotersGrowthPanel({
       await load();
       await onUpdated(
         action === "ASSIGN"
-          ? "Promoter assigned to event."
-          : "Promoter removed from event (historical commissions & analytics preserved)."
+          ? "Creator assigned to event."
+          : "Creator removed from event (historical commissions & analytics preserved)."
       );
     }
   }
@@ -207,13 +207,13 @@ export function PromotersGrowthPanel({
     setPayoutAmount("");
     setPayoutRef("");
     await load();
-    await onUpdated("Promoter commission payout recorded & ledger updated.");
+    await onUpdated("Creator commission payout recorded & ledger updated.");
   }
 
   return (
     <section className="space-y-4">
       <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
-        <h2 className="text-base font-extrabold text-[#111319]">Promoters, Influencers &amp; Affiliate Partners</h2>
+        <h2 className="text-base font-extrabold text-[#111319]">Creator partners (advanced)</h2>
         <p className="mt-1 text-xs text-[#5e6473]">
           Commissions accrue strictly on verified real payments (never Demo Sandbox), snapshot agreement rates at purchase, and reverse automatically on refunds.
         </p>
@@ -224,7 +224,7 @@ export function PromotersGrowthPanel({
           <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone (+91...)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
           <select value={promoterType} onChange={(e) => setPromoterType(e.target.value as NonNullable<Promoter["promoterType"]>)} className="rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-xs font-bold">
             <option value="INFLUENCER">Influencer / Creator</option>
-            <option value="INDEPENDENT">Independent Promoter</option>
+            <option value="INDEPENDENT">Independent creator</option>
             <option value="AFFILIATE">Affiliate Partner</option>
             <option value="CAMPUS_AMBASSADOR">Campus Ambassador</option>
             <option value="VENUE_PARTNER">Venue Partner</option>
@@ -457,11 +457,11 @@ export function PromotersGrowthPanel({
 
       {payouts.length > 0 ? (
         <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5 text-xs">
-          <h3 className="text-sm font-extrabold text-[#111319]">Disbursed Promoter Payouts ({payouts.length})</h3>
+          <h3 className="text-sm font-extrabold text-[#111319]">Creator payouts ({payouts.length})</h3>
           <div className="mt-2 space-y-1.5">
             {payouts.slice(0, 10).map((pay) => (
               <div key={pay.id} className="flex justify-between rounded-lg bg-[#f6f7fb] px-3 py-2">
-                <span>Ref: <strong>{pay.paymentRef}</strong> · Promoter {pay.promoterId}</span>
+                <span>Ref: <strong>{pay.paymentRef}</strong> · Creator {pay.promoterId}</span>
                 <span className="font-bold text-[#16a34a]">{formatInr(pay.amountInr)}</span>
               </div>
             ))}

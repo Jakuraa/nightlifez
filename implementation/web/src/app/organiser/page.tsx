@@ -35,6 +35,7 @@ import { CustomerWorkspacePanel } from "@/components/organizer-os/CustomerWorksp
 import { CampaignStudioPanel } from "@/components/organizer-os/CampaignStudioPanel";
 import { CommandCentrePanel } from "@/components/organizer-os/CommandCentrePanel";
 import { PromotersGrowthPanel } from "@/components/organizer-os/PromotersGrowthPanel";
+import { CreatorsPanel } from "@/components/organizer-os/CreatorsPanel";
 import { WhatsAppCommsPanel } from "@/components/organizer-os/WhatsAppCommsPanel";
 import type { OrganizerCommandCenterReport } from "@/lib/organizerAnalyticsService";
 
@@ -55,6 +56,7 @@ type OsSection =
   | "command-centre"
   | "events"
   | "ticket-ops"
+  | "creators"
   | "promoters"
   | "campaigns"
   | "customers"
@@ -71,7 +73,8 @@ const OS_SECTIONS: { id: OsSection; label: string }[] = [
   { id: "command-centre", label: "command centre" },
   { id: "events", label: "events" },
   { id: "ticket-ops", label: "ticket operations" },
-  { id: "promoters", label: "promoters & influencers" },
+  { id: "creators", label: "creators" },
+  { id: "promoters", label: "creator partners (advanced)" },
   { id: "campaigns", label: "campaign studio" },
   { id: "customers", label: "customers" },
   { id: "crm", label: "attendee crm" },
@@ -903,6 +906,10 @@ export default function OrganiserPortalPage() {
                   </section>
                 )}
               </div>
+            ) : null}
+
+            {section === "creators" ? (
+              <CreatorsPanel org={activeOrg} events={orgEvents} onUpdated={async (msg) => { setNotice(msg); await loadOverview(); }} />
             ) : null}
 
             {section === "promoters" ? (

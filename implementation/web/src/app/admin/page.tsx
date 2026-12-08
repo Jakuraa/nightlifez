@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AdminCreatorsTable } from "@/components/admin/AdminCreatorsTable";
 import {
   ALL_ROLES,
   formatInr,
@@ -71,7 +72,7 @@ export default function AdminConsolePage() {
   const [ops, setOps] = useState<OpsSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"kpis" | "users" | "support" | "finance" | "config" | "audit">("kpis");
+  const [tab, setTab] = useState<"kpis" | "users" | "support" | "finance" | "config" | "audit" | "creators">("kpis");
   const [notice, setNotice] = useState<string | null>(null);
 
   const [roleUserId, setRoleUserId] = useState("");
@@ -267,7 +268,7 @@ export default function AdminConsolePage() {
             {notice ? <div className="rounded-xl bg-[#efeafe] px-4 py-2 text-xs font-bold text-[#5b3df5]">{notice}</div> : null}
 
             <div className="flex flex-wrap gap-2">
-              {(["kpis", "users", "support", "finance", "config", "audit"] as const).map((t) => (
+              {(["kpis", "users", "support", "finance", "config", "audit", "creators"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -577,6 +578,8 @@ export default function AdminConsolePage() {
                 </div>
               </section>
             ) : null}
+
+            {tab === "creators" ? <AdminCreatorsTable /> : null}
 
             {tab === "audit" ? (
               <section className="rounded-2xl border border-[#e4e6f0] bg-white p-5">

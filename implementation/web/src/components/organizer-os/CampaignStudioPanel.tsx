@@ -203,7 +203,7 @@ export function CampaignStudioPanel({
     setAssetTitle("");
     setAssetCopy("");
     await load();
-    await onUpdated("Marketing kit asset published to Promoter Portal.");
+    await onUpdated("Marketing kit asset published to the Creator Portal.");
   }
 
   return (
@@ -256,7 +256,7 @@ export function CampaignStudioPanel({
 
       <div className="grid gap-4 lg:grid-cols-2">
         <form onSubmit={handleCreateCoupon} className="space-y-2.5 rounded-2xl border border-[#e4e6f0] bg-white p-5">
-          <h2 className="text-base font-extrabold text-[#111319]">3. Promoter Coupon Code</h2>
+          <h2 className="text-base font-extrabold text-[#111319]">3. Creator Coupon Code</h2>
           <div className="grid grid-cols-2 gap-2">
             <select value={offerEventId} onChange={(e) => setOfferEventId(e.target.value)} className="rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-xs font-bold">
               {events.map((e) => (
