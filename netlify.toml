@@ -1,0 +1,13 @@
+# Netlify deployment configuration for NIGHTLIFEZ (npm workspaces monorepo)
+# Zero-cost Free tier: full Node.js 24 Next.js runtime + Edge Middleware + custom domain HTTPS.
+[build]
+  base = ""
+  command = "npm run build --workspace=@nightlifez/web"
+  publish = "implementation/web/.next"
+
+[build.environment]
+  NODE_VERSION = "24"
+  NPM_FLAGS = "--include=dev"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"

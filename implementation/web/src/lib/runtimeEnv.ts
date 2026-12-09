@@ -15,6 +15,10 @@ export function isHostedDeployment(): boolean {
   return (
     process.env.VERCEL === "1" ||
     Boolean(process.env.VERCEL_ENV?.trim()) ||
+    process.env.NETLIFY === "true" ||
+    process.env.RENDER === "true" ||
+    Boolean(process.env.RAILWAY_ENVIRONMENT?.trim()) ||
+    Boolean(process.env.CF_PAGES?.trim()) ||
     process.env.NIGHTLIFEZ_REQUIRE_PERSISTENT_DEMO_DB?.trim().toLowerCase() === "true"
   );
 }
@@ -29,6 +33,14 @@ export function isProductionRuntime(): boolean {
   const nlzEnv = process.env.NIGHTLIFEZ_ENV?.trim().toLowerCase();
   if (nlzEnv === "production") return true;
   if (nlzEnv === "preview" || nlzEnv === "development" || nlzEnv === "test") return false;
+
+  if (process.env.NETLIFY === "true") {
+    const netlifyContext = process.env.CONTEXT?.trim().toLowerCase();
+    if (netlifyContext === "production") return true;
+    if (netlifyContext === "deploy-preview" || netlifyContext === "branch-deploy" || netlifyContext === "dev") {
+      return false;
+    }
+  }
 
   if (process.env.NODE_ENV === "production" && process.env.NIGHTLIFEZ_ALLOW_NONPROD_MODE !== "true") {
     return true;

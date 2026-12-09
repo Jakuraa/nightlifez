@@ -10,6 +10,13 @@ export function isDeviceLabEnabled(env: Record<string, string | undefined>): boo
   if (vercelEnv === "production" || nlzEnv === "production") return false;
   if (vercelEnv === "preview" || vercelEnv === "development") return true;
   if (nlzEnv === "preview" || nlzEnv === "development" || nlzEnv === "test") return true;
+  if (env.NETLIFY === "true") {
+    const netlifyContext = env.CONTEXT?.trim().toLowerCase();
+    if (netlifyContext === "production") return false;
+    if (netlifyContext === "deploy-preview" || netlifyContext === "branch-deploy" || netlifyContext === "dev") {
+      return true;
+    }
+  }
   // A bare `next start` (NODE_ENV=production) with no non-prod marker counts as production.
   return env.NODE_ENV !== "production" || env.NIGHTLIFEZ_ALLOW_NONPROD_MODE === "true";
 }

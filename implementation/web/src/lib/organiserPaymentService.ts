@@ -25,7 +25,7 @@ import { getPool } from "./db.ts";
 import { evaluateCommissionForBookingTx, reverseCommissionForBookingTx } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { listBookings } from "./repository.ts";
-import { getDemoAuthSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+import { getDemoAuthSecret, isDemoMode, isHostedDeployment, isProductionRuntime } from "./runtimeEnv.ts";
 import { DUPLICATE_UTR_MESSAGE, findActiveUtrClaim, findActiveUtrClaimInMemory, lockUtrForOrg } from "./utrRegistry.ts";
 
 export async function getOrganiserPaymentProfile(organizationId: string): Promise<OrganiserPaymentProfile> {
@@ -297,8 +297,7 @@ export function getClaimTokenSecret(): string {
     ? getDemoAuthSecret()
     : (process.env.NIGHTLIFEZ_AUTH_SECRET || process.env.AUTH_SECRET || "").trim();
   const isDeployedOrProd =
-    process.env.VERCEL === "1" ||
-    Boolean(process.env.VERCEL_ENV) ||
+    isHostedDeployment() ||
     isProductionRuntime();
   if (configured) {
     if (Buffer.byteLength(configured, "utf8") < 32) {

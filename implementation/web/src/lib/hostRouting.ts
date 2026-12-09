@@ -25,7 +25,10 @@ export function isAllowedHost(hostHeader: string | null | undefined): boolean {
   if (host === "localhost" || host === "127.0.0.1" || host.endsWith(".localhost")) {
     return true;
   }
-  if (/^[a-z0-9-]+\.vercel\.app$/.test(host)) {
+  if (
+    /^[a-z0-9-]+\.(?:vercel\.app|netlify\.app|onrender\.com|up\.railway\.app)$/.test(host) ||
+    /^[a-z0-9-]+(?:\.[a-z0-9-]+)?\.workers\.dev$/.test(host)
+  ) {
     return true;
   }
   return false;

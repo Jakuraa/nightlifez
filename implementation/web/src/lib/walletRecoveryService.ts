@@ -3,6 +3,7 @@ import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
 import { getClaimTokenSecret } from "./organiserPaymentService.ts";
 import { listBookings } from "./repository.ts";
+import { isHostedDeployment } from "./runtimeEnv.ts";
 
 const RECOVERY_TTL_MS = 10 * 60 * 1000;
 const MAX_RECOVERY_ATTEMPTS = 5;
@@ -65,10 +66,6 @@ function hashRecoveryCode(code: string, challengeId: string): string {
     .digest("hex");
 }
 
-function isDeployedEnvironment(): boolean {
-  return process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
-}
-
 export async function requestWalletRecoveryChallenge(params: {
   referenceCode: string;
   attendeeEmail: string;
@@ -84,7 +81,7 @@ export async function requestWalletRecoveryChallenge(params: {
   }
 
   const pool = getPool();
-  if (!pool && isDeployedEnvironment()) {
+  if (!pool && isHostedDeployment()) {
     return { ok: false, status: 503, error: "Database is required for wallet recovery." };
   }
 
@@ -183,7 +180,7 @@ export async function verifyWalletRecoveryChallenge(params: {
   const submittedCode = params.verificationCode.trim();
   const pool = getPool();
 
-  if (!pool && isDeployedEnvironment()) {
+  if (!pool && isHostedDeployment()) {
     return { ok: false, status: 503, error: "Database is required for wallet recovery." };
   }
 

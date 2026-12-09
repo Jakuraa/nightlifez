@@ -1,6 +1,6 @@
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
-import { isProductionRuntime } from "./runtimeEnv.ts";
+import { isHostedDeployment, isProductionRuntime } from "./runtimeEnv.ts";
 
 interface MemoryRateBucket {
   count: number;
@@ -18,6 +18,8 @@ export function getTrustedClientIp(request: Request): string {
   if (vercelIp) return vercelIp;
   const cfIp = request.headers.get("cf-connecting-ip")?.trim();
   if (cfIp) return cfIp;
+  const netlifyIp = request.headers.get("x-nf-client-connection-ip")?.trim();
+  if (netlifyIp) return netlifyIp;
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
   return "local";
@@ -34,7 +36,7 @@ export async function checkSharedRateLimit(
 ): Promise<boolean> {
   const pool = getPool();
   if (!pool) {
-    const isDeployed = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV) || isProductionRuntime();
+    const isDeployed = isHostedDeployment() || isProductionRuntime();
     if (isDeployed) {
       throw new Error("DATABASE_URL is required for shared rate limiting in deployed environments.");
     }

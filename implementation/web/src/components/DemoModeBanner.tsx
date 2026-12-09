@@ -22,6 +22,17 @@ export function DemoModeBanner({ serverDemoMode }: { serverDemoMode: boolean }) 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!serverDemoMode && typeof window !== "undefined") {
+      const host = window.location.hostname.toLowerCase();
+      if (
+        host === "nightlifez.com" ||
+        host === "www.nightlifez.com" ||
+        host === "partner.nightlifez.com" ||
+        host === "admin.nightlifez.com"
+      ) {
+        return;
+      }
+    }
     fetch("/api/demo/status", { cache: "no-store" })
       .then(async (r) => {
         const d = await r.json().catch(() => null);
