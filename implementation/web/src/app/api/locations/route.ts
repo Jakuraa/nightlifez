@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { LocationType } from "@nightlifez/shared";
+import { PUBLIC_CDN_CACHE_CONTROL, getCachedLocationCatalog } from "@/lib/publicCatalog";
 import { listLocationDirectory } from "@/lib/repository";
 
 export async function GET(request: Request) {
@@ -32,9 +33,11 @@ export async function GET(request: Request) {
       lat: lat !== null && Number.isFinite(lat) ? lat : null,
       lng: lng !== null && Number.isFinite(lng) ? lng : null,
       limit: Number.isFinite(limit) ? limit : 250,
-      offset: Number.isFinite(offset) ? offset : 0
+      offset: Number.isFinite(offset) ? offset : 0,
+      // ~5k rows: loaded once per warm instance instead of on every keystroke search.
+      catalog: await getCachedLocationCatalog()
     });
-    return NextResponse.json(result);
+    return NextResponse.json(result, { headers: { "Cache-Control": PUBLIC_CDN_CACHE_CONTROL } });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not load locations directory";
     return NextResponse.json({ error: message }, { status: 500 });

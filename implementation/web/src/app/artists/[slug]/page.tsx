@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { EventCard } from "@/components/EventCard";
-import { getArtistDetail, listCitiesAndEvents } from "@/lib/repository";
+import { getArtistDetail } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export default async function ArtistDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [detail, { cities }] = await Promise.all([getArtistDetail(slug), listCitiesAndEvents()]);
+  const [detail, { cities }] = await Promise.all([getArtistDetail(slug), getPublicCitiesAndEvents()]);
   if (!detail) notFound();
 
   const { artist, events } = detail;

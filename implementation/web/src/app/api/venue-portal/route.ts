@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { invalidatePublicCatalog } from "@/lib/publicCatalog";
 import { hasPermission } from "@nightlifez/shared";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
@@ -73,6 +74,7 @@ export async function PATCH(request: Request) {
       email: session.user!.email,
       role: session.roles[0] ?? "venue_manager"
     });
+    invalidatePublicCatalog();
     return NextResponse.json({ venue: updated });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not update venue";

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { invalidatePublicCatalog } from "@/lib/publicCatalog";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { upsertEventOffer } from "@/lib/operationsStore";
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
     if (!auth.ok) return auth.response;
 
     const offer = await upsertEventOffer(body);
+    invalidatePublicCatalog();
     return NextResponse.json({ offer }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not create offer";

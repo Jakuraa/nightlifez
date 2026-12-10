@@ -2,7 +2,8 @@ import Link from "next/link";
 import { AppHeader } from "@/components/AppHeader";
 import { ArtistCard, EmptyState } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
-import { listArtists, listCitiesAndEvents } from "@/lib/repository";
+import { listArtists } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { getPreferredCityFromCookies } from "@/lib/serverSession";
 import { findLocationBySlug, type EventQueryInput } from "@nightlifez/shared";
 
@@ -64,7 +65,7 @@ export default async function EventsPage({
   const sort = sp.sort ?? "featured";
 
   const [{ cities, events }, artists] = await Promise.all([
-    listCitiesAndEvents({
+    getPublicCitiesAndEvents({
       city,
       category,
       dateWindow,

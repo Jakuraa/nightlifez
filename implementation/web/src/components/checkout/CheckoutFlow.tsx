@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CHECKOUT_HOLD_MINUTES,
-  CHECKOUT_POLL_MS,
+  CHECKOUT_POLL_BUDGET_MS,
+  nextCheckoutPollDelay,
   checkOptionalUtr,
   formatExactInr,
   type CheckoutKind,
@@ -31,7 +32,7 @@ import { CopyRow, PrimaryButton, QrImage, ScreenCard, SecondaryButton, copyText,
 /**
  * Steps 3–4 of the linear checkout, for one booking or pass request:
  *   PAY      exact amount, payee, the pay experiment, "I've paid"
- *   WAITING  "Waiting for organiser to confirm your payment", polled every 5s
+ *   WAITING  "Waiting for organiser to confirm your payment", polled 10s→30s (backoff), paused when hidden
  *   result   ticket/pass with QR, or rejected / expired with "Try again"
  * Nothing on this screen confirms a payment. Only the organiser's Confirm does.
  */
@@ -71,30 +72,57 @@ export function CheckoutFlow({ kind, id }: { kind: CheckoutKind; id: string }) {
 
   const state = load.kind === "ready" ? load.checkout.state : null;
 
-  // Waiting screen: poll every 5s while the tab is visible; stop when hidden, resume (at once) when visible.
+  // Waiting screen: poll from 10s, backing off ×1.5 to 30s; nothing while the tab is hidden
+  // (one refresh on return, delay reset); stop for good after CHECKOUT_POLL_BUDGET_MS, then
+  // the screen offers "Check again". Any state change (confirmed / rejected / expired)
+  // unmounts this effect, so polling ends with the wait.
+  const [pollStopped, setPollStopped] = useState(false);
+  const [pollEpoch, setPollEpoch] = useState(0);
   useEffect(() => {
     if (state !== "WAITING") return;
+    setPollStopped(false);
+    const startedAt = Date.now();
     let timer: number | null = null;
-    const start = () => {
-      if (timer === null) timer = window.setInterval(() => void refresh(), CHECKOUT_POLL_MS);
-    };
-    const stop = () => {
-      if (timer !== null) window.clearInterval(timer);
+    let delay: number | null = null;
+    let alive = true;
+    const clear = () => {
+      if (timer !== null) window.clearTimeout(timer);
       timer = null;
+    };
+    const schedule = () => {
+      clear();
+      if (!alive || document.visibilityState !== "visible") return;
+      const next = nextCheckoutPollDelay(delay);
+      delay = next;
+      if (Date.now() + next - startedAt > CHECKOUT_POLL_BUDGET_MS) {
+        setPollStopped(true);
+        return;
+      }
+      timer = window.setTimeout(() => {
+        timer = null;
+        void refresh().finally(schedule);
+      }, next);
     };
     const onVis = () => {
       if (document.visibilityState === "visible") {
-        void refresh();
-        start();
-      } else stop();
+        if (Date.now() - startedAt > CHECKOUT_POLL_BUDGET_MS) return setPollStopped(true);
+        delay = null;
+        clear();
+        void refresh().finally(schedule);
+      } else clear();
     };
-    if (document.visibilityState === "visible") start();
+    schedule();
     document.addEventListener("visibilitychange", onVis);
     return () => {
-      stop();
+      alive = false;
+      clear();
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [state, refresh]);
+  }, [state, refresh, pollEpoch]);
+  const checkAgain = useCallback(() => {
+    void refresh();
+    setPollEpoch((n) => n + 1);
+  }, [refresh]);
 
   if (load.kind === "loading") {
     return (
@@ -135,7 +163,7 @@ export function CheckoutFlow({ kind, id }: { kind: CheckoutKind; id: string }) {
   if (c.state === "PAY") {
     return <PayScreen checkout={c} variant={load.variant} launchMethod={load.launchMethod} onChanged={refresh} />;
   }
-  if (c.state === "WAITING") return <WaitingScreen checkout={c} />;
+  if (c.state === "WAITING") return <WaitingScreen checkout={c} pollStopped={pollStopped} onCheckAgain={checkAgain} />;
   if (c.state === "CONFIRMED") return <DigitalTicket checkout={c} />;
   return <EndedScreen checkout={c} />;
 }
@@ -615,7 +643,15 @@ function PaidForm({
   );
 }
 
-function WaitingScreen({ checkout: c }: { checkout: CheckoutView }) {
+function WaitingScreen({
+  checkout: c,
+  pollStopped,
+  onCheckAgain
+}: {
+  checkout: CheckoutView;
+  pollStopped: boolean;
+  onCheckAgain: () => void;
+}) {
   return (
     <ScreenCard testId="checkout-waiting">
       <div className="flex justify-center">
@@ -629,7 +665,13 @@ function WaitingScreen({ checkout: c }: { checkout: CheckoutView }) {
       <p className="rounded-2xl bg-[#f6f7fb] p-3 text-center text-sm text-[#111319]" data-testid="waiting-hold">
         Your {c.kind === "ticket" ? "tickets are" : "pass is"} held for you while the organiser checks their bank.
       </p>
-      <p className="text-center text-xs text-[#5e6473]">This page updates by itself. You can leave and come back later.</p>
+      {pollStopped ? (
+        <SecondaryButton onClick={onCheckAgain} data-testid="waiting-check-again" className="w-full">
+          Check again
+        </SecondaryButton>
+      ) : (
+        <p className="text-center text-xs text-[#5e6473]">This page updates by itself. You can leave and come back later.</p>
+      )}
       <Link
         href="/bookings"
         className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-[#d6d9e4] text-sm font-bold text-[#5b3df5]"
