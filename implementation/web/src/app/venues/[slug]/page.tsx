@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { EventCard } from "@/components/EventCard";
-import { getVenueDetail, listCitiesAndEvents } from "@/lib/repository";
+import { getVenueDetail } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ export default async function VenueGuidePage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [detail, list] = await Promise.all([getVenueDetail(slug), listCitiesAndEvents()]);
+  const [detail, list] = await Promise.all([getVenueDetail(slug), getPublicCitiesAndEvents()]);
   if (!detail) notFound();
 
   const { venue, upcomingEvents } = detail;

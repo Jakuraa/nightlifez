@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eventQuerySchema } from "@nightlifez/shared";
-import { listCitiesAndEvents } from "@/lib/repository";
+import { PUBLIC_CDN_CACHE_CONTROL, getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -16,6 +16,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid query parameters" }, { status: 400 });
   }
 
-  const data = await listCitiesAndEvents(parsed.data);
-  return NextResponse.json(data);
+  // Public catalogue only (no session read): cached in the Data Cache and at the CDN.
+  const data = await getPublicCitiesAndEvents(parsed.data);
+  return NextResponse.json(data, { headers: { "Cache-Control": PUBLIC_CDN_CACHE_CONTROL } });
 }

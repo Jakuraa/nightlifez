@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { invalidatePublicCatalog } from "@/lib/publicCatalog";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { getEventDetail } from "@/lib/repository";
@@ -28,6 +29,7 @@ export async function POST(
       email: session.user!.email,
       role: session.roles[0] ?? "organiser_owner"
     });
+    invalidatePublicCatalog();
     return NextResponse.json({ event }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not duplicate event";

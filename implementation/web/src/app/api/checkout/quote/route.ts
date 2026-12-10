@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { calculatePriceBreakdown } from "@nightlifez/shared";
 import { getPassSpotsLeft } from "@/lib/communityModulesService";
-import { expireStaleUpiBookings } from "@/lib/organiserPaymentService";
+import { getLapsedHeldQuantities } from "@/lib/holdExpiry";
 import { getEventDetail } from "@/lib/repository";
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -12,7 +12,8 @@ const NO_STORE = { "Cache-Control": "no-store" };
  *   quantity (and promo code), with the same pricing the booking will use.
  * GET /api/checkout/quote?planId=…
  *   Spots left on an Exclusive Access plan (null when the plan has no limit).
- * Read-only.
+ * Read-only and polled (every 15s per open picker), so it never writes: holds that have
+ * lapsed but not been swept yet are added back to "remaining" instead of being expired here.
  */
 export async function GET(request: Request) {
   const sp = new URL(request.url).searchParams;
@@ -24,11 +25,15 @@ export async function GET(request: Request) {
   }
   const eventSlug = sp.get("eventSlug")?.trim() ?? "";
   if (!eventSlug) return NextResponse.json({ error: "eventSlug or planId is required." }, { status: 400, headers: NO_STORE });
-  await expireStaleUpiBookings();
-  const detail = await getEventDetail(eventSlug);
+  const [detail, lapsed] = await Promise.all([getEventDetail(eventSlug), getLapsedHeldQuantities(eventSlug)]);
   if (!detail) return NextResponse.json({ error: "Event not found." }, { status: 404, headers: NO_STORE });
   const { event } = detail;
-  const tiers = event.tiers.map((t) => ({ id: t.id, remaining: t.remainingQuota, maxPerOrder: t.maxPerOrder, priceInr: t.priceInr }));
+  const tiers = event.tiers.map((t) => ({
+    id: t.id,
+    remaining: t.remainingQuota + (lapsed.get(t.id) ?? 0),
+    maxPerOrder: t.maxPerOrder,
+    priceInr: t.priceInr
+  }));
   const tierId = sp.get("tierId")?.trim() ?? "";
   const quantity = Math.floor(Number(sp.get("quantity") ?? 0));
   const tier = event.tiers.find((t) => t.id === tierId);

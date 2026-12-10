@@ -13,6 +13,7 @@ import {
   parseCheckoutPayVariant,
   passCheckoutState
 } from "@nightlifez/shared";
+import { runHoldExpirySweep } from "../src/lib/holdExpiry.ts";
 import { getMemoryStore } from "../src/lib/memoryStore.ts";
 import { createDemoBooking, listCitiesAndEvents } from "../src/lib/repository.ts";
 import { expireStaleUpiBookings, upsertOrganiserPaymentProfile } from "../src/lib/organiserPaymentService.ts";
@@ -220,8 +221,13 @@ test("ticket: reject shows the reason and returns the stock; an unpaid hold expi
   assert.equal(storeTier(ctx.event.id, ctx.tier.id).remainingQuota, before - 2);
   getMemoryStore().bookings.find((b) => b.id === unpaid.id)!.paymentExpiresAt = new Date(Date.now() - 1000).toISOString();
   const expired = (await getCheckoutView("ticket", unpaid.id, viewer("usr-linear-3")))!.view;
-  assert.equal(expired.state, "EXPIRED");
-  assert.equal(storeTier(ctx.event.id, ctx.tier.id).remainingQuota, before, "expiry releases the stock");
+  assert.equal(expired.state, "EXPIRED", "the poll shows expiry at once");
+  // The poll is read-only now: the stock comes back when the cron sweep (or the next
+  // reservation) runs, not as a side effect of the buyer's poll.
+  assert.equal(getMemoryStore().bookings.find((b) => b.id === unpaid.id)!.status, "AWAITING_PAYMENT_VERIFICATION", "poll did not write");
+  assert.equal(storeTier(ctx.event.id, ctx.tier.id).remainingQuota, before - 2);
+  await runHoldExpirySweep();
+  assert.equal(storeTier(ctx.event.id, ctx.tier.id).remainingQuota, before, "expiry sweep releases the stock");
 });
 
 test("pass: a 30-minute spot hold, I've paid → waiting, Confirm → pass QR; capacity is never exceeded", async () => {

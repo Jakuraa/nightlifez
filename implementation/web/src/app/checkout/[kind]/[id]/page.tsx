@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { CheckoutFlow } from "@/components/checkout/CheckoutFlow";
 import { parseCheckoutKind } from "@/lib/checkoutService";
-import { listCitiesAndEvents } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ kind:
   const { kind: rawKind, id } = await params;
   const kind = parseCheckoutKind(rawKind);
   if (!kind) notFound();
-  const list = await listCitiesAndEvents();
+  const list = await getPublicCitiesAndEvents();
   return (
     <div className="min-h-screen bg-[#f7f6fc]">
       <AppHeader cities={list.cities} />

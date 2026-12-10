@@ -2,7 +2,8 @@ import Link from "next/link";
 import { AppHeader } from "@/components/AppHeader";
 import { ArtistCard, EmptyState } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
-import { listArtists, listCitiesAndEvents } from "@/lib/repository";
+import { listArtists } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export default async function SearchPage({
   const scope = sp.type === "events" || sp.type === "artists" ? sp.type : "all";
 
   const [{ cities, events }, artists] = await Promise.all([
-    listCitiesAndEvents({ q, city }),
+    getPublicCitiesAndEvents({ q, city }),
     listArtists(city)
   ]);
 
