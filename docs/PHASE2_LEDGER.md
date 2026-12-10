@@ -144,7 +144,42 @@ export audits), 055bd27 (feature), 1b688c7 (docs). Schema `nlz-2026-12-09-r2-crm
 - **Metrics:** 14 metrics plus segments, each defined in spec §10. Null means unavailable,
   which is distinct from 0.
 
+### Fluid Active CPU audit: branch `perf/fluid-active-cpu-audit` off main 9178645 (2026-12-10)
+
+Full write-up in `docs/FLUID_CPU_AUDIT.md`.
+
+- **Production down.** `nightlifez.com` returns 402 `DEPLOYMENT_DISABLED`, and the push status
+  reads "Account is blocked". This is the Hobby usage block. No Preview could be built.
+- **7-day route ranking: unavailable.** Vercel metrics need Observability Plus
+  (`payment_required`), Hobby keeps runtime logs for only 1 hour (0 records), and usage
+  returns 404. The ranking was derived from code plus measured CPU per request instead:
+  1. checkout waiting poll
+  2. quote poll
+  3. `/api/locations` (70 ms CPU per call)
+  4. full-catalogue read on every public page
+  5. `GET /api/bookings`
+  6. middleware on static assets
+- **Fixed:**
+  - Waiting poll: 10 s → 30 s backoff, pauses on hidden tabs, 30-minute budget.
+  - Polls are read-only (lapsed holds derived at read time). Cron `/api/cron/expire-holds`
+    runs every 5 minutes behind `CRON_SECRET`.
+  - Public catalogue: Data Cache plus CDN for 60 s, tag-invalidated on changes.
+  - Bounded public SQL (`LIMIT 500`).
+  - Wallet lookup by id.
+  - Middleware matcher.
+  - The e2e hold-timer fix was already on main (273caea).
+- **Measured** (local production build, CPU per request):
+  - locations 70.2 → 7.6 ms
+  - api/events 5.0 → 3.45 ms
+  - checkout poll 10.3 → 8.45 ms
+  - per 30-minute wait, checkout poll CPU −86%, with 0 DB writes
+- **Tests:** unit 185 (169 pass / 16 skip), with PG 219 (217 pass / 2 skip), build passes.
+
 ## Blockers needing the owner
+
+0. **Vercel account blocked (production 402).** Upgrade to Pro or wait for the reset. Then set
+   `CRON_SECRET`. A `*/5` cron may be refused on Hobby (unverified); see
+   `docs/FLUID_CPU_AUDIT.md` §5.
 
 1. **Spec OPEN items (owner):** `docs/PHASE2_MASTER_SPEC.md`. Workstreams B–H still need
    detail before their releases start. Two A-items are open: customer merge/split, and a
