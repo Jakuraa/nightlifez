@@ -8,6 +8,19 @@ async function run() {
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    // Cached (ISR) public pages leave `next start` with "s-maxage=60, stale-while-revalidate=...".
+    // On Vercel the CDN consumes s-maxage and the browser gets "public, max-age=0,
+    // must-revalidate", so a revisit asks the (revalidated) CDN. Chrome under `next start` would
+    // instead show its own stale copy, e.g. /o/<org> without an event published a moment ago.
+    // Give every HTML document the header the browser gets in production (routing also turns
+    // off Playwright's HTTP cache for this context).
+    await context.route("**/*", async (route) => {
+      if (route.request().resourceType() !== "document") return route.fallback();
+      const response = await route.fetch();
+      const headers = response.headers();
+      if (/s-maxage/i.test(headers["cache-control"] ?? "")) headers["cache-control"] = "public, max-age=0, must-revalidate";
+      return route.fulfill({ response, headers });
+    });
     const page = await context.newPage();
 
     // 1. Public Storefront /o/nightlifez-originals (desktop & mobile responsive check)
@@ -33,7 +46,11 @@ async function run() {
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     const syntheticOtp = await page.getByTestId("preview-synthetic-otp").innerText();
     await page.locator("#nlz-otp-input").fill(syntheticOtp.trim());
+    // Wait for the verify response itself: "Meera Nair" is also listed in the preview QA
+    // directory on /account, so waiting for the text alone can navigate away before sign-in.
+    const verified = page.waitForResponse((r) => r.url().endsWith("/api/auth/otp/verify") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Verify & Continue", exact: true }).click();
+    assert.equal((await verified).status(), 200, "organiser OTP verify succeeds");
     await page.getByText(/Meera Nair/i).waitFor({ timeout: 8000 });
 
     // 3. Organiser portal: Storefront tab, Duplication, Approval-required event + Question Builder
