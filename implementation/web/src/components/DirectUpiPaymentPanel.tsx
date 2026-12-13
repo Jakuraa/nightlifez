@@ -12,6 +12,7 @@ import {
   buildP2mAndroidIntentUrl,
   fallbackUrlFor,
   isFirefoxAndroidUserAgent,
+  reportUpiLaunchDiagnostic,
   UPI_APP_UNAVAILABLE_HASH
 } from "@/lib/upiLaunch";
 import {
@@ -126,6 +127,7 @@ export function DirectUpiPaymentPanel({
       setP2mLaunching(false);
       setP2mFallbackReason("NO_APP");
       setP2mReturned(false);
+      reportUpiLaunchDiagnostic(p2mIntent?.diagnostics, "NO_APP");
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
     };
     const onHide = () => {
@@ -148,6 +150,7 @@ export function DirectUpiPaymentPanel({
         p2mLaunchingRef.current = false;
         setP2mLaunching(false);
         setP2mReturned(true);
+        reportUpiLaunchDiagnostic(p2mIntent?.diagnostics, "RETURNED_TO_BROWSER");
         utrInputRef.current?.focus();
       }
     };
@@ -164,7 +167,7 @@ export function DirectUpiPaymentPanel({
         p2mTimerRef.current = null;
       }
     };
-  }, []);
+  }, [p2mIntent?.diagnostics]);
 
   function handleP2mLaunch() {
     if (!p2mIntent?.upiPayUri || p2mLaunchingRef.current) return;
@@ -180,8 +183,10 @@ export function DirectUpiPaymentPanel({
         p2mLaunchingRef.current = false;
         setP2mLaunching(false);
         setP2mFallbackReason("BLOCKED");
+        reportUpiLaunchDiagnostic(p2mIntent?.diagnostics, "BLOCKED");
       }
     }, 2200);
+    reportUpiLaunchDiagnostic(p2mIntent?.diagnostics, "LAUNCH_ATTEMPTED");
     const launchTarget = buildP2mAndroidIntentUrl(
       p2mIntent.upiPayUri,
       fallbackUrlFor(window.location.href, UPI_APP_UNAVAILABLE_HASH),

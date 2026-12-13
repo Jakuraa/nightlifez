@@ -27,6 +27,7 @@ export async function POST(
       amountInr: result.booking.advanceInr,
       referenceCode: result.booking.referenceCode,
       payable: result.booking.advanceInr > 0 && result.booking.paymentStatus === "PENDING",
+      bookingCategory: "TRIP_ADVANCE",
       userAgent: request.headers.get("user-agent"),
       viewerUserId: session.user?.id ?? null
     });

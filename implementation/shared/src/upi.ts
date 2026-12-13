@@ -57,10 +57,21 @@ export const UPI_REFERENCE_REGEX = /^[A-Z0-9][A-Z0-9-]{3,34}$/;
 
 export const UPI_NOTE_PREFIX = "NIGHTLIFEZ";
 
+/** Base UPI parameters without transaction note (used by description-free one-tap experiment). */
+export const UPI_BASE_ALLOWED_PARAMS = ["pa", "pn", "am", "cu"] as const;
+export type UpiBaseParamKey = (typeof UPI_BASE_ALLOWED_PARAMS)[number];
+
 /** The only query parameters a NIGHTLIFEZ UPI request may contain, in emission order. */
 export const UPI_ALLOWED_PARAMS = ["pa", "pn", "am", "cu", "tn"] as const;
 export type UpiParamKey = (typeof UPI_ALLOWED_PARAMS)[number];
-export type UpiPaymentParams = Record<UpiParamKey, string>;
+export interface UpiPaymentParams {
+  pa: string;
+  pn: string;
+  am: string;
+  cu: "INR";
+  tn?: string;
+}
+export type UpiPaymentParamsWithNote = Required<UpiPaymentParams>;
 
 export type UpiPaymentRequestErrorCode =
   | "INVALID_VPA"
@@ -87,8 +98,17 @@ export interface UpiPaymentRequestInput {
   payeeName: string;
   /** Exact payable amount in INR (rupees, up to 2 decimals). */
   amountInr: number;
-  /** Unique booking / order reference; carried in the transaction note. */
+  /** Unique booking / order reference; carried in the transaction note unless omitted by experiment. */
   referenceCode: string;
+}
+
+export interface UpiPaymentRequestOptions {
+  /**
+   * Controlled experiment (`UPI_ONE_TAP_OMIT_TRANSACTION_NOTE`): when true, omit `tn`
+   * completely from `params`, `query`, and `uri` while still validating `referenceCode`
+   * and preserving `pa`, `pn`, `am`, and `cu=INR`.
+   */
+  omitTransactionNote?: boolean;
 }
 
 export interface UpiPaymentRequest {
@@ -99,6 +119,10 @@ export interface UpiPaymentRequest {
   params: Readonly<UpiPaymentParams>;
   amountInr: number;
   referenceCode: string;
+}
+
+export interface UpiPaymentRequestWithNote extends UpiPaymentRequest {
+  params: Readonly<UpiPaymentParamsWithNote>;
 }
 
 export function isValidUpiVpa(vpa: string | null | undefined): boolean {
@@ -156,11 +180,28 @@ function encodeUpiComponent(value: string): string {
   return encodeURIComponent(value).replace(/%40/g, "@");
 }
 
+/** Formats the standard NIGHTLIFEZ UPI transaction note (`tn`) from an uppercase reference code. */
+export function formatUpiTransactionNote(referenceCode: string): string {
+  return `${UPI_NOTE_PREFIX} ${referenceCode}`.slice(0, UPI_NOTE_MAX_LENGTH);
+}
+
 /**
  * Builds the single validated UPI payment request for a payment attempt.
  * Throws `UpiPaymentRequestError` rather than ever emitting a malformed or altered request.
  */
-export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymentRequest {
+export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymentRequestWithNote;
+export function buildUpiPaymentRequest(
+  input: UpiPaymentRequestInput,
+  options: { omitTransactionNote: false }
+): UpiPaymentRequestWithNote;
+export function buildUpiPaymentRequest(
+  input: UpiPaymentRequestInput,
+  options?: UpiPaymentRequestOptions
+): UpiPaymentRequest;
+export function buildUpiPaymentRequest(
+  input: UpiPaymentRequestInput,
+  options?: UpiPaymentRequestOptions
+): UpiPaymentRequest {
   const pa = String(input.upiId ?? "").trim();
   if (!isValidUpiVpa(pa)) {
     throw new UpiPaymentRequestError("INVALID_VPA", "Invalid organiser UPI ID.");
@@ -183,10 +224,14 @@ export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymen
       "Payment reference must be 4–35 uppercase letters, digits or hyphens."
     );
   }
-  const tn = `${UPI_NOTE_PREFIX} ${referenceCode}`.slice(0, UPI_NOTE_MAX_LENGTH);
 
-  const params: UpiPaymentParams = { pa, pn, am, cu: "INR", tn };
-  const query = `?${UPI_ALLOWED_PARAMS.map((k) => `${k}=${encodeUpiComponent(params[k])}`).join("&")}`;
+  const omitTn = Boolean(options?.omitTransactionNote);
+  const params: UpiPaymentParams = omitTn
+    ? { pa, pn, am, cu: "INR" }
+    : { pa, pn, am, cu: "INR", tn: formatUpiTransactionNote(referenceCode) };
+
+  const keys = omitTn ? UPI_BASE_ALLOWED_PARAMS : UPI_ALLOWED_PARAMS;
+  const query = `?${keys.map((k) => `${k}=${encodeUpiComponent(params[k]!)}`).join("&")}`;
 
   return {
     uri: `upi://pay${query}`,
@@ -194,6 +239,35 @@ export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymen
     params: Object.freeze({ ...params }),
     amountInr: input.amountInr,
     referenceCode
+  };
+}
+
+export interface CanonicalUpiCheckoutPayloads {
+  /** Canonical QR payload (always retains `pa, pn, am, cu, tn`). */
+  qrRequest: UpiPaymentRequestWithNote;
+  /** Canonical Android one-tap intent payload (omits `tn` only when `omitIntentTransactionNote` is true). */
+  intentRequest: UpiPaymentRequest;
+  omitIntentTransactionNote: boolean;
+}
+
+/**
+ * Derives both the QR payment request and the Android app-launch intent request from the
+ * single shared canonical `buildUpiPaymentRequest` builder. The only intended difference
+ * when `omitIntentTransactionNote` is enabled is complete omission of `tn` from `intentRequest`.
+ */
+export function buildCanonicalUpiCheckoutPayloads(
+  input: UpiPaymentRequestInput,
+  options?: { omitIntentTransactionNote?: boolean }
+): CanonicalUpiCheckoutPayloads {
+  const qrRequest = buildUpiPaymentRequest(input);
+  const omitIntentTransactionNote = Boolean(options?.omitIntentTransactionNote);
+  const intentRequest = omitIntentTransactionNote
+    ? buildUpiPaymentRequest(input, { omitTransactionNote: true })
+    : qrRequest;
+  return {
+    qrRequest,
+    intentRequest,
+    omitIntentTransactionNote
   };
 }
 

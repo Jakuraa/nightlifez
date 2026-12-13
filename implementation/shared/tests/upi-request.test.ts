@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import {
   UPI_ALLOWED_PARAMS,
   UPI_APP_SCHEME_PREFIX,
+  UPI_BASE_ALLOWED_PARAMS,
   UPI_P2P_MAX_AMOUNT_INR,
   UpiPaymentRequestError,
+  buildCanonicalUpiCheckoutPayloads,
   buildUpiAppDeepLink,
   buildUpiPaymentRequest,
   buildUpiPaymentUri,
   formatUpiAmount,
+  formatUpiTransactionNote,
   parseUpiPaymentUri,
   sanitizeUpiPayeeName,
   upsertOrganiserPaymentProfileSchema,
@@ -218,4 +221,61 @@ test("organiser payment profile schema rejects payee names that cannot form a UP
   assert.equal(upsertOrganiserPaymentProfileSchema.safeParse({ ...base, payeeDisplayName: "Afterdark Events" }).success, true);
   assert.equal(upsertOrganiserPaymentProfileSchema.safeParse({ ...base, payeeDisplayName: "##" }).success, false);
   assert.equal(upsertOrganiserPaymentProfileSchema.safeParse({ ...base, payeeDisplayName: "नाइटलाइफ़" }).success, false);
+});
+
+test("description-free experiment: omitTransactionNote omits tn completely while preserving pa, pn, am, cu and reference validation", () => {
+  const falcorInput = {
+    upiId: "biz.falcorco354@fbl",
+    payeeName: "FALCOR COMMERCIAL PRIVATE LIMITED",
+    amountInr: 1,
+    referenceCode: "MEM-AFE91A"
+  };
+
+  const baseline = buildUpiPaymentRequest(falcorInput);
+  assert.equal(
+    baseline.uri,
+    "upi://pay?pa=biz.falcorco354@fbl&pn=FALCOR%20COMMERCIAL%20PRIVATE%20LIMITED&am=1.00&cu=INR&tn=NIGHTLIFEZ%20MEM-AFE91A"
+  );
+  assert.equal(baseline.params.tn, formatUpiTransactionNote("MEM-AFE91A"));
+
+  const exp = buildUpiPaymentRequest(falcorInput, { omitTransactionNote: true });
+  assert.equal(
+    exp.uri,
+    "upi://pay?pa=biz.falcorco354@fbl&pn=FALCOR%20COMMERCIAL%20PRIVATE%20LIMITED&am=1.00&cu=INR"
+  );
+  assert.deepEqual(Object.keys(exp.params), [...UPI_BASE_ALLOWED_PARAMS]);
+  assert.equal("tn" in exp.params, false, "tn property must be absent from params object");
+  assert.equal(new URL(exp.uri).searchParams.has("tn"), false, "tn must not appear in query string");
+  assert.doesNotMatch(exp.uri, /(?:^|[?&])tn=/i, "must never emit tn=, tn=null, or empty tn");
+  assert.doesNotMatch(exp.uri, /\+/, "RFC 3986 encoding uses %20, never '+'");
+  assert.equal(exp.params.pa, baseline.params.pa);
+  assert.equal(exp.params.pn, baseline.params.pn);
+  assert.equal(exp.params.am, baseline.params.am);
+  assert.equal(exp.params.cu, "INR");
+  assert.equal(exp.amountInr, baseline.amountInr);
+  assert.equal(exp.referenceCode, "MEM-AFE91A");
+
+  const parsed = parseUpiPaymentUri(exp.uri);
+  assert.deepEqual(Object.keys(parsed), ["pa", "pn", "am", "cu"]);
+  assert.equal(parsed.pa, "biz.falcorco354@fbl");
+  assert.equal(parsed.pn, "FALCOR COMMERCIAL PRIVATE LIMITED");
+  assert.equal(parsed.am, "1.00");
+  assert.equal(parsed.cu, "INR");
+
+  // Still validates referenceCode even when tn is omitted
+  assertUpiError(() => buildUpiPaymentRequest({ ...falcorInput, referenceCode: "bad ref" }, { omitTransactionNote: true }), "INVALID_REFERENCE");
+
+  // Shared canonical payload helper derives both QR (with tn) and intent (without tn when enabled)
+  const canonicalBaseline = buildCanonicalUpiCheckoutPayloads(falcorInput, { omitIntentTransactionNote: false });
+  assert.equal(canonicalBaseline.qrRequest.uri, baseline.uri);
+  assert.equal(canonicalBaseline.intentRequest.uri, baseline.uri);
+
+  const canonicalExperiment = buildCanonicalUpiCheckoutPayloads(falcorInput, { omitIntentTransactionNote: true });
+  assert.equal(canonicalExperiment.qrRequest.uri, baseline.uri);
+  assert.equal(canonicalExperiment.intentRequest.uri, exp.uri);
+  assert.equal(canonicalExperiment.qrRequest.params.pa, canonicalExperiment.intentRequest.params.pa);
+  assert.equal(canonicalExperiment.qrRequest.params.pn, canonicalExperiment.intentRequest.params.pn);
+  assert.equal(canonicalExperiment.qrRequest.params.am, canonicalExperiment.intentRequest.params.am);
+  assert.equal(canonicalExperiment.qrRequest.params.cu, canonicalExperiment.intentRequest.params.cu);
+  assert.equal(canonicalExperiment.qrRequest.referenceCode, canonicalExperiment.intentRequest.referenceCode);
 });
