@@ -57,6 +57,10 @@ export const UPI_REFERENCE_REGEX = /^[A-Z0-9][A-Z0-9-]{3,34}$/;
 
 export const UPI_NOTE_PREFIX = "NIGHTLIFEZ";
 
+/** Payee-only UPI intent parameter (manual amount entry inside payer app). */
+export const UPI_PAYEE_ONLY_ALLOWED_PARAMS = ["pa"] as const;
+export type UpiPayeeOnlyParamKey = (typeof UPI_PAYEE_ONLY_ALLOWED_PARAMS)[number];
+
 /** Base UPI parameters without transaction note (used by description-free one-tap experiment). */
 export const UPI_BASE_ALLOWED_PARAMS = ["pa", "pn", "am", "cu"] as const;
 export type UpiBaseParamKey = (typeof UPI_BASE_ALLOWED_PARAMS)[number];
@@ -123,6 +127,15 @@ export interface UpiPaymentRequest {
 
 export interface UpiPaymentRequestWithNote extends UpiPaymentRequest {
   params: Readonly<UpiPaymentParamsWithNote>;
+}
+
+export interface UpiPayeeOnlyIntentRequest {
+  /** Payee-only `upi://pay?pa=<vpa>` URI (never includes `am`, `tn`, `tr`, `mc`, `mode`, or `purpose`). */
+  uri: string;
+  query: string;
+  params: Readonly<{ pa: string }>;
+  amountInr: number;
+  referenceCode: string;
 }
 
 export function isValidUpiVpa(vpa: string | null | undefined): boolean {
@@ -248,6 +261,47 @@ export interface CanonicalUpiCheckoutPayloads {
   /** Canonical Android one-tap intent payload (omits `tn` only when `omitIntentTransactionNote` is true). */
   intentRequest: UpiPaymentRequest;
   omitIntentTransactionNote: boolean;
+}
+
+/**
+ * Builds a validated payee-only UPI launch request (`upi://pay?pa=<vpa>`).
+ * Validates VPA, payee display name, payable amount, and reference server-side
+ * so invalid profiles or non-payable amounts fail closed, while omitting `am`,
+ * `pn`, `cu`, `tn`, `tr`, `mc`, `mode`, and `purpose` from the emitted URI.
+ */
+export function buildUpiPayeeOnlyIntentRequest(input: UpiPaymentRequestInput): UpiPayeeOnlyIntentRequest {
+  const pa = String(input.upiId ?? "").trim();
+  if (!isValidUpiVpa(pa)) {
+    throw new UpiPaymentRequestError("INVALID_VPA", "Invalid organiser UPI ID.");
+  }
+
+  const pn = sanitizeUpiPayeeName(input.payeeName);
+  if (pn.replace(/[^A-Za-z0-9]/g, "").length < 2) {
+    throw new UpiPaymentRequestError(
+      "MISSING_PAYEE_NAME",
+      "Organiser UPI payee (beneficiary) name is missing or invalid."
+    );
+  }
+
+  // Validate server amount and booking reference even though neither is emitted in the payee-only URI.
+  formatUpiAmount(input.amountInr);
+
+  const referenceCode = String(input.referenceCode ?? "").trim().toUpperCase();
+  if (!UPI_REFERENCE_REGEX.test(referenceCode)) {
+    throw new UpiPaymentRequestError(
+      "INVALID_REFERENCE",
+      "Payment reference must be 4–35 uppercase letters, digits or hyphens."
+    );
+  }
+
+  const query = `?pa=${encodeUpiComponent(pa)}`;
+  return {
+    uri: `upi://pay${query}`,
+    query,
+    params: Object.freeze({ pa }),
+    amountInr: input.amountInr,
+    referenceCode
+  };
 }
 
 /**

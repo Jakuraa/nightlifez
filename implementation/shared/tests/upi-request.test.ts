@@ -5,9 +5,11 @@ import {
   UPI_APP_SCHEME_PREFIX,
   UPI_BASE_ALLOWED_PARAMS,
   UPI_P2P_MAX_AMOUNT_INR,
+  UPI_PAYEE_ONLY_ALLOWED_PARAMS,
   UpiPaymentRequestError,
   buildCanonicalUpiCheckoutPayloads,
   buildUpiAppDeepLink,
+  buildUpiPayeeOnlyIntentRequest,
   buildUpiPaymentRequest,
   buildUpiPaymentUri,
   formatUpiAmount,
@@ -278,4 +280,33 @@ test("description-free experiment: omitTransactionNote omits tn completely while
   assert.equal(canonicalExperiment.qrRequest.params.am, canonicalExperiment.intentRequest.params.am);
   assert.equal(canonicalExperiment.qrRequest.params.cu, canonicalExperiment.intentRequest.params.cu);
   assert.equal(canonicalExperiment.qrRequest.referenceCode, canonicalExperiment.intentRequest.referenceCode);
+});
+
+test("payee-only UPI intent emits only pa=<vpa> with no am, tn, tr, mc, mode, purpose, or empty params", () => {
+  const input = {
+    upiId: "biz.falcorco354@fbl",
+    payeeName: "FALCOR COMMERCIAL PRIVATE LIMITED",
+    amountInr: 1,
+    referenceCode: "MEM-087E46"
+  };
+
+  const req = buildUpiPayeeOnlyIntentRequest(input);
+  assert.equal(req.uri, "upi://pay?pa=biz.falcorco354@fbl");
+  assert.equal(req.query, "?pa=biz.falcorco354@fbl");
+  assert.deepEqual(Object.keys(req.params), [...UPI_PAYEE_ONLY_ALLOWED_PARAMS]);
+  assert.equal(req.params.pa, "biz.falcorco354@fbl");
+  assert.equal(req.amountInr, 1);
+  assert.equal(req.referenceCode, "MEM-087E46");
+
+  const parsed = parseUpiPaymentUri(req.uri);
+  assert.deepEqual(Object.keys(parsed), ["pa"]);
+  for (const forbidden of ["am", "pn", "cu", "tn", "tr", "mc", "mode", "purpose"]) {
+    assert.equal(forbidden in parsed, false, `must not emit ${forbidden}`);
+  }
+  assert.doesNotMatch(req.uri, /=&|&$/);
+
+  assertUpiError(() => buildUpiPayeeOnlyIntentRequest({ ...input, upiId: "bad-vpa" }), "INVALID_VPA");
+  assertUpiError(() => buildUpiPayeeOnlyIntentRequest({ ...input, payeeName: "#" }), "MISSING_PAYEE_NAME");
+  assertUpiError(() => buildUpiPayeeOnlyIntentRequest({ ...input, amountInr: 0 }), "INVALID_AMOUNT");
+  assertUpiError(() => buildUpiPayeeOnlyIntentRequest({ ...input, referenceCode: "bad ref" }), "INVALID_REFERENCE");
 });

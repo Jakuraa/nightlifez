@@ -6,8 +6,8 @@ import jsQR from "jsqr";
 import { PNG } from "pngjs";
 import {
   UPI_ALLOWED_PARAMS,
-  UPI_BASE_ALLOWED_PARAMS,
-  buildCanonicalUpiCheckoutPayloads,
+  UPI_PAYEE_ONLY_ALLOWED_PARAMS,
+  buildUpiPayeeOnlyIntentRequest,
   buildUpiPaymentRequest,
   parseUpiP2mIntentUri,
   parseUpiPaymentUri
@@ -18,9 +18,14 @@ import {
   createMembershipPlan,
   createMembershipRequest,
   createTripBookingRequest,
-  createTripListing
+  createTripListing,
+  decideMembershipPayment,
+  decideTripAdvancePayment,
+  submitMembershipUpiClaim,
+  submitTripAdvanceUpiClaim
 } from "../src/lib/communityModulesService.ts";
 import {
+  submitAttendeeUpiClaim,
   upsertOrganiserPaymentProfile,
   verifyOrganiserUpiPayment
 } from "../src/lib/organiserPaymentService.ts";
@@ -28,12 +33,9 @@ import { createServerPaymentOrder, getPaymentOrderInstructions } from "../src/li
 import { createDemoBooking, listCitiesAndEvents } from "../src/lib/repository.ts";
 import { buildP2mAndroidIntentUrl, fallbackUrlFor, UPI_APP_UNAVAILABLE_HASH } from "../src/lib/upiLaunch.ts";
 import { upiLaunchDiagnosticSchema } from "../src/lib/upiIntentDiagnostics.ts";
-import {
-  evaluateOrgP2mIntentCheckout,
-  isUpiOneTapOmitTransactionNoteEnabled
-} from "../src/lib/upiP2mIntentService.ts";
+import { evaluateOrgP2mIntentCheckout } from "../src/lib/upiP2mIntentService.ts";
 
-const OWNER = { id: "usr_desc_exp_owner", email: "owner@falcor.test", role: "organiser_owner" };
+const OWNER = { id: "usr_payee_only_owner", email: "owner@falcor.test", role: "organiser_owner" };
 const FALCOR_VPA = "biz.falcorco354@fbl";
 const FALCOR_PAYEE = "FALCOR COMMERCIAL PRIVATE LIMITED";
 const ANDROID_CHROME_UA =
@@ -64,23 +66,13 @@ async function withFalcorUpi<T>(orgId: string, fn: () => Promise<T>): Promise<T>
   }
 }
 
-test("UPI_ONE_TAP_OMIT_TRANSACTION_NOTE defaults ON (description-free) and rolls back cleanly with false/0", () => {
-  assert.equal(isUpiOneTapOmitTransactionNoteEnabled({}), true);
-  assert.equal(isUpiOneTapOmitTransactionNoteEnabled({ UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "" }), true);
-  assert.equal(isUpiOneTapOmitTransactionNoteEnabled({ UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "true" }), true);
-  assert.equal(isUpiOneTapOmitTransactionNoteEnabled({ UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: " 1 " }), true);
-  assert.equal(isUpiOneTapOmitTransactionNoteEnabled({ UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "false" }), false);
-  assert.equal(isUpiOneTapOmitTransactionNoteEnabled({ UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: " 0 " }), false);
-});
-
-test("default description-free Android one-tap UPI omits tn completely while rollback switch restores tn and QR stays unchanged", async () => {
+test("payee-only Android one-tap UPI URI contains only pa, omits am/tn/tr/mc/mode/purpose, and preserves Android wrapper & QR", async () => {
   const orgId = "org-nightlifez-originals";
   await withFalcorUpi(orgId, async () => {
     const referenceCode = "MEM-087E46";
     const amountInr = 1;
 
-    // 1. Default behaviour (no omit flag set) -> description-free for all eligible customers
-    const defaultIntent = await evaluateOrgP2mIntentCheckout({
+    const intent = await evaluateOrgP2mIntentCheckout({
       organizationId: orgId,
       amountInr,
       referenceCode,
@@ -91,140 +83,130 @@ test("default description-free Android one-tap UPI omits tn completely while rol
       env: { UPI_ONE_TAP_INTENT_ENABLED: "true" },
       production: true
     });
-    assert.equal(defaultIntent.enabled, true);
-    assert.equal(defaultIntent.eligible, true);
-    assert.equal(defaultIntent.intentMode, "STANDARD_UPI");
-    assert.equal(defaultIntent.intentVariant, "STANDARD_UPI_NO_TN");
-    assert.equal(defaultIntent.mcc, null);
-    assert.equal(defaultIntent.signed, false);
-    assert.equal(
-      defaultIntent.upiPayUri,
-      "upi://pay?pa=biz.falcorco354@fbl&pn=FALCOR%20COMMERCIAL%20PRIVATE%20LIMITED&am=1.00&cu=INR"
-    );
-    assert.doesNotMatch(defaultIntent.upiPayUri!, /(?:^|[?&])tn=/i);
-    assert.doesNotMatch(defaultIntent.upiPayUri!, /null/i);
-    assert.doesNotMatch(defaultIntent.upiPayUri!, /\+/);
-    assert.doesNotMatch(defaultIntent.upiPayUri!, /%25/);
 
-    // 2. Rollback switch (UPI_ONE_TAP_OMIT_TRANSACTION_NOTE=false) -> restores baseline tn
-    const rollback = await evaluateOrgP2mIntentCheckout({
-      organizationId: orgId,
-      amountInr,
-      referenceCode,
-      payable: true,
-      bookingCategory: "EXCLUSIVE_ACCESS",
-      userAgent: ANDROID_CHROME_UA,
-      viewerUserId: "usr_ordinary_customer",
-      env: { UPI_ONE_TAP_INTENT_ENABLED: "true", UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "false" },
-      production: true
-    });
-    assert.equal(rollback.intentVariant, "STANDARD_UPI_BASELINE");
-    assert.equal(
-      rollback.upiPayUri,
-      "upi://pay?pa=biz.falcorco354@fbl&pn=FALCOR%20COMMERCIAL%20PRIVATE%20LIMITED&am=1.00&cu=INR&tn=NIGHTLIFEZ%20MEM-087E46"
-    );
+    assert.equal(intent.enabled, true);
+    assert.equal(intent.eligible, true);
+    assert.equal(intent.intentMode, "STANDARD_UPI");
+    assert.equal(intent.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
+    assert.equal(intent.mcc, null);
+    assert.equal(intent.signed, false);
+    assert.equal(intent.upiPayUri, "upi://pay?pa=biz.falcorco354@fbl");
+    assert.equal(intent.diagnostics?.amPresent, false);
+    assert.equal(intent.diagnostics?.tnPresent, false);
+    assert.equal(intent.diagnostics?.trPresent, false);
+    assert.equal(intent.diagnostics?.mcPresent, false);
 
-    const noTnParams = parseUpiPaymentUri(defaultIntent.upiPayUri!);
-    const baseParams = parseUpiPaymentUri(rollback.upiPayUri!);
-    assert.deepEqual(Object.keys(noTnParams), [...UPI_BASE_ALLOWED_PARAMS]);
-    assert.deepEqual(Object.keys(baseParams), [...UPI_ALLOWED_PARAMS]);
-    assert.equal(noTnParams.pa, baseParams.pa);
-    assert.equal(noTnParams.pn, baseParams.pn);
-    assert.equal(noTnParams.am, baseParams.am);
-    assert.equal(noTnParams.cu, "INR");
-    assert.equal("tn" in noTnParams, false);
-    assert.equal("tr" in noTnParams, false);
-    assert.equal("mc" in noTnParams, false);
+    // No prefilled amount, note, merchant, or empty query params
+    assert.doesNotMatch(intent.upiPayUri!, /(?:^|[?&])(?:am|pn|cu|tn|tr|mc|mode|purpose)=/i);
+    assert.doesNotMatch(intent.upiPayUri!, /=&|&$/);
+    assert.doesNotMatch(intent.upiPayUri!, /null/i);
 
-    // 3. Android intent wrapper preserves every parameter and omits tn
+    const parsed = parseUpiPaymentUri(intent.upiPayUri!);
+    assert.deepEqual(Object.keys(parsed), [...UPI_PAYEE_ONLY_ALLOWED_PARAMS]);
+    assert.equal(parsed.pa, FALCOR_VPA);
+
+    // Android intent wrapper preserves pa and browser fallback without adding forbidden params
     const fb = fallbackUrlFor("https://nightlifez.com/checkout/pass/mem_1", UPI_APP_UNAVAILABLE_HASH);
-    const wrappedDefault = buildP2mAndroidIntentUrl(defaultIntent.upiPayUri!, fb);
-    const wrappedRollback = buildP2mAndroidIntentUrl(rollback.upiPayUri!, fb);
-    assert.deepEqual(parseUpiP2mIntentUri(wrappedDefault), noTnParams);
-    assert.deepEqual(parseUpiP2mIntentUri(wrappedRollback), baseParams);
-    assert.doesNotMatch(wrappedDefault, /(?:^|[?&])tn=/i);
-    assert.equal(wrappedDefault.includes("package="), false);
-    assert.ok(wrappedDefault.includes(`S.browser_fallback_url=${encodeURIComponent(fb)};end`));
-
-    // 4. QR payload stays unchanged (still retains tn)
-    const canonical = buildCanonicalUpiCheckoutPayloads(
-      { upiId: FALCOR_VPA, payeeName: FALCOR_PAYEE, amountInr, referenceCode },
-      { omitIntentTransactionNote: true }
+    const wrapped = buildP2mAndroidIntentUrl(intent.upiPayUri!, fb);
+    assert.equal(
+      wrapped,
+      `intent://pay?pa=${FALCOR_VPA}#Intent;scheme=upi;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(fb)};end`
     );
-    const decodedQr = await decodeQr(canonical.qrRequest.uri);
+    assert.deepEqual(parseUpiP2mIntentUri(wrapped), { pa: FALCOR_VPA });
+    assert.equal(wrapped.includes("package="), false);
+
+    // QR payload stays completely unchanged (pa, pn, am, cu, tn)
+    const qrReq = buildUpiPaymentRequest({ upiId: FALCOR_VPA, payeeName: FALCOR_PAYEE, amountInr, referenceCode });
+    const decodedQr = await decodeQr(qrReq.uri);
     const qrParams = parseUpiPaymentUri(decodedQr);
-    assert.equal(qrParams.pa, noTnParams.pa);
-    assert.equal(qrParams.pn, noTnParams.pn);
-    assert.equal(qrParams.am, noTnParams.am);
-    assert.equal(qrParams.cu, noTnParams.cu);
+    assert.deepEqual(Object.keys(qrParams), [...UPI_ALLOWED_PARAMS]);
+    assert.equal(qrParams.pa, FALCOR_VPA);
+    assert.equal(qrParams.pn, FALCOR_PAYEE);
+    assert.equal(qrParams.am, "1.00");
+    assert.equal(qrParams.cu, "INR");
     assert.equal(qrParams.tn, `NIGHTLIFEZ ${referenceCode}`);
   });
 });
 
-test("all booking categories (Event, Exclusive Access, Community Trip, Payment Order) omit tn in one-tap UPI, keep QR & manual fallback unchanged, and issue tickets once", async () => {
+test("VPA is server-derived from authorised organiser profile and fails closed when disabled or invalid", async () => {
+  const orgId = "org-harbor-collective";
+  await upsertOrganiserPaymentProfile(orgId, { upiEnabled: false, upiId: null, payeeDisplayName: null }, OWNER);
+  const disabled = await evaluateOrgP2mIntentCheckout({
+    organizationId: orgId,
+    amountInr: 500,
+    referenceCode: "NLZ-NOAUTH1",
+    payable: true,
+    userAgent: ANDROID_CHROME_UA,
+    viewerUserId: "usr_test",
+    env: { UPI_ONE_TAP_INTENT_ENABLED: "true" },
+    production: true
+  });
+  assert.equal(disabled.eligible, false);
+  assert.equal(disabled.ineligibleReason, "MISSING_VPA");
+  assert.equal(disabled.upiPayUri, null);
+
+  // Even when a different VPA exists on another org, checkout uses only the booking's org profile
+  await withFalcorUpi(orgId, async () => {
+    const enabled = await evaluateOrgP2mIntentCheckout({
+      organizationId: orgId,
+      amountInr: 500,
+      referenceCode: "NLZ-AUTH01",
+      payable: true,
+      userAgent: ANDROID_CHROME_UA,
+      viewerUserId: "usr_test",
+      env: { UPI_ONE_TAP_INTENT_ENABLED: "true" },
+      production: true
+    });
+    assert.equal(enabled.eligible, true);
+    assert.equal(enabled.upiPayUri, `upi://pay?pa=${FALCOR_VPA}`);
+  });
+});
+
+test("all booking categories (Event, Exclusive Access, Community Trip, Payment Order) use payee-only one-tap UPI, keep amount on site, keep QR/manual unchanged, and reject underpayments", async () => {
   const orgId = "org-nightlifez-originals";
   const store = getMemoryStore();
   const { events } = await listCitiesAndEvents({}, { includeNonPublished: true });
-  const event = events.find((e) => e.organizationId === orgId && e.tiers.some((t) => t.remainingQuota >= 2 && t.priceInr > 0));
-  assert.ok(event, "Expected paid event with quota");
-  const tier = event.tiers.find((t) => t.remainingQuota >= 2 && t.priceInr > 0)!;
+  const event = events.find((e) => e.organizationId === orgId && e.tiers.some((t) => t.remainingQuota >= 2 && t.priceInr > 1));
+  assert.ok(event, "Expected paid event with price > ₹1 and quota");
+  const tier = event.tiers.find((t) => t.remainingQuota >= 2 && t.priceInr > 1)!;
 
   await withFalcorUpi(orgId, async () => {
     const prodEnv = { UPI_ONE_TAP_INTENT_ENABLED: "true" };
 
-    // A. Event ticket checkout (ordinary customer, no allowlist needed)
+    // A. Event ticket checkout
     const b1 = await createDemoBooking(
       {
         eventSlug: event.slug,
-        attendeeName: "Test Buyer One",
-        attendeeEmail: "buyer1@nightlifez.test",
+        attendeeName: "Payee Only Buyer",
+        attendeeEmail: "buyer@nightlifez.test",
         items: [{ tierId: tier.id, quantity: 1 }],
         paymentChannel: "ORGANISER_UPI",
-        idempotencyKey: `desc-default-evt-1-${Date.now()}`
+        idempotencyKey: `payee-only-evt-1-${Date.now()}`
       },
-      { userId: "usr_default_evt_1" }
+      { userId: "usr_payee_evt_1" }
     );
-    const b2 = await createDemoBooking(
-      {
-        eventSlug: event.slug,
-        attendeeName: "Test Buyer Two",
-        attendeeEmail: "buyer2@nightlifez.test",
-        items: [{ tierId: tier.id, quantity: 1 }],
-        paymentChannel: "ORGANISER_UPI",
-        idempotencyKey: `desc-default-evt-2-${Date.now()}`
-      },
-      { userId: "usr_default_evt_2" }
-    );
-    assert.notEqual(b1.referenceCode, b2.referenceCode, "booking references must be unique");
-
     const ticketCheckout = await getCheckoutView(
       "ticket",
       b1.id,
-      { userId: "usr_default_evt_1", phone: null },
+      { userId: "usr_payee_evt_1", phone: null },
       { userAgent: ANDROID_CHROME_UA, env: prodEnv }
     );
     assert.ok(ticketCheckout);
     assert.equal(ticketCheckout.view.state, "PAY");
+    assert.equal(ticketCheckout.view.amountInr, b1.totalInr, "server amount stays on CheckoutView");
     assert.equal(ticketCheckout.view.tickets.length, 0);
-    assert.equal(ticketCheckout.view.referenceCode, b1.referenceCode);
     assert.equal(ticketCheckout.view.payee?.upiId, FALCOR_VPA);
     assert.equal(ticketCheckout.view.payee?.payeeName, FALCOR_PAYEE);
-    assert.equal(ticketCheckout.view.p2mIntent?.intentVariant, "STANDARD_UPI_NO_TN");
-    assert.equal(ticketCheckout.view.p2mIntent?.diagnostics?.bookingCategory, "EVENT_TICKET");
-    assert.equal(ticketCheckout.view.p2mIntent?.diagnostics?.tnPresent, false);
+    assert.equal(ticketCheckout.view.p2mIntent?.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
+    assert.equal(ticketCheckout.view.p2mIntent?.upiPayUri, `upi://pay?pa=${FALCOR_VPA}`);
 
-    const evtIntentParams = parseUpiPaymentUri(ticketCheckout.view.p2mIntent!.upiPayUri!);
+    // QR payload unchanged for same booking
     const evtQrParams = parseUpiPaymentUri(ticketCheckout.view.payee!.qrPayload);
-    assert.deepEqual(Object.keys(evtIntentParams), [...UPI_BASE_ALLOWED_PARAMS]);
-    assert.equal(evtIntentParams.pa, evtQrParams.pa);
-    assert.equal(evtIntentParams.pn, evtQrParams.pn);
-    assert.equal(evtIntentParams.am, b1.totalInr.toFixed(2));
-    assert.equal(evtIntentParams.am, evtQrParams.am);
-    assert.equal(evtIntentParams.cu, "INR");
-    assert.equal("tn" in evtIntentParams, false);
-    assert.equal(evtQrParams.tn, `NIGHTLIFEZ ${b1.referenceCode}`, "QR payload remains unchanged");
+    assert.deepEqual(Object.keys(evtQrParams), [...UPI_ALLOWED_PARAMS]);
+    assert.equal(evtQrParams.am, b1.totalInr.toFixed(2));
+    assert.equal(evtQrParams.tn, `NIGHTLIFEZ ${b1.referenceCode}`);
 
-    // Payment order path for same event booking keeps QR payload unchanged
+    // Payment order keeps QR payload unchanged
     const order = await createServerPaymentOrder({
       bookingId: b1.id,
       organizationId: orgId,
@@ -235,10 +217,40 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
     assert.equal(order.upiIntentUri, orderInstructions?.qrPayload);
     assert.equal(order.upiIntentUri, ticketCheckout.view.payee?.qrPayload);
 
-    // Exactly-once ticket issuance only after organiser verification
+    // Underpayment on claim & organiser verification is strictly rejected with 0 tickets issued
+    const underpaidAmount = Math.max(1, b1.totalInr - 1);
+    await assert.rejects(
+      () =>
+        submitAttendeeUpiClaim(
+          b1.id,
+          { claimedPaid: true, transactionRef: "712345678901", expectedAmountInr: underpaidAmount },
+          "usr_payee_evt_1"
+        ),
+      /Amount mismatch/
+    );
+    assert.equal(store.tickets.filter((t) => t.bookingId === b1.id).length, 0);
+
+    await submitAttendeeUpiClaim(
+      b1.id,
+      { claimedPaid: true, transactionRef: "712345678901", expectedAmountInr: b1.totalInr },
+      "usr_payee_evt_1"
+    );
+    assert.equal(store.tickets.filter((t) => t.bookingId === b1.id).length, 0, "UTR submission never issues tickets");
+
+    await assert.rejects(
+      () =>
+        verifyOrganiserUpiPayment(
+          b1.id,
+          { decision: "APPROVE", expectedAmountInr: underpaidAmount, expectedReferenceCode: b1.referenceCode },
+          OWNER
+        ),
+      /amount mismatch/i
+    );
+    assert.equal(store.tickets.filter((t) => t.bookingId === b1.id).length, 0, "underpayment never issues tickets");
+
     await verifyOrganiserUpiPayment(
       b1.id,
-      { decision: "APPROVE", expectedAmountInr: b1.totalInr },
+      { decision: "APPROVE", expectedAmountInr: b1.totalInr, expectedReferenceCode: b1.referenceCode },
       OWNER
     );
     assert.equal(store.tickets.filter((t) => t.bookingId === b1.id).length, 1);
@@ -252,9 +264,9 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
     const plan = await createMembershipPlan(
       {
         organizationId: orgId,
-        name: `Falcor Test Pass ${Date.now()}`,
+        name: `Falcor Payee-Only Pass ${Date.now()}`,
         description: "Test pass",
-        priceInr: 1,
+        priceInr: 199,
         durationDays: 30,
         perks: ["Entry"],
         privateInviteUrl: "https://chat.whatsapp.com/falcor-test"
@@ -263,44 +275,55 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
     );
     const memReq = await createMembershipRequest({
       planId: plan.id,
-      userId: "usr_default_pass_1",
+      userId: "usr_payee_pass_1",
       memberName: "Pass Tester",
       memberEmail: "pass@nightlifez.test",
       memberPhone: "+919800100100"
     });
-    assert.equal(memReq.membership.status, "PENDING_PAYMENT");
     const passCheckout = await getCheckoutView(
       "pass",
       memReq.membership.id,
-      { userId: "usr_default_pass_1", phone: "+919800100100" },
+      { userId: "usr_payee_pass_1", phone: "+919800100100" },
       { userAgent: ANDROID_CHROME_UA, env: prodEnv }
     );
     assert.ok(passCheckout);
-    assert.equal(passCheckout.view.state, "PAY");
-    assert.equal(passCheckout.view.referenceCode, memReq.membership.referenceCode);
-    assert.equal(passCheckout.view.p2mIntent?.intentVariant, "STANDARD_UPI_NO_TN");
-    assert.equal(passCheckout.view.p2mIntent?.diagnostics?.bookingCategory, "EXCLUSIVE_ACCESS");
-    assert.equal(
-      passCheckout.view.p2mIntent?.upiPayUri,
-      "upi://pay?pa=biz.falcorco354@fbl&pn=FALCOR%20COMMERCIAL%20PRIVATE%20LIMITED&am=1.00&cu=INR"
+    assert.equal(passCheckout.view.amountInr, 199);
+    assert.equal(passCheckout.view.p2mIntent?.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
+    assert.equal(passCheckout.view.p2mIntent?.upiPayUri, `upi://pay?pa=${FALCOR_VPA}`);
+    assert.equal(parseUpiPaymentUri(passCheckout.view.payee!.qrPayload).am, "199.00");
+    assert.equal(parseUpiPaymentUri(passCheckout.view.payee!.qrPayload).tn, `NIGHTLIFEZ ${memReq.membership.referenceCode}`);
+
+    await submitMembershipUpiClaim(memReq.membership.referenceCode, "712345678902", {
+      userId: "usr_payee_pass_1",
+      phone: "+919800100100"
+    });
+    await assert.rejects(
+      () =>
+        decideMembershipPayment(
+          memReq.membership.id,
+          orgId,
+          { decision: "APPROVE", expectedAmountInr: 100, expectedReferenceCode: memReq.membership.referenceCode },
+          OWNER
+        ),
+      /amount mismatch/i
     );
     assert.equal(
-      parseUpiPaymentUri(passCheckout.view.payee!.qrPayload).tn,
-      `NIGHTLIFEZ ${memReq.membership.referenceCode}`,
-      "Exclusive Access QR retains tn"
+      store.memberships.find((m) => m.id === memReq.membership.id)?.status,
+      "AWAITING_VERIFICATION",
+      "underpayment must not activate membership"
     );
 
-    // C. Community trip checkout (works for guest/unauthenticated too)
+    // C. Community trip checkout
     const trip = await createTripListing(
       {
         organizationId: orgId,
-        title: `Falcor Test Trip ${Date.now()}`,
+        title: `Falcor Payee-Only Trip ${Date.now()}`,
         destination: "Hampi",
         citySlug: "bengaluru",
         departureLabel: "Fri, 18 Dec · 9:00 PM",
         returnLabel: "Sun, 20 Dec · 8:00 PM",
-        priceInr: 10,
-        advanceInr: 1,
+        priceInr: 1000,
+        advanceInr: 250,
         totalSeats: 5,
         pickupPoints: [{ id: "pk_falcor", label: "MG Road", timeLabel: "9:00 PM", address: "MG Road" }],
         summary: "Test trip"
@@ -315,7 +338,6 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
       pickupPointId: "pk_falcor",
       seats: 1
     });
-    assert.equal(tripReq.booking.paymentStatus, "PENDING");
     const tripIntent = await evaluateOrgP2mIntentCheckout({
       organizationId: tripReq.booking.organizationId,
       amountInr: tripReq.booking.advanceInr,
@@ -328,47 +350,77 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
       production: true
     });
     assert.equal(tripIntent.eligible, true);
-    assert.equal(tripIntent.intentVariant, "STANDARD_UPI_NO_TN");
-    assert.equal(tripIntent.diagnostics?.bookingCategory, "TRIP_ADVANCE");
+    assert.equal(tripIntent.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
     assert.equal(
       tripIntent.upiPayUri,
-      buildUpiPaymentRequest(
-        {
-          upiId: FALCOR_VPA,
-          payeeName: FALCOR_PAYEE,
-          amountInr: tripReq.booking.advanceInr,
-          referenceCode: tripReq.booking.referenceCode
-        },
-        { omitTransactionNote: true }
-      ).uri
+      buildUpiPayeeOnlyIntentRequest({
+        upiId: FALCOR_VPA,
+        payeeName: FALCOR_PAYEE,
+        amountInr: tripReq.booking.advanceInr,
+        referenceCode: tripReq.booking.referenceCode
+      }).uri
+    );
+    assert.equal(parseUpiPaymentUri(tripReq.upiUri!).am, "250.00");
+
+    await submitTripAdvanceUpiClaim(tripReq.booking.referenceCode, "712345678903", {
+      claimToken: tripReq.claimToken
+    });
+    await assert.rejects(
+      () =>
+        decideTripAdvancePayment(
+          tripReq.booking.id,
+          orgId,
+          { decision: "APPROVE", expectedAmountInr: 1, expectedReferenceCode: tripReq.booking.referenceCode },
+          OWNER
+        ),
+      /amount mismatch/i
+    );
+    assert.equal(
+      store.tripBookings.find((t) => t.id === tripReq.booking.id)?.paymentStatus,
+      "AWAITING_VERIFICATION",
+      "underpayment must not confirm trip advance"
     );
   });
 });
 
-test("manual UPI ID and QR fallbacks remain present in both CheckoutFlow and DirectUpiPaymentPanel", () => {
+test("buyer checkout UI displays amount, payee, UPI ID, manual-amount instructions/warning before launch, and keeps QR & manual fallbacks", () => {
   const checkoutSrc = readFileSync(new URL("../src/components/checkout/CheckoutFlow.tsx", import.meta.url), "utf8");
   const panelSrc = readFileSync(new URL("../src/components/DirectUpiPaymentPanel.tsx", import.meta.url), "utf8");
+
+  // CheckoutFlow: visible amount, payee, UPI ID, manual entry instruction & warning before launch + fallbacks
+  assert.match(checkoutSrc, /data-testid="pay-amount"/);
+  assert.match(checkoutSrc, /data-testid="pay-payee"/);
+  assert.match(checkoutSrc, /testId="pay-one-tap-upi-id"/);
+  assert.match(checkoutSrc, /testId="pay-one-tap-amount"/);
+  assert.match(checkoutSrc, /data-testid="pay-payee-only-warning"/);
+  assert.match(checkoutSrc, /Enter \{amount\} manually in your UPI app/);
   assert.match(checkoutSrc, /pay-p2m-fallback/);
   assert.match(checkoutSrc, /CopyRow label="UPI ID" value=\{c\.payee\.upiId\}/);
   assert.match(checkoutSrc, /QrImage payload=\{c\.payee\.qrPayload\}/);
+
+  // DirectUpiPaymentPanel: visible amount, payee, UPI ID, manual-amount warning + fallbacks
+  assert.match(panelSrc, /data-testid=\{t\("p2m-payee-only-warning"\)\}/);
+  assert.match(panelSrc, /Enter \{amount\} manually in your UPI app/);
   assert.match(panelSrc, /primary-copy-btn/);
   assert.match(panelSrc, /copy-vpa-btn/);
   assert.match(panelSrc, /qrPayload/);
 });
 
-test("diagnostic logging schema strictly allows safe fields only and rejects PII or unknown properties", () => {
+test("diagnostic logging schema supports STANDARD_UPI_PAYEE_ONLY safely and rejects PII or forged confirmation", () => {
   const valid = upiLaunchDiagnosticSchema.parse({
-    variant: "STANDARD_UPI_NO_TN",
+    variant: "STANDARD_UPI_PAYEE_ONLY",
+    amPresent: false,
     tnPresent: false,
     trPresent: false,
     mcPresent: false,
     paymentMethod: "DIRECT_UPI",
     bookingCategory: "EXCLUSIVE_ACCESS",
-    attemptTimestamp: "2026-12-13T06:30:00.000Z",
+    attemptTimestamp: "2026-12-13T18:10:00.000Z",
     launchResult: "LAUNCH_ATTEMPTED",
     correlationRef: "MEM-087E46"
   });
-  assert.equal(valid.correlationRef, "MEM-087E46");
+  assert.equal(valid.variant, "STANDARD_UPI_PAYEE_ONLY");
+  assert.equal(valid.amPresent, false);
 
   assert.equal(
     upiLaunchDiagnosticSchema.safeParse({

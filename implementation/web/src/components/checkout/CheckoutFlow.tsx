@@ -396,7 +396,21 @@ function PayScreen({
       ) : p2mActive ? (
         <>
           {!formOpen ? (
-            <div className="space-y-2" data-testid="pay-p2m-intent-section">
+            <div className="space-y-3" data-testid="pay-p2m-intent-section">
+              {c.p2mIntent?.intentMode !== "P2M_MERCHANT" ? (
+                <div className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-[#f9f9fd] p-3" data-testid="pay-payee-only-details">
+                  <CopyRow label="Organiser UPI ID" value={c.payee.upiId} testId="pay-one-tap-upi-id" />
+                  <CopyRow label="Exact amount to enter" value={upiAmountText(c.amountInr)} display={amount} testId="pay-one-tap-amount" />
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950" data-testid="pay-payee-only-warning">
+                    <p className="font-bold">Enter {amount} manually in your UPI app</p>
+                    <p className="mt-1">
+                      Tapping Pay with UPI opens your UPI app with only the organiser&apos;s UPI ID prefilled. Enter exactly{" "}
+                      <strong>{amount}</strong>, and verify that the payee is <strong>{c.payee.payeeName}</strong> and the amount is{" "}
+                      <strong>{amount}</strong> before authorising payment.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
               <PrimaryButton
                 disabled={holdExpired || p2mLaunching}
                 onClick={launchP2mIntent}
@@ -406,7 +420,9 @@ function PayScreen({
                 {p2mLaunching ? "Opening your UPI app…" : "Pay with UPI"}
               </PrimaryButton>
               <p className="text-center text-xs text-[#5e6473]">
-                Opens your installed UPI app with {amount} to {c.payee.payeeName} prefilled.
+                {c.p2mIntent?.intentMode === "P2M_MERCHANT"
+                  ? `Opens your installed UPI app with ${amount} to ${c.payee.payeeName} prefilled.`
+                  : `Opens your UPI app with ${c.payee.upiId}. Enter ${amount} manually and check payee ${c.payee.payeeName}.`}
               </p>
             </div>
           ) : null}

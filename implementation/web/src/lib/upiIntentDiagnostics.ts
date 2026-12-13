@@ -6,7 +6,12 @@ import {
   type UpiIntentVariant
 } from "@nightlifez/shared";
 
-export const UPI_INTENT_VARIANTS = ["P2M_MERCHANT", "STANDARD_UPI_BASELINE", "STANDARD_UPI_NO_TN"] as const;
+export const UPI_INTENT_VARIANTS = [
+  "P2M_MERCHANT",
+  "STANDARD_UPI_BASELINE",
+  "STANDARD_UPI_NO_TN",
+  "STANDARD_UPI_PAYEE_ONLY"
+] as const;
 export const UPI_INTENT_BOOKING_CATEGORIES = [
   "EVENT_TICKET",
   "EXCLUSIVE_ACCESS",
@@ -31,6 +36,7 @@ export type UpiLaunchResult = (typeof UPI_LAUNCH_RESULTS)[number];
  */
 export const upiLaunchDiagnosticSchema = z.object({
   variant: z.enum(UPI_INTENT_VARIANTS),
+  amPresent: z.boolean().optional(),
   tnPresent: z.boolean(),
   trPresent: z.boolean(),
   mcPresent: z.boolean(),
@@ -56,6 +62,7 @@ export function sanitizeUpiDiagnosticEvent(input: {
 }): UpiLaunchDiagnosticEvent {
   return upiLaunchDiagnosticSchema.parse({
     variant: input.diagnostics.variant,
+    ...(input.diagnostics.amPresent !== undefined ? { amPresent: input.diagnostics.amPresent } : {}),
     tnPresent: input.diagnostics.tnPresent,
     trPresent: input.diagnostics.trPresent,
     mcPresent: input.diagnostics.mcPresent,
@@ -71,6 +78,7 @@ export function sanitizeUpiDiagnosticEvent(input: {
 
 export function buildUpiIntentDiagnostics(params: {
   variant: UpiIntentVariant;
+  amPresent?: boolean;
   tnPresent: boolean;
   trPresent: boolean;
   mcPresent: boolean;
@@ -81,6 +89,7 @@ export function buildUpiIntentDiagnostics(params: {
 }): UpiIntentDiagnostics {
   return {
     variant: params.variant,
+    ...(params.amPresent !== undefined ? { amPresent: params.amPresent } : {}),
     tnPresent: params.tnPresent,
     trPresent: params.trPresent,
     mcPresent: params.mcPresent,
@@ -104,6 +113,7 @@ export function logUpiIntentDiagnostic(event: UpiLaunchDiagnosticEvent): UpiLaun
       JSON.stringify({
         variant: validated.variant,
         optionalFields: {
+          ...(validated.amPresent !== undefined ? { am: validated.amPresent } : {}),
           tn: validated.tnPresent,
           tr: validated.trPresent,
           mc: validated.mcPresent,
