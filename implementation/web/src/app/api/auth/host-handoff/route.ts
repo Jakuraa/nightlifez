@@ -8,6 +8,7 @@ import {
 } from "@/lib/hostHandoffService";
 import { isAllowedHost } from "@/lib/hostRouting";
 import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
+import { setSignedInHint } from "@/lib/signedInHint";
 
 export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
@@ -66,6 +67,7 @@ export async function GET(request: Request) {
       path: "/",
       maxAge: 60 * 60 * 24 * 7
     });
+    setSignedInHint(redirectRes, shouldUseSecureCookie(request));
     return redirectRes;
   } catch (err) {
     if (err instanceof HostHandoffError) {

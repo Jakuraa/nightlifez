@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BrandMark } from "./BrandMark";
 import { classifyHost, targetHostForSurface } from "@/lib/hostRouting";
+import { resetClientSession } from "@/lib/clientSession";
 
 interface PartnerHeaderProps {
   surfaceLabel?: string;
@@ -50,6 +51,7 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
   }
 
   async function handleSignOut() {
+    resetClientSession();
     await fetch("/api/auth/signout", { method: "POST" }).catch(() => {});
     router.push("/account");
   }
@@ -69,7 +71,7 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
                 ? pathname === "/promoter"
                 : pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
-              <Link
+              <Link prefetch={false}
                 key={item.href}
                 href={item.href}
                 className={`rounded-full px-3 py-1.5 font-bold transition ${
@@ -82,7 +84,7 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
               </Link>
             );
           })}
-          <Link
+          <Link prefetch={false}
             href="/account"
             className="rounded-full border border-[#e5e3f1] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#5b3df5]"
           >

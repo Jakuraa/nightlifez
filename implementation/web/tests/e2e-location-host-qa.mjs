@@ -68,7 +68,8 @@ async function run() {
     await saveShot(page, "location-modal-search-indiranagar.png");
     await indBtn.click();
 
-    await page.waitForURL(/city=indiranagar-bengaluru/, { timeout: 10000 });
+    // City choice lives in the path now (cached /c/<city> page), not ?city=.
+    await page.waitForURL(/\/c\/indiranagar-bengaluru(?:$|[/?])/, { timeout: 10000 });
     await page.getByText(/Solstice Soundwave/i).first().waitFor({ timeout: 10000 });
     await saveShot(page, "location-locality-events-resolved.png");
 
@@ -81,7 +82,7 @@ async function run() {
     await locCtx.grantPermissions(["geolocation"], { origin: localOrigin });
     await locCtx.setGeolocation({ latitude: 12.9784, longitude: 77.6408 });
     await page.getByTestId("use-current-location-btn").click();
-    await page.waitForURL(/city=bengaluru/, { timeout: 10000 });
+    await page.waitForURL(/\/c\/bengaluru(?:$|[/?])/, { timeout: 10000 });
   } catch (err) {
     await locCtx.tracing.stop({ path: path.join(TRACE_DIR, "location-failure-trace.zip") });
     throw err;

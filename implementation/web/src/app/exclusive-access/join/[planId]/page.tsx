@@ -18,7 +18,7 @@ export default async function JoinPassPage({ params }: { params: Promise<{ planI
     <div className="min-h-screen bg-[#f6f7fb]">
       <AppHeader cities={SEED_CITIES} />
       <main className="mx-auto max-w-md space-y-3 px-3 pb-32 pt-5 lg:pb-10">
-        <Link href="/exclusive-access" className="inline-flex min-h-11 items-center text-sm font-bold text-[#5b3df5]">
+        <Link prefetch={false} href="/exclusive-access" className="inline-flex min-h-11 items-center text-sm font-bold text-[#5b3df5]">
           ← All passes
         </Link>
         <PassPicker plan={plan} payReady={Boolean(pay.upiEnabled && pay.upiId && pay.payeeDisplayName)} />

@@ -569,7 +569,7 @@ export default function OrganiserPortalPage() {
             <div className="rounded-3xl border border-[#dc2626] bg-white p-6">
               <h2 className="text-base font-extrabold text-[#dc2626]">Protected Organiser Portal</h2>
               <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
-              <Link
+              <Link prefetch={false}
                 href="/account"
                 className="mt-4 inline-block rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white"
               >

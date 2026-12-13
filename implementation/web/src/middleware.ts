@@ -1,6 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { CITY_COOKIE, CITY_COOKIE_MAX_AGE_S } from "@/lib/cityRoutes";
+import { decideCityRouting } from "@/lib/cityRouting";
 import { classifyHost, isTrustedMutationOrigin, targetHostForSurface } from "@/lib/hostRouting";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
+import { setSignedInHint, SIGNED_IN_HINT_COOKIE } from "@/lib/signedInHint";
+
+// Same names as SESSION_COOKIE_NAME / DEMO_SESSION_COOKIE_NAME in lib/auth.ts (which imports
+// node:crypto and so cannot load at the edge); tests/session-hint.test.ts keeps them equal.
+const SESSION_COOKIE_NAME = "nlz_session";
+const DEMO_SESSION_COOKIE_NAME = "nlz_demo_session";
 
 const LEGAL_PAGE_PREFIXES = ["/privacy", "/terms", "/data-deletion"];
 
@@ -63,6 +71,22 @@ function startsWithAny(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
+/** Bare / and /events on the consumer hosts: see decideCityRouting (no database, no fetch). */
+function cityRouting(request: NextRequest): NextResponse | null {
+  const decision = decideCityRouting(request.nextUrl.pathname, request.nextUrl.search, request.cookies.get(CITY_COOKIE)?.value);
+  if (!decision) return null;
+  const url = request.nextUrl.clone();
+  url.pathname = decision.pathname;
+  url.search = decision.search;
+  if (decision.kind === "rewrite") return NextResponse.rewrite(url);
+  const res = NextResponse.redirect(url, decision.status);
+  if (decision.setCityCookieAll) {
+    res.headers.set("Cache-Control", "no-store");
+    res.cookies.set(CITY_COOKIE, "all", { path: "/", maxAge: CITY_COOKIE_MAX_AGE_S, sameSite: "lax" });
+  }
+  return res;
+}
+
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
@@ -88,7 +112,11 @@ export function middleware(request: NextRequest) {
   const demoEnvActive = isDemoMode();
   const prodRuntime = isProductionRuntime();
 
-  // Fail closed against cross-environment host/database mismatch
+  // Fail closed against cross-environment host/database mismatch. Runs on every path of the
+  // admin/partner/demo hosts, and on the consumer host for every API, checkout, booking,
+  // account and portal path (see config.matcher): a misconfigured deployment cannot take a
+  // booking or payment. Cached catalogue pages on the consumer host are served from the CDN
+  // without middleware.
   if (surface === "demo" && prodRuntime) {
     return NextResponse.json(
       { error: "Forbidden: demo host cannot serve production runtime." },
@@ -116,6 +144,13 @@ export function middleware(request: NextRequest) {
     }
   }
 
+  // Admin, partner and demo hosts are never crawled (public/robots.txt is for the consumer host).
+  if (pathname === "/robots.txt" && (surface === "admin" || surface === "partner" || surface === "demo")) {
+    return new NextResponse("User-agent: *\nDisallow: /\n", {
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600", "X-Robots-Tag": "noindex, nofollow" }
+    });
+  }
+
   // Canonicalize legacy /memberships path to /exclusive-access
   if (pathname === "/memberships") {
     const url = request.nextUrl.clone();
@@ -135,6 +170,12 @@ export function middleware(request: NextRequest) {
       const adminHost = targetHostForSurface("admin", hostHeader);
       return NextResponse.redirect(`${targetProto}//${adminHost}${pathname}${search}`, { status: 307 });
     }
+  }
+
+  // Consumer hosts: city cookie rewrite / old ?city= links (see cityRouting).
+  if (surface !== "admin" && surface !== "partner") {
+    const cityRes = cityRouting(request);
+    if (cityRes) return cityRes;
   }
 
   // Enforce strict surface routing when on dedicated admin or partner hostnames
@@ -202,6 +243,15 @@ export function middleware(request: NextRequest) {
   }
 
   const res = NextResponse.next();
+  // A browser signed in before the nlz_si hint existed (or that lost it) gets it back here, from
+  // the session cookie's presence alone (no lookup). Without it the browser would skip its own
+  // session lookup. The hint authorises nothing.
+  if (
+    (request.cookies.has(SESSION_COOKIE_NAME) || request.cookies.has(DEMO_SESSION_COOKIE_NAME)) &&
+    !request.cookies.has(SIGNED_IN_HINT_COOKIE)
+  ) {
+    setSignedInHint(res, request.nextUrl.protocol === "https:");
+  }
   res.headers.set("x-nlz-surface", surface);
   if (demoEnvActive || surface === "demo" || surface === "admin" || surface === "partner") {
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
@@ -215,10 +265,38 @@ export function middleware(request: NextRequest) {
   return res;
 }
 
-// Static assets never reach middleware (each invocation is billed Active CPU). These are the
-// same paths the early return above passes through untouched, so behaviour is unchanged.
+// Middleware runs only where it has work to do: every middleware run is a billed invocation, and
+// it runs before the CDN cache. Entries are OR'd. tests/middleware-scope.test.ts pins this list.
+//  1. admin./partner./demo. hosts: every path except static files and cron (surface routing,
+//     host/runtime fail-closed guards, noindex).
+//  2. "/" and "/events" on any host: the city-cookie rewrite and old ?city= redirects.
+//  3. Protected, personal and transactional pages: public-host -> partner/admin redirects,
+//     /memberships redirect, and the nlz_si hint restore for people already signed in.
+//  4. /api/* except /api/cron/* and the CDN-cached public catalogue GETs (/api/events,
+//     /api/events/<slug>, /api/locations): the cross-origin mutation check stays on every write.
+// NOT matched on consumer hosts: static files, images, the cached catalogue pages (/c/*,
+// /events/<slug>, /venues/*, /artists/*, /o/*, policies), /api/cron and the cached APIs.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|sw\\.js).*)"
+    {
+      source:
+        "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|sw\\.js|api/cron/).*)",
+      has: [{ type: "host", value: "(?:admin|partner|demo)\\..*" }]
+    },
+    "/",
+    "/events",
+    "/admin/:path*",
+    "/organiser/:path*",
+    "/promoter/:path*",
+    "/venue-portal/:path*",
+    "/staff/:path*",
+    "/memberships",
+    "/account/:path*",
+    "/bookings/:path*",
+    "/checkout/:path*",
+    "/events/:slug/book",
+    "/exclusive-access/:path*",
+    "/trips/:path*",
+    "/api/((?!cron/|events$|events/[^/]+$|locations$).*)"
   ]
 };

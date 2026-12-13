@@ -45,7 +45,7 @@ export default function PrintableGuestListPage() {
     return (
       <main className="mx-auto max-w-3xl p-8">
         <p className="text-sm font-bold text-[#dc2626]">{error}</p>
-        <Link href="/organiser" className="mt-4 inline-block text-xs font-bold text-[#5b3df5] underline">
+        <Link prefetch={false} href="/organiser" className="mt-4 inline-block text-xs font-bold text-[#5b3df5] underline">
           Back to Organiser Portal
         </Link>
       </main>
@@ -66,7 +66,7 @@ export default function PrintableGuestListPage() {
             </p>
           </div>
           <div className="flex gap-2 print:hidden">
-            <Link
+            <Link prefetch={false}
               href="/organiser"
               className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs font-bold"
             >

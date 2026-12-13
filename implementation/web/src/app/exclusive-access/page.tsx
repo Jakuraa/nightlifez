@@ -83,7 +83,7 @@ export default function ExclusiveAccessPage() {
               Discover curated communities, private circles, and member-only access across India.
             </p>
           </div>
-          <Link
+          <Link prefetch={false}
             href="/bookings?tab=passes"
             data-testid="open-memberships-wallet"
             className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 self-start rounded-full border border-[#e5e3f1] bg-white px-4 text-xs font-bold text-[#111319] shadow-xs transition hover:border-[#5b3df5] hover:text-[#5b3df5] sm:self-auto"
@@ -275,7 +275,7 @@ export default function ExclusiveAccessPage() {
                           Online payment not set up yet
                         </p>
                       ) : (
-                        <Link
+                        <Link prefetch={false}
                           href={`/exclusive-access/join/${encodeURIComponent(plan.id)}`}
                           data-testid={`join-plan-${plan.id}`}
                           className="mt-3 flex min-h-11 w-full items-center justify-center rounded-full bg-[#5b3df5] text-sm font-bold text-white transition hover:bg-[#4629d9]"

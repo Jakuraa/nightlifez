@@ -13,14 +13,14 @@
  *
  * Import only from pages and route handlers (it needs the Next runtime).
  */
-import { revalidateTag, unstable_cache } from "next/cache";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 import type { City, EventQueryInput } from "@nightlifez/shared";
 import { getEventDetail, listAllLocations, listCitiesAndEvents } from "./repository.ts";
 
 export const PUBLIC_CATALOG_TAG = "public-catalog";
 export const PUBLIC_CATALOG_TTL_S = 60;
 /** CDN cache for public JSON reads: fresh for 60s, then served stale while one refresh runs. */
-export const PUBLIC_CDN_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=240";
+export const PUBLIC_CDN_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=300";
 const CITY_DIRECTORY_TTL_MS = 5 * 60 * 1000;
 
 const cachedList = unstable_cache(
@@ -43,8 +43,20 @@ function queryKey(query: EventQueryInput): string {
   return JSON.stringify(Object.fromEntries(entries));
 }
 
-export function getPublicCitiesAndEvents(query: EventQueryInput = {}) {
-  return cachedList(queryKey(query));
+/**
+ * The same list for the city / home / events-list pages (ISR 300s). A page's revalidate is the
+ * lowest of its own and its cached reads', so these pages need their own 300s entry; edits still
+ * reach them at once through the tag and invalidatePublicCatalog's revalidatePath.
+ */
+export const CITY_PAGE_TTL_S = 300;
+const cachedCityList = unstable_cache(
+  async (queryJson: string) => listCitiesAndEvents(JSON.parse(queryJson) as EventQueryInput, { includeNonPublished: false }),
+  ["public-cities-and-events-city-pages-v1"],
+  { revalidate: CITY_PAGE_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
+);
+
+export function getPublicCitiesAndEvents(query: EventQueryInput = {}, opts: { ttl?: "event" | "city" } = {}) {
+  return opts.ttl === "city" ? cachedCityList(queryKey(query)) : cachedList(queryKey(query));
 }
 
 export function getPublicEventDetail(slug: string) {
@@ -67,11 +79,31 @@ export function getCachedLocationCatalog(): Promise<City[]> {
   return cityDirectory.value;
 }
 
+/**
+ * The cached (ISR) public pages. Each is dropped on a catalogue write as well as by the tag,
+ * so an edit shows on the next request instead of after the page's revalidate window.
+ */
+export const PUBLIC_ISR_ROUTES = [
+  { path: "/", type: "page" },
+  { path: "/events", type: "page" },
+  { path: "/c/[city]", type: "page" },
+  { path: "/c/[city]/events", type: "page" },
+  { path: "/events/[slug]", type: "page" },
+  { path: "/venues/[slug]", type: "page" },
+  { path: "/artists/[slug]", type: "page" },
+  { path: "/o/[orgSlug]", type: "page" },
+  { path: "/sitemap.xml", type: undefined }
+] as const;
+
 /** Call after a successful change to events, tiers, offers, venues or cities. Never throws. */
 export function invalidatePublicCatalog(): void {
   cityDirectory = null;
   try {
     revalidateTag(PUBLIC_CATALOG_TAG);
+    for (const r of PUBLIC_ISR_ROUTES) {
+      if (r.type) revalidatePath(r.path, r.type);
+      else revalidatePath(r.path);
+    }
   } catch {
     // Outside a request scope (tests, scripts): the TTL still bounds staleness.
   }

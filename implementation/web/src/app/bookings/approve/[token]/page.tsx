@@ -137,7 +137,7 @@ export default function ApprovedBookingPaymentPage() {
                     <div className="mt-1 truncate font-mono text-[10px] text-[#5e6473]">{t.qrToken}</div>
                   </div>
                 ))}
-                <Link href="/bookings" className="inline-block rounded-xl bg-[#111319] px-4 py-2 text-xs font-bold text-white">
+                <Link prefetch={false} href="/bookings" className="inline-block rounded-xl bg-[#111319] px-4 py-2 text-xs font-bold text-white">
                   View All Passes →
                 </Link>
               </div>

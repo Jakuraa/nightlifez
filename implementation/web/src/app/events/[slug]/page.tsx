@@ -2,37 +2,32 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatInr, getMinTierPrice } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { BookLink } from "@/components/BookLink";
 import { EventRsvpPanel } from "@/components/EventRsvpPanel";
 import { ReferralTracker } from "@/components/ReferralTracker";
 import { SaveItemButton } from "@/components/SaveItemButton";
 import { getPublicCitiesAndEvents, getPublicEventDetail } from "@/lib/publicCatalog";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
-export const dynamic = "force-dynamic";
+// Cached for every visitor (ISR): no cookies, headers or query string are read here. The
+// visitor's ref / utm_* reach /book through <BookLink> in the browser. Live stock and price are
+// rechecked on /book and by the quote API, never taken from this page.
+export const revalidate = 60;
+export const dynamicParams = true;
 
-export default async function EventDetailPage({
-  params,
-  searchParams
-}: {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+/** Nothing is pre-built at deploy; each event renders on its first visit, then is cached. */
+export function generateStaticParams(): { slug: string }[] {
+  return [];
+}
+
+export default async function EventDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const sp = await searchParams;
   const [detail, list] = await Promise.all([getPublicEventDetail(slug), getPublicCitiesAndEvents()]);
   if (!detail) notFound();
 
   const { event, venue } = detail;
   const minPrice = getMinTierPrice(event.tiers);
   const topOffer = event.offers[0];
-  const passThroughParams = new URLSearchParams();
-  for (const key of ["ref", "campaignId", "placementId", "utm_source", "utm_medium", "utm_campaign"]) {
-    const val = sp?.[key];
-    if (typeof val === "string" && val.trim()) passThroughParams.set(key, val.trim());
-  }
-  const bookHref = passThroughParams.toString()
-    ? `/events/${event.slug}/book?${passThroughParams.toString()}`
-    : `/events/${event.slug}/book`;
 
   return (
     <div className="min-h-screen pb-32 lg:pb-14">
@@ -233,12 +228,12 @@ export default async function EventDetailPage({
                     Pay {event.partialReservePercent}% demo deposit option supported
                   </p>
                 ) : null}
-                <Link
-                  href={bookHref}
+                <BookLink
+                  eventSlug={event.slug}
                   className="mt-4 block w-full rounded-xl bg-[#111319] py-3.5 text-center text-sm font-bold text-white transition hover:bg-[#5b3df5]"
                 >
                   Book tickets
-                </Link>
+                </BookLink>
                 <p className="mt-2 text-center text-[11px] text-[#5e6473]">
                   {isDemoMode()
                     ? "Demo mode · Simulated checkout & RSVP"
@@ -322,12 +317,12 @@ export default async function EventDetailPage({
                 Free RSVP
               </a>
             ) : null}
-            <Link
-              href={bookHref}
+            <BookLink
+              eventSlug={event.slug}
               className="rounded-full bg-[#111319] px-5 py-2.5 text-sm font-bold text-white"
             >
               Book tickets
-            </Link>
+            </BookLink>
           </div>
         </div>
       </div>
