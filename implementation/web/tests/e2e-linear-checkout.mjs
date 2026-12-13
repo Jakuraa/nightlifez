@@ -292,24 +292,18 @@ async function main() {
         assert.equal(await page.getByTestId("pay-app-grid").count(), 0, `${where}: no app-launch grid on Android`);
         const wiz = page.getByTestId("android-upi-wizard");
         await wiz.waitFor();
-        assert.equal(await wiz.getAttribute("data-step"), "1", `${where}: starts on Step 1 (Review)`);
+        assert.equal(await wiz.getAttribute("data-step"), "1", `${where}: starts on Step 1 (Copy UPI ID)`);
         assert.equal((await page.getByTestId("wizard-review-ref").innerText()).trim(), b.referenceCode);
-        await shot(page, `${vp.name}-pay-step1`);
-
-        // Step 1 -> Step 2 (Copy UPI ID)
-        await page.getByTestId("wizard-continue-btn").click();
-        assert.equal(await wiz.getAttribute("data-step"), "2", `${where}: Step 2 (Copy UPI)`);
         assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID);
-        assert.match(await page.getByTestId("wizard-payee-warning").innerText(), new RegExp(PAYEE));
         await page.getByTestId("wizard-copy-upi-btn").click();
         await page.getByTestId("wizard-copied-confirm").waitFor();
-        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), UPI_ID, `${where}: copied exact organiser UPI ID`);
-        await assertMobileRules(page, "checkout-pay", `${where} (step 2)`);
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), UPI_ID, `${where}: Step 1 copied exact organiser UPI ID`);
+        await shot(page, `${vp.name}-pay-step1`);
 
         if (vp.name === "360x800") {
           // Verify clipboard permission denied triggers manual-copy fallback without blocking checkout
           await page.evaluate(() => {
-            window.__origClipboard = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+            window.__origClipboardObj = navigator.clipboard;
             window.__origExec = document.execCommand?.bind(document);
             Object.defineProperty(navigator, "clipboard", {
               configurable: true,
@@ -321,46 +315,70 @@ async function main() {
           await page.getByTestId("wizard-clipboard-fallback").waitFor();
           assert.equal(await page.getByTestId("wizard-manual-copy-input").inputValue(), UPI_ID);
           await page.evaluate(() => {
-            if (window.__origClipboard) {
+            if (window.__origClipboardObj) {
               Object.defineProperty(navigator, "clipboard", {
                 configurable: true,
-                value: { writeText: window.__origClipboard }
+                value: window.__origClipboardObj
               });
             }
             if (window.__origExec) document.execCommand = window.__origExec;
           });
+        }
+
+        // Step 1 -> Step 2 (Open UPI app manually)
+        await page.getByTestId("wizard-continue-btn").click();
+        assert.equal(await wiz.getAttribute("data-step"), "2", `${where}: Step 2 (Open app manually)`);
+        const openInstr = await page.getByTestId("wizard-open-app-instructions").innerText();
+        assert.match(openInstr, /Open Google Pay, PhonePe, Paytm or your preferred UPI app/);
+        assert.match(openInstr, /Pay to UPI ID/);
+        assert.ok(openInstr.includes(UPI_ID));
+        await assertMobileRules(page, "checkout-pay", `${where} (step 2)`);
+
+        // Step 2 -> Step 3 (Copy and enter exact amount)
+        await page.getByTestId("wizard-continue-btn").click();
+        assert.equal(await wiz.getAttribute("data-step"), "3", `${where}: Step 3 (Copy Amount)`);
+        const a = b.checkout.amountInr;
+        const typed = Number.isInteger(a) ? String(a) : a.toFixed(2);
+        await page.getByTestId("wizard-copy-amount-btn").click();
+        await page.getByTestId("wizard-amount-copied-confirm").waitFor();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), typed, `${where}: Step 3 copied exact server amount`);
+        assert.match(await page.getByTestId("wizard-amount-instruction").innerText(), /Enter this exact amount manually/i);
+        await assertMobileRules(page, "checkout-pay", `${where} (step 3)`);
+
+        if (vp.name === "360x800") {
           // Back navigation preserves booking context
           await page.getByTestId("wizard-back-btn").click();
-          assert.equal(await wiz.getAttribute("data-step"), "1");
-          assert.equal((await page.getByTestId("wizard-review-ref").innerText()).trim(), b.referenceCode);
+          assert.equal(await wiz.getAttribute("data-step"), "2");
           await page.getByTestId("wizard-continue-btn").click();
         }
 
-        // Step 2 -> Step 3 (Pay manually)
+        // Step 3 -> Step 4 (Verify and pay)
         await page.getByTestId("wizard-continue-btn").click();
-        assert.equal(await wiz.getAttribute("data-step"), "3", `${where}: Step 3 (Pay manually)`);
-        const stepsText = await page.getByTestId("pay-steps").innerText();
-        assert.match(stepsText, /Google Pay, PhonePe, Paytm/i);
-        assert.match(stepsText, /Pay to UPI ID/);
-        assert.ok(stepsText.includes(UPI_ID));
-        assert.ok(stepsText.includes(PAYEE));
-        await page.getByTestId("wizard-return-instruction").waitFor();
+        assert.equal(await wiz.getAttribute("data-step"), "4", `${where}: Step 4 (Verify and pay)`);
+        const checklistText = await page.getByTestId("wizard-verify-checklist").innerText();
+        assert.ok(checklistText.includes(PAYEE));
+        assert.ok(checklistText.includes(UPI_ID));
+        assert.ok(checklistText.includes(shownAmount));
         assert.equal(await page.getByTestId("pay-qr").isVisible(), false, `${where}: no large desktop QR`);
         await page.getByTestId("pay-qr-toggle").click();
         const qrData = await decodeQr(page.getByTestId("pay-qr-mobile"));
         assert.ok(qrData.startsWith("upi://pay?") && qrData.includes(`am=${b.checkout.amountInr.toFixed(2)}`), `${where}: optional QR amount`);
-        await assertMobileRules(page, "checkout-pay", `${where} (step 3)`);
+        await assertMobileRules(page, "checkout-pay", `${where} (step 4)`);
 
         if (vp.name === "360x800") {
-          // Page refresh keeps the buyer on Step 3 safely
+          // App-switch simulation & page reload keep step 4 and session (no re-login)
+          await setVisibility(page, "hidden");
+          await setVisibility(page, "visible");
+          assert.equal((await checkoutView(page, BASE_URL, "ticket", b.bookingId)).checkout.state, "PAY", "app switch never confirms");
           await page.reload({ waitUntil: "load" });
           await page.getByTestId("android-upi-wizard").waitFor();
-          assert.equal(await page.getByTestId("android-upi-wizard").getAttribute("data-step"), "3", `${where}: refresh preserves wizard step`);
+          assert.equal(await page.getByTestId("android-upi-wizard").getAttribute("data-step"), "4", `${where}: refresh preserves wizard step 4 without re-login`);
         }
 
-        // Step 3 -> Step 4 (Submit payment reference)
+        // Step 4 -> Step 5 (Return and submit payment reference)
         await page.getByTestId("wizard-continue-btn").click();
-        assert.equal(await wiz.getAttribute("data-step"), "4", `${where}: Step 4 (Submit UTR)`);
+        assert.equal(await wiz.getAttribute("data-step"), "5", `${where}: Step 5 (Submit UTR)`);
+        await page.getByTestId("wizard-return-instruction").waitFor();
         assert.equal(navs.filter((u) => /^(?:upi|intent):/i.test(u)).length, 0, `${where}: zero UPI/intent navigations`);
       } else {
         assert.equal(await page.getByTestId("pay-upi-id-value").innerText(), UPI_ID);

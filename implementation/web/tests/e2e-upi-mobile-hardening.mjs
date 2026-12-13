@@ -183,31 +183,39 @@ async function assertMobileLayout(page, prefix, where) {
   const wizard = page.getByTestId("android-upi-wizard");
   if ((await wizard.count()) > 0) {
     assert.equal(await wizard.getAttribute("data-step"), "1", `${where}: Android trip wizard starts at Step 1`);
-    await page.getByTestId("wizard-continue-btn").click();
-    assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID, `${where}: wizard Step 2 shows UPI ID`);
+    assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID, `${where}: Step 1 shows UPI ID`);
     await page.getByTestId("wizard-copy-upi-btn").click();
     await page.getByTestId("wizard-copied-confirm").waitFor();
-    await page.getByTestId("wizard-continue-btn").click();
-    assert.match(await page.getByTestId("pay-steps").innerText(), /Pay to UPI ID/, `${where}: wizard Step 3 manual steps`);
+    await page.getByTestId("wizard-continue-btn").click(); // Step 2: Open app
+    await page.getByTestId("wizard-open-app-instructions").waitFor();
+    await page.getByTestId("wizard-continue-btn").click(); // Step 3: Copy amount
+    await page.getByTestId("wizard-copy-amount-btn").click();
+    await page.getByTestId("wizard-amount-copied-confirm").waitFor();
+    await page.getByTestId("wizard-continue-btn").click(); // Step 4: Verify & pay
+    assert.match(await page.getByTestId("wizard-verify-checklist").innerText(), new RegExp(UPI_ID), `${where}: Step 4 verify checklist`);
   } else {
     assert.equal((await page.getByTestId(`${prefix}-primary-copy-btn`).innerText()).trim(), "Copy UPI ID & Amount");
     assert.match(await page.getByTestId(`${prefix}-mobile-primary-heading`).innerText(), /Pay to UPI ID/);
   }
 }
 
-/** Linear checkout pay screen on a phone/tablet: Android uses 4-step manual wizard; iOS keeps Pay-to-UPI-ID. */
+/** Linear checkout pay screen on a phone/tablet: Android uses 5-step manual wizard; iOS keeps Pay-to-UPI-ID. */
 async function assertCheckoutMobileLayout(page, where) {
   await page.getByTestId("checkout-pay").waitFor();
   assert.equal(await page.getByTestId("pay-qr").isVisible(), false, `${where}: no large desktop QR`);
   const wizard = page.getByTestId("android-upi-wizard");
   if ((await wizard.count()) > 0) {
     assert.equal(await wizard.getAttribute("data-step"), "1", `${where}: Android wizard starts at Step 1`);
-    await page.getByTestId("wizard-continue-btn").click();
-    assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID, `${where}: Step 2 full UPI ID`);
+    assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID, `${where}: Step 1 full UPI ID`);
     await page.getByTestId("wizard-copy-upi-btn").click();
     await page.getByTestId("wizard-copied-confirm").waitFor();
-    await page.getByTestId("wizard-continue-btn").click();
-    assert.match(await page.getByTestId("pay-steps").innerText(), /Pay to UPI ID/, `${where}: Step 3 manual instructions`);
+    await page.getByTestId("wizard-continue-btn").click(); // Step 2
+    await page.getByTestId("wizard-open-app-instructions").waitFor();
+    await page.getByTestId("wizard-continue-btn").click(); // Step 3
+    await page.getByTestId("wizard-copy-amount-btn").click();
+    await page.getByTestId("wizard-amount-copied-confirm").waitFor();
+    await page.getByTestId("wizard-continue-btn").click(); // Step 4
+    assert.match(await page.getByTestId("wizard-verify-checklist").innerText(), new RegExp(UPI_ID), `${where}: Step 4 verify checklist`);
   } else {
     const steps = (await page.getByTestId("pay-steps").count()) ? page.getByTestId("pay-steps") : page.getByTestId("pay-app-grid");
     assert.match(await steps.innerText(), /Pay to UPI ID/, `${where}: tells the buyer to Pay to UPI ID`);
@@ -359,7 +367,7 @@ async function main() {
       await submitUtr(page, "trip-upi", utr("TR"));
       assert.notEqual(await page.getByTestId("trip-upi-payment-panel").getAttribute("data-payment-status"), "CONFIRMED");
       await shot(page, "hardening-02-phone-360-trip-above-cap");
-      log(`${tw} ${tripRef} ₹2,450.00: 4-step Android wizard, QR fallback exact, 44px targets, no h-scroll, UTR → awaiting (seat not confirmed)`);
+      log(`${tw} ${tripRef} ₹2,450.00: 5-step Android wizard, QR fallback exact, 44px targets, no h-scroll, UTR → awaiting (seat not confirmed)`);
       await ctx.close();
     }
 

@@ -272,7 +272,7 @@ export function DirectUpiPaymentPanel({
                 </p>
               ) : null
             }
-            step4Form={renderUtrForm(true)}
+            step5Form={renderUtrForm(true)}
           />
         </div>
       ) : null}

@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { parseUpiPaymentUri, UPI_ALLOWED_PARAMS } from "@nightlifez/shared";
 import {
   ANDROID_WIZARD_STEPS,
-  buildManualPayInstructions,
+  buildManualPayStep2Copy,
+  buildManualVerifyChecklist,
   clampWizardStep,
   copyToClipboardWithFallback,
   parseStoredWizardStep,
@@ -34,23 +35,24 @@ const PAYEE = "Wizard Nightlife Co";
 const ANDROID_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
-test("wizard metadata defines all 4 progressive steps and safe persistence/clamping", () => {
+test("wizard metadata defines all 5 progressive steps and safe persistence/clamping", () => {
   assert.deepEqual(
     ANDROID_WIZARD_STEPS.map((s) => s.step),
-    [1, 2, 3, 4]
+    [1, 2, 3, 4, 5]
   );
   assert.equal(clampWizardStep(0), 1);
   assert.equal(clampWizardStep(-3), 1);
   assert.equal(clampWizardStep(Number.NaN), 1);
   assert.equal(clampWizardStep(2.9), 2);
-  assert.equal(clampWizardStep(5), 4);
+  assert.equal(clampWizardStep(5), 5);
+  assert.equal(clampWizardStep(9), 5);
 
   assert.equal(parseStoredWizardStep(null), 1);
   assert.equal(parseStoredWizardStep("invalid"), 1);
-  assert.equal(parseStoredWizardStep("3"), 3);
-  assert.equal(wizardStorageKey("ticket", "nlz-123"), "nlz-android-upi-wizard:ticket:NLZ-123");
+  assert.equal(parseStoredWizardStep("5"), 5);
+  assert.equal(wizardStorageKey("ticket", "nlz-123"), "nlz-android-upi-wizard-v5:ticket:NLZ-123");
 
-  // Fake window.sessionStorage roundtrip for page refresh / return-to-tab persistence
+  // Fake window.sessionStorage roundtrip for page refresh / app-switch persistence
   const store = new Map<string, string>();
   const origWindow = (globalThis as Record<string, unknown>).window;
   (globalThis as Record<string, unknown>).window = {
@@ -63,28 +65,34 @@ test("wizard metadata defines all 4 progressive steps and safe persistence/clamp
   };
   try {
     assert.equal(readStoredWizardStep("pass", "MEM-999"), 1);
-    writeStoredWizardStep("pass", "MEM-999", 3);
-    assert.equal(readStoredWizardStep("pass", "MEM-999"), 3);
+    writeStoredWizardStep("pass", "MEM-999", 4);
+    assert.equal(readStoredWizardStep("pass", "MEM-999"), 4);
+    writeStoredWizardStep("pass", "MEM-999", 5);
+    assert.equal(readStoredWizardStep("pass", "MEM-999"), 5);
   } finally {
     (globalThis as Record<string, unknown>).window = origWindow;
   }
 });
 
-test("manual pay instructions list clear 6-step flow with no UPI or intent URLs", () => {
-  const steps = buildManualPayInstructions({
-    upiId: VPA,
+test("manual pay step 2 and step 4 verification checklist match specification with zero UPI/intent URLs", () => {
+  const step2 = buildManualPayStep2Copy(VPA);
+  assert.equal(
+    step2.headline,
+    "Open Google Pay, PhonePe, Paytm or your preferred UPI app. Choose Pay to UPI ID / UPI ID or mobile number."
+  );
+  assert.ok(step2.pasteHint.includes(VPA));
+
+  const checklist = buildManualVerifyChecklist({
     payeeName: PAYEE,
+    upiId: VPA,
     amountDisplay: "₹1,250.00",
     amountText: "1250"
   });
-  assert.equal(steps.length, 6);
-  assert.match(steps[0], /Google Pay, PhonePe, Paytm/i);
-  assert.match(steps[1], /Pay to UPI ID/);
-  assert.ok(steps[2].includes(VPA));
-  assert.ok(steps[3].includes(PAYEE));
-  assert.ok(steps[4].includes("₹1,250.00"));
-  assert.match(steps[5], /UTR/);
-  for (const s of steps) {
+  assert.equal(checklist.length, 3);
+  assert.ok(checklist[0].includes(PAYEE));
+  assert.ok(checklist[1].includes(VPA));
+  assert.ok(checklist[2].includes("₹1,250.00") && checklist[2].includes("1250"));
+  for (const s of [step2.headline, step2.pasteHint, ...checklist]) {
     assert.doesNotMatch(s, /(?:upi|intent|tez|phonepe|paytmmp|gpay):\/\//i);
   }
 });

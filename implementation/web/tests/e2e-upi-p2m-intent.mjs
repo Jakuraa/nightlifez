@@ -253,28 +253,37 @@ async function main() {
       assert.equal(await wiz.getAttribute("data-step"), "1");
       assert.equal(amountTextOf(await page.getByTestId("pay-amount").innerText()), b.checkout.amountInr.toFixed(2));
       assert.equal((await page.getByTestId("pay-payee").innerText()).trim(), PAYEE);
-      await assertResponsive(page, "checkout-pay", `${where} step1`, 1);
-      await page.screenshot({ path: path.join(SHOTS, "android-portrait-wizard-step1.png"), fullPage: true });
-
-      // Step 2: Copy UPI ID
-      await page.getByTestId("wizard-continue-btn").click();
-      assert.equal(await wiz.getAttribute("data-step"), "2");
       assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID);
       await page.getByTestId("wizard-copy-upi-btn").click();
       await page.getByTestId("wizard-copied-confirm").waitFor();
+      await assertResponsive(page, "checkout-pay", `${where} step1`, 1);
+      await page.screenshot({ path: path.join(SHOTS, "android-portrait-wizard-step1.png"), fullPage: true });
+
+      // Step 2: Open UPI app manually
+      await page.getByTestId("wizard-continue-btn").click();
+      assert.equal(await wiz.getAttribute("data-step"), "2");
+      await page.getByTestId("wizard-open-app-instructions").waitFor();
       await assertResponsive(page, "checkout-pay", `${where} step2`, 1);
 
-      // Step 3: Manual payment instructions (no intent launches)
+      // Step 3: Copy & enter exact amount
       await page.getByTestId("wizard-continue-btn").click();
       assert.equal(await wiz.getAttribute("data-step"), "3");
-      await page.getByTestId("wizard-return-instruction").waitFor();
+      await page.getByTestId("wizard-copy-amount-btn").click();
+      await page.getByTestId("wizard-amount-copied-confirm").waitFor();
       await assertResponsive(page, "checkout-pay", `${where} step3`, 1);
-      assert.equal(navs.filter((u) => /^(?:upi|intent):/i.test(u)).length, 0, `${where}: zero UPI/intent navigations`);
-      log(`${where}: 4-step manual UPI wizard steps 1->3 verified with zero intent launches`);
 
-      // Step 4: Submit UTR -> WAITING -> Organiser verifies -> 1 ticket QR
+      // Step 4: Verify & pay
       await page.getByTestId("wizard-continue-btn").click();
       assert.equal(await wiz.getAttribute("data-step"), "4");
+      await page.getByTestId("wizard-verify-checklist").waitFor();
+      await assertResponsive(page, "checkout-pay", `${where} step4`, 1);
+      assert.equal(navs.filter((u) => /^(?:upi|intent):/i.test(u)).length, 0, `${where}: zero UPI/intent navigations`);
+      log(`${where}: 5-step manual UPI wizard steps 1->4 verified with zero intent launches`);
+
+      // Step 5: Submit UTR -> WAITING -> Organiser verifies -> 1 ticket QR
+      await page.getByTestId("wizard-continue-btn").click();
+      assert.equal(await wiz.getAttribute("data-step"), "5");
+      await page.getByTestId("wizard-return-instruction").waitFor();
       await assertResponsive(page, "checkout-pay", `${where} (paid-form)`, 1);
       await page.getByTestId("paid-payer-name").fill("Asha Android");
       await page.getByTestId("paid-utr").fill(`63409480${String(Date.now()).slice(-4)}`);

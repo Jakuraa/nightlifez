@@ -388,8 +388,9 @@ test("buyer checkout UI uses AndroidManualUpiWizard without intent launches and 
   assert.match(panelSrc, /qrPayload/);
 
   assert.match(wizardSrc, /data-testid="wizard-copy-upi-btn"/);
+  assert.match(wizardSrc, /data-testid="wizard-copy-amount-btn"/);
   assert.match(wizardSrc, /data-testid="wizard-clipboard-fallback"/);
-  assert.match(wizardSrc, /data-testid="wizard-payee-warning"/);
+  assert.match(wizardSrc, /data-testid="wizard-verify-checklist"/);
   assert.match(wizardSrc, /data-testid="wizard-return-instruction"/);
 });
 

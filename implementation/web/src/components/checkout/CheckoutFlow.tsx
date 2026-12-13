@@ -267,7 +267,7 @@ function PayScreen({
             payeeName={c.payee.payeeName}
             upiId={c.payee.upiId}
             qrPayload={c.payee.qrPayload}
-            step4Form={
+            step5Form={
               <PaidForm
                 checkout={c}
                 payerName={draftPayerName}
