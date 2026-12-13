@@ -175,7 +175,7 @@ export default function PromoterApplyPage() {
               </p>
             ) : null}
             {application.status === "APPROVED" ? (
-              <Link
+              <Link prefetch={false}
                 href="/promoter"
                 className="inline-block rounded-xl bg-[#5b3df5] px-5 py-2.5 text-sm font-bold text-white"
               >

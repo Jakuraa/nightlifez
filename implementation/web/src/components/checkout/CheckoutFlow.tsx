@@ -152,7 +152,7 @@ export function CheckoutFlow({ kind, id }: { kind: CheckoutKind; id: string }) {
       <ScreenCard testId="checkout-missing">
         <h1 className="text-xl font-extrabold text-[#111319]">We couldn&apos;t find this booking</h1>
         <p className="text-sm text-[#5e6473]">{load.kind === "error" ? load.message : "It may belong to another account."}</p>
-        <Link href="/bookings" className="flex min-h-11 items-center justify-center text-sm font-bold text-[#5b3df5] underline">
+        <Link prefetch={false} href="/bookings" className="flex min-h-11 items-center justify-center text-sm font-bold text-[#5b3df5] underline">
           Go to My bookings
         </Link>
       </ScreenCard>
@@ -672,7 +672,7 @@ function WaitingScreen({
       ) : (
         <p className="text-center text-xs text-[#5e6473]">This page updates by itself. You can leave and come back later.</p>
       )}
-      <Link
+      <Link prefetch={false}
         href="/bookings"
         className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-[#d6d9e4] text-sm font-bold text-[#5b3df5]"
         data-testid="waiting-bookings-link"
@@ -703,7 +703,7 @@ function EndedScreen({ checkout: c }: { checkout: CheckoutView }) {
     <ScreenCard testId={`checkout-${c.state.toLowerCase()}`}>
       <h1 className="text-xl font-extrabold text-[#111319]" data-testid="ended-title">{copy.title}</h1>
       <p className="text-sm text-[#5e6473]" data-testid="ended-body">{copy.body}</p>
-      <Link href={c.retryHref} data-primary="true" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white" data-testid="retry-btn">
+      <Link prefetch={false} href={c.retryHref} data-primary="true" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white" data-testid="retry-btn">
         {c.state === "EXPIRED" ? "Restart checkout" : "Try again"}
       </Link>
       <SecondaryButton className="w-full" onClick={() => window.location.assign("/bookings")}>

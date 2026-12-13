@@ -51,7 +51,7 @@ export function AdminHeader({ activePath = "/admin" }: AdminHeaderProps) {
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
-          <Link href="/admin" className="flex items-center gap-2 text-sm font-extrabold tracking-tight text-white sm:text-base">
+          <Link prefetch={false} href="/admin" className="flex items-center gap-2 text-sm font-extrabold tracking-tight text-white sm:text-base">
             <img
               src="/brand/nightlifez-header.png"
               alt="nightlifez logo"
@@ -67,7 +67,7 @@ export function AdminHeader({ activePath = "/admin" }: AdminHeaderProps) {
         </div>
 
         <nav aria-label="Platform Admin navigation" className="flex flex-wrap items-center gap-2 text-xs">
-          <Link
+          <Link prefetch={false}
             href="/admin"
             className={`rounded-full px-3 py-1 font-bold transition ${
               activePath.startsWith("/admin") ? "bg-[#5b3df5] text-white" : "text-white/80 hover:text-white"
@@ -75,7 +75,7 @@ export function AdminHeader({ activePath = "/admin" }: AdminHeaderProps) {
           >
             Console
           </Link>
-          <Link
+          <Link prefetch={false}
             href="/account"
             className="rounded-full border border-white/20 px-3 py-1 font-bold text-white/90 hover:border-white"
           >

@@ -153,7 +153,7 @@ export function MembershipWalletView({
       {!embedded ? (
         <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
-            <Link
+            <Link prefetch={false}
               href="/exclusive-access"
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#5b3df5] hover:underline"
             >

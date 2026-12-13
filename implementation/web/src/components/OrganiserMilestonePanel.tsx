@@ -247,7 +247,7 @@ export function OrganiserApprovalsPanel({
               {b.approvalToken && b.status === "APPROVED_AWAITING_PAYMENT" ? (
                 <div className="text-[11px] font-bold text-[#059669]">
                   Payment link:{" "}
-                  <Link href={`/bookings/approve/${b.approvalToken}`} className="underline">
+                  <Link prefetch={false} href={`/bookings/approve/${b.approvalToken}`} className="underline">
                     /bookings/approve/{b.approvalToken}
                   </Link>
                 </div>
@@ -415,7 +415,7 @@ export function OrganiserGuestListPanel({
             >
               Export Guest CSV
             </a>
-            <Link
+            <Link prefetch={false}
               href={`/organiser/guest-list/${activeEvent.id}`}
               className="rounded-xl bg-[#111319] px-3.5 py-1.5 text-xs font-bold text-white"
             >

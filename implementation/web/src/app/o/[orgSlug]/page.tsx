@@ -144,7 +144,7 @@ export default async function OrganiserStorefrontPage({
                       </div>
                       <div className="flex items-center gap-2">
                         <CopyShareButton path={`/events/${evt.slug}`} label="Share" />
-                        <Link
+                        <Link prefetch={false}
                           href={`/events/${evt.slug}/book`}
                           className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-extrabold text-white"
                         >

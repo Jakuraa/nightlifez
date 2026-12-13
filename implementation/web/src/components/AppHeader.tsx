@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { prefetchFor } from "@/lib/prefetchPolicy";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { findLocationBySlug, type City } from "@nightlifez/shared";
@@ -193,7 +194,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
 
           {/* Quick Wallet & Profile actions */}
           <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
-            <Link
+            <Link prefetch={false}
               href="/bookings"
               className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
                 pathname.startsWith("/bookings")
@@ -203,7 +204,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
             >
               Tickets
             </Link>
-            <Link
+            <Link prefetch={false}
               href="/account"
               aria-label="Account and profile"
               className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
@@ -243,7 +244,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
                     : tab.href;
 
             return (
-              <Link
+              <Link prefetch={prefetchFor(href)}
                 key={tab.href}
                 href={href}
                 className={`shrink-0 border-b-2 px-3 py-2.5 text-xs font-bold transition sm:px-4 sm:text-sm ${

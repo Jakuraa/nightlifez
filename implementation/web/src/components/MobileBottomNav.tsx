@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { prefetchFor } from "@/lib/prefetchPolicy";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cityEventsHref, cityFromPath, cityHomeHref } from "@/lib/cityRoutes";
@@ -72,7 +73,7 @@ export function MobileBottomNav() {
                   ? `${tab.href}?city=${encodeURIComponent(activeCity)}`
                   : tab.href;
           return (
-            <Link
+            <Link prefetch={prefetchFor(href)}
               key={tab.href}
               href={href}
               className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl px-1 py-1 text-[10px] font-bold transition ${

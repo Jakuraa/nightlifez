@@ -235,7 +235,7 @@ export function EventRsvpPanel({
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Link
+            <Link prefetch={false}
               href="/bookings#my-rsvps"
               className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center text-xs font-semibold text-slate-800 hover:bg-slate-50"
             >

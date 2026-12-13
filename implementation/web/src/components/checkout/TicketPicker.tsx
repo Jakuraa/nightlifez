@@ -176,7 +176,7 @@ export function TicketPicker({ event, payReady }: { event: PulseEvent; payReady:
           The organiser reviews requests for this event. You pay only after they approve. Reference{" "}
           <span className="font-mono font-bold text-[#111319]">{requested}</span>.
         </p>
-        <Link href="/bookings" data-primary="true" className="flex min-h-14 items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white">
+        <Link prefetch={false} href="/bookings" data-primary="true" className="flex min-h-14 items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white">
           Go to My bookings
         </Link>
       </ScreenCard>

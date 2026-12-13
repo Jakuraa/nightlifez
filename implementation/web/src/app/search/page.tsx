@@ -71,7 +71,7 @@ export default async function SearchPage({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold text-[#5e6473]">Trending searches:</span>
           {suggestions.map((term) => (
-            <Link
+            <Link prefetch={false}
               key={term}
               href={`/search?q=${encodeURIComponent(term)}`}
               className="rounded-full border border-[#e4e6f0] bg-white px-3 py-1 text-xs font-semibold text-[#111319] hover:border-[#5b3df5]"

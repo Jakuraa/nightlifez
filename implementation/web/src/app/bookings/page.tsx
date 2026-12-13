@@ -249,7 +249,7 @@ export default function BookingsPage() {
                   <span className="text-sm text-[#111319]">
                     {m.planName ?? "Exclusive Access"} · <span className="font-mono">{m.referenceCode}</span>
                   </span>
-                  <Link
+                  <Link prefetch={false}
                     href={`/checkout/pass/${encodeURIComponent(m.id)}`}
                     data-testid={`pass-continue-${m.referenceCode}`}
                     className="inline-flex min-h-11 items-center rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white"
@@ -268,7 +268,7 @@ export default function BookingsPage() {
                 Event tickets, Exclusive Access passes, Free RSVPs, and receipts in one place.
               </p>
             </div>
-            <Link
+            <Link prefetch={false}
               href="/exclusive-access"
               className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#e5e3f1] bg-white px-4 text-xs font-bold text-[#111319] transition hover:border-[#5b3df5] hover:text-[#5b3df5]"
             >
@@ -601,7 +601,7 @@ export default function BookingsPage() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {b.status === "AWAITING_PAYMENT_VERIFICATION" ? (
-                        <Link
+                        <Link prefetch={false}
                           href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
                           data-testid={`booking-continue-${b.referenceCode}`}
                           className="inline-flex min-h-11 items-center rounded-full bg-[#5b3df5] px-4 text-sm font-bold text-white"
@@ -609,7 +609,7 @@ export default function BookingsPage() {
                           {b.paymentSubmittedAt ? "See payment status" : "Continue to pay"}
                         </Link>
                       ) : isConfirmed ? (
-                        <Link
+                        <Link prefetch={false}
                           href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
                           className="inline-flex min-h-10 items-center rounded-full bg-[#5b3df5] px-4 text-xs font-bold text-white transition hover:bg-[#4629d9]"
                         >
