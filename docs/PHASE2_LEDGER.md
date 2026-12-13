@@ -177,77 +177,42 @@ export audits), 055bd27 (feature), 1b688c7 (docs). Schema `nlz-2026-12-09-r2-crm
 - **Metrics:** 14 metrics plus segments, each defined in spec §10. Null means unavailable,
   which is distinct from 0.
 
-### R2.5 Creator portal launch (inserted before R3 by the owner, 2026-12-08)
-Goal: creators can start promoting live events within 2 sessions. R3 resumes after.
-Branch `phase2/r25-creator-portal` from main 66ce8bf. UI copy says "Creator"; DB and API keep
-`promoter*` names.
+### Fluid Active CPU audit: branch `perf/fluid-active-cpu-audit` off main 9178645 (2026-12-10)
 
-**Step 1 audit (gap table, 2026-12-08).** One read-only subagent pass at 66ce8bf. Paths are
-relative to `implementation/web/`.
+Full write-up in `docs/FLUID_CPU_AUDIT.md`.
 
-| # | Scope | Status | Evidence |
-|---|---|---|---|
-| 1 | Invite by WhatsApp no. / application approval / first-run screen | partial | Self-apply and approval: `src/lib/creatorService.ts:47,233`. Role granted on approval: `:355`. No invite flow or first-run screen. `INVITED` status is defined but unused. |
-| 2 | `/r/<handle>[/<campaign>]` 302, cookie + server record, 30-day last-click, handle rules | partial | `src/app/r/[code]/route.ts` handles one segment only; it records a CLICK touchpoint (:39). Visitor cookie is 30 days; `nlz_ref_code` cookie is 14 days (:62). Campaign window defaults to 14 days (`db/schema.sql` marketing_campaigns). `promoters.handle` is free text, never validated or routed. |
-| 3 | Per-creator coupon, campaign discount, capped, server-side, code beats link, source | mostly exists | Offers carry `promoter_id`/`campaign_id` (`db/schema.sql:250`); coupon wins (`src/lib/growthEngineService.ts:1490`); `coupon_code` and `attribution_source` recorded (:1595); FLAT capped at subtotal (`shared/src/pricing.ts:57`). The discount is per offer, not campaign-defined, and there is no creator→code sync. |
-| 4 | Campaign flat/% + per-creator override; verify-only; pending→earned→held→payable→paid; reversed; idempotent | partial, **broken** | Created on organiser verify (`src/lib/organiserPaymentService.ts:983` → `growthEngineService.ts:1669`), idempotent on booking_id. Reversal works and is idempotent per refund key (:1887, :1977). **Broken:** the rule reads promoter fields only (:1791). Campaigns have no rate, and `promoter_event_assignments` overrides are stored but ignored. The hold is `hold_days` (7) from verification, not 48h after the event. ON_HOLD becomes ELIGIBLE only when a payout runs (:2209). |
-| 5 | Payout (amount, UPI ID, UTR, date); creator sees paid; FY ₹20k TDS warning | partial | `recordPromoterPayout` (:2076): advisory lock, idempotency key, duplicate-ref block, balance cap. No UPI ID or date column, and no TDS logic. |
-| 6 | Creator portal KPIs, per-campaign, masked recent sales, brief/assets, dates, status | partial | `src/app/promoter/page.tsx:186-212`: clicks, visitors, orders, commission totals. `checkoutStarts` exists, but nothing sends CHECKOUT_START. No per-campaign view, recent sales, brief or dates. |
-| 7 | Organiser list + KPIs, ranking, audited no-PII CSV, settings, overrides, suspend, payout, flags | partial | `src/components/organizer-os/PromotersGrowthPanel.tsx`: list, settings, suspend via status, payout, approval. No ranking, no creator CSV, no fraud view. |
-| 8 | Fraud flags: self-referral, buyer across many codes, click spike, duplicate UTR; flagged ≠ payable | partial | Self-referral, IP match and velocity set HELD_REVIEW, which is excluded from payable (:1551-1568, :1815). Missing: many codes per buyer, click spike, and duplicate UTR as a commission flag. `approvePromoterCommission` clears HELD_REVIEW without a suspension check (:2056). |
-| 9 | Super admin read-only cross-org creator table | missing | `src/app/admin/page.tsx` has no creator view. |
-| 10 | WhatsApp `creator_approved`, test-recipient mode | missing | The generic sender `deliverViaMetaWhatsApp` (`src/lib/crmCommsService.ts:626`) falls back to a sandbox mock. No allowlist or dry-run flag. |
-
-Other audit notes: `createCampaignAsset` doesn't check that the campaign or event belongs to
-the org (`growthEngineService.ts:1250`). Unclaimed applications are visible, masked, to every
-organiser (`creatorService.ts:211`). `promoters.referral_code` is unique platform-wide.
-
-**Build status (2026-12-08): BUILT, two stacked draft PRs (diff 3.3k non-test lines > 2.5k).**
-- PR A `phase2/r25a-backend-portal` (off main 66ce8bf): schema, shared rules, services/APIs,
-  `/r/<handle>[/<campaign>]`, creator portal `/creator`, PG + rule tests. PR: #25
-- PR B `phase2/r25b-organiser-admin` (stacked on A): organiser Creators tab, super-admin
-  creators tab, Promoter→Creator copy in organiser panels, R2.5 e2e + CI. PR: #26
-- All 10 gap rows are closed. The `createCampaignAsset` cross-org gap is fixed too.
-
-**Decisions (R2.5).**
-1. Campaign terms (flat ₹ or % of net paid) with a per-creator override in `campaign_creators`.
-   The old per-event assignment rates stay ignored: every row carries a 10% default that the
-   organiser never chose. Without campaign terms the legacy promoter rule (and its hold_days)
-   still applies, so live commissions don't change.
-2. Hold: payable at max(event end, verification) + `refund_hold_hours` (default 48). States as
-   the creator sees them: pending → earned → held → payable → paid, plus reversed and review.
-3. A creator code is an offer per campaign event (id `off_cr_<hash>`), kept in sync with the
-   campaign discount, dates and creator status. It is capped at the ticket price server-side.
-   The per-buyer limit is 5. Code beats link; the source is recorded (COUPON / REFERRAL_LINK).
-4. The attribution window default changes 14 → 30 days. Cookies are 30 days. Last click.
-5. Fraud flags never reject. A flagged commission is HELD_REVIEW and stays out of payable until
-   the organiser clears it (audited). Kinds: SELF_REFERRAL (phone/email/account), BUYER_MANY_CODES
-   (≥3 creators in 30 days), CLICK_SPIKE_NO_CHECKOUT (≥50 clicks, 0 checkouts), DUPLICATE_UTR
-   (any booking, pass or trip payment).
-6. Super-admin creators view: `platform:kpi:read` AND the `platform_super_admin` role; audited.
-7. WhatsApp `creator_approved`: `NIGHTLIFEZ_CREATOR_WHATSAPP_MODE` = off (default, dry run) |
-   test (only `WHATSAPP_TEST_RECIPIENTS`) | live. Live stays off; the owner enables it.
-8. `/r` redirects use a relative Location, and portal links use the caller's host, so the
-   first-party cookie lives on the host the buyer actually uses.
-9. `/promoter` stays for legacy partners and shows a banner to `/creator` for campaign creators.
-   No redirect: a legacy partner who is also a creator keeps the old view.
-10. Payout PAID-marking now spends unmatched credit from earlier partial payouts. Before, ₹100
-    and then ₹402 against ₹102 + ₹200 + ₹200 left a sale "payable" with a ₹0 balance. Found by
-    the e2e; regression-tested in PG.
-11. Approving an application reuses the person's existing creator record in that organisation
-    (matched by user or phone, as invites already do) and keeps their code. Before, an invited
-    creator who also applied got a second record and a second code. Suspended creators are
-    refused. Found by the e2e; regression-tested in PG.
-
-**Test evidence (local, 2026-12-08, re-run after decision 11).** typecheck 0 errors; build OK;
-unit 177 (160 pass / 17 skip / 0 fail); full serial PG 227 (225 pass / 2 skip / 0 fail). New:
-R2.5 PG 20/20, rules 7/7. e2e in CI order on a fresh DB: otp-login, organizer-os,
-**r25-creator** (360x800 onboards by invite, 1440x900 by application + approval; payout leg
-verified in both; no sideways scroll on /creator or the Creators tab at 360x800, 844x390,
-820x1180, 1440x900; a re-run on the same DB also passes), phase2-11, organiser-customers,
-responsive, legal-pages: all pass.
+- **Production down.** `nightlifez.com` returns 402 `DEPLOYMENT_DISABLED`, and the push status
+  reads "Account is blocked". This is the Hobby usage block. No Preview could be built.
+- **7-day route ranking: unavailable.** Vercel metrics need Observability Plus
+  (`payment_required`), Hobby keeps runtime logs for only 1 hour (0 records), and usage
+  returns 404. The ranking was derived from code plus measured CPU per request instead:
+  1. checkout waiting poll
+  2. quote poll
+  3. `/api/locations` (70 ms CPU per call)
+  4. full-catalogue read on every public page
+  5. `GET /api/bookings`
+  6. middleware on static assets
+- **Fixed:**
+  - Waiting poll: 10 s → 30 s backoff, pauses on hidden tabs, 30-minute budget.
+  - Polls are read-only (lapsed holds derived at read time). Cron `/api/cron/expire-holds`
+    runs every 5 minutes behind `CRON_SECRET`.
+  - Public catalogue: Data Cache plus CDN for 60 s, tag-invalidated on changes.
+  - Bounded public SQL (`LIMIT 500`).
+  - Wallet lookup by id.
+  - Middleware matcher.
+  - The e2e hold-timer fix was already on main (273caea).
+- **Measured** (local production build, CPU per request):
+  - locations 70.2 → 7.6 ms
+  - api/events 5.0 → 3.45 ms
+  - checkout poll 10.3 → 8.45 ms
+  - per 30-minute wait, checkout poll CPU −86%, with 0 DB writes
+- **Tests:** unit 185 (169 pass / 16 skip), with PG 219 (217 pass / 2 skip), build passes.
 
 ## Blockers needing the owner
+
+0. **Vercel account blocked (production 402).** Upgrade to Pro or wait for the reset. Then set
+   `CRON_SECRET`. A `*/5` cron may be refused on Hobby (unverified); see
+   `docs/FLUID_CPU_AUDIT.md` §5.
 
 1. **Spec OPEN items (owner):** `docs/PHASE2_MASTER_SPEC.md`. Workstreams B–H still need
    detail before their releases start. Two A-items are open: customer merge/split, and a

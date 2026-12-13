@@ -215,6 +215,10 @@ export function middleware(request: NextRequest) {
   return res;
 }
 
+// Static assets never reach middleware (each invocation is billed Active CPU). These are the
+// same paths the early return above passes through untouched, so behaviour is unchanged.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"]
+  matcher: [
+    "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|sw\\.js).*)"
+  ]
 };

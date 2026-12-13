@@ -38,6 +38,9 @@ export type CheckoutLaunchMethod = (typeof APP_LAUNCH_METHODS_FOR_CHECKOUT)[numb
 /** Hash Chrome comes back with when the checkout's app launch fails. */
 export const APP_NOT_OPENED_HASH = "app-not-opened";
 
+/** Hash Chrome comes back with when no UPI app is installed for P2M intent. */
+export const UPI_APP_UNAVAILABLE_HASH = "upi-app-unavailable";
+
 export function upiAppInfo(app: UpiApp): UpiAppInfo {
   const found = UPI_APPS.find((a) => a.id === app);
   if (!found) throw new Error(`Unknown UPI app: ${String(app)}`);
@@ -75,4 +78,52 @@ export function launchUrlCarriesNoPaymentData(url: string): boolean {
 /** The app grid is offered on Android only; other platforms get the "yano" screen. */
 export function isAndroidUserAgent(userAgent: string | null | undefined): boolean {
   return /Android/i.test(String(userAgent ?? ""));
+}
+
+/** In-app WebViews (Instagram, Facebook, WhatsApp, Android WebView) often block intent:// and upi:// schemes. */
+export function isInAppWebViewUserAgent(userAgent: string | null | undefined): boolean {
+  const ua = String(userAgent ?? "");
+  return /(?:;\s*wv\)|Instagram|FBAN|FBAV|WhatsApp|Line\/|Snapchat)/i.test(ua);
+}
+
+/** Firefox for Android has known S.browser_fallback_url over-redirection bugs. */
+export function isFirefoxAndroidUserAgent(userAgent: string | null | undefined): boolean {
+  const ua = String(userAgent ?? "");
+  return /Android/i.test(ua) && /Firefox\//i.test(ua);
+}
+
+/**
+ * Evaluates whether a browser User-Agent is eligible for Android one-tap UPI P2M intent checkout.
+ * Desktop, iOS/iPadOS, and Android in-app WebViews are ineligible and fall back to QR/manual flows.
+ */
+export function isEligibleP2mMobileUserAgent(
+  userAgent: string | null | undefined
+): { eligible: true } | { eligible: false; reason: "UNSUPPORTED_DEVICE" | "UNSUPPORTED_BROWSER" } {
+  const ua = String(userAgent ?? "");
+  if (!isAndroidUserAgent(ua)) {
+    return { eligible: false, reason: "UNSUPPORTED_DEVICE" };
+  }
+  if (isInAppWebViewUserAgent(ua)) {
+    return { eligible: false, reason: "UNSUPPORTED_BROWSER" };
+  }
+  return { eligible: true };
+}
+
+/**
+ * Wraps a validated `upi://pay?...` P2M intent URI into an Android `intent://pay?...` URI
+ * with `scheme=upi` and `action=android.intent.action.VIEW` (no `package=`, so Android
+ * presents the user's installed UPI app chooser / default UPI app).
+ */
+export function buildP2mAndroidIntentUrl(
+  upiPayUri: string,
+  fallbackUrl: string,
+  options?: { includeFallback?: boolean }
+): string {
+  const match = /^upi:\/\/pay\?(.+)$/.exec(String(upiPayUri ?? ""));
+  if (!match) {
+    throw new Error("P2M Android intent requires a validated upi://pay?... URI.");
+  }
+  const includeFallback = options?.includeFallback !== false;
+  const fbPart = includeFallback ? `S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};` : "";
+  return `intent://pay?${match[1]}#Intent;scheme=upi;action=android.intent.action.VIEW;${fbPart}end`;
 }

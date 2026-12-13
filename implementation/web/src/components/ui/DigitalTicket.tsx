@@ -237,7 +237,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
               {d?.eventHref ? (
                 <Link
                   href={d.eventHref}
-                  className="inline-flex min-h-9 items-center rounded-full border border-[#e5e3f1] px-3.5 text-[#111319] transition hover:border-[#5b3df5] hover:text-[#5b3df5]"
+                  className="inline-flex min-h-11 items-center rounded-full border border-[#e5e3f1] px-3.5 text-[#111319] transition hover:border-[#5b3df5] hover:text-[#5b3df5]"
                 >
                   Event details
                 </Link>
@@ -250,7 +250,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
               </a>
               <Link
                 href="/policies/refunds"
-                className="inline-flex min-h-9 items-center rounded-full border border-[#e5e3f1] px-3.5 text-[#555c6e] transition hover:border-[#5b3df5] hover:text-[#111319]"
+                className="inline-flex min-h-11 items-center rounded-full border border-[#e5e3f1] px-3.5 text-[#555c6e] transition hover:border-[#5b3df5] hover:text-[#111319]"
               >
                 Refund &amp; cancellation policy
               </Link>
@@ -272,7 +272,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
                       key={t.code}
                       type="button"
                       onClick={() => setActiveTicketIdx(idx)}
-                      className={`h-7 min-w-7 rounded-full px-2 text-xs font-bold transition ${
+                      className={`min-h-11 min-w-11 rounded-full px-2 text-xs font-bold transition ${
                         idx === activeTicketIdx
                           ? "bg-[#5b3df5] text-white"
                           : "bg-[#f3f2fa] text-[#555c6e] hover:text-[#111319]"
@@ -341,7 +341,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
                 <button
                   type="button"
                   onClick={() => downloadCalendarInvite(c)}
-                  className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5]"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5]"
                 >
                   Add to calendar
                 </button>
@@ -349,7 +349,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
               <button
                 type="button"
                 onClick={() => void handleShare()}
-                className={`inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5] ${
+                className={`inline-flex min-h-11 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5] ${
                   canDownloadCalendar ? "" : "col-span-2"
                 }`}
               >

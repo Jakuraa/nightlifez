@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { formatInr, getMinTierPrice, SEED_CITIES } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 import { CopyShareButton } from "@/components/CopyShareButton";
-import { listCitiesAndEvents } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { getPublicStorefront } from "@/lib/sellerGuestService";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export default async function OrganiserStorefrontPage({
   const { orgSlug } = await params;
   const [storefront, { cities }] = await Promise.all([
     getPublicStorefront(orgSlug),
-    listCitiesAndEvents()
+    getPublicCitiesAndEvents()
   ]);
 
   if (!storefront) {

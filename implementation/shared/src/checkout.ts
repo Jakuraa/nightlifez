@@ -24,8 +24,46 @@ export function parseCheckoutPayVariant(raw: string | null | undefined): Checkou
 export const CHECKOUT_HOLD_MINUTES = 5;
 export const CHECKOUT_HOLD_MS = CHECKOUT_HOLD_MINUTES * 60 * 1000;
 
-/** Waiting screen poll interval. */
-export const CHECKOUT_POLL_MS = 5000;
+/**
+ * Waiting screen polling. Each poll is a function invocation (Vercel Active CPU), and the
+ * organiser usually takes minutes, so: start at 10s, back off ×1.5 per unchanged poll up to
+ * 30s, pause while the tab is hidden, and stop after CHECKOUT_POLL_BUDGET_MS of waiting
+ * (the screen then offers "Check again"). A state change resets the delay.
+ */
+export const CHECKOUT_POLL_MS = 10_000;
+export const CHECKOUT_POLL_MAX_MS = 30_000;
+export const CHECKOUT_POLL_BACKOFF = 1.5;
+export const CHECKOUT_POLL_BUDGET_MS = 30 * 60 * 1000;
+
+/** Delay before the next waiting-screen poll, given the delay just used (null = first poll). */
+export function nextCheckoutPollDelay(previousMs: number | null): number {
+  if (previousMs === null || !Number.isFinite(previousMs) || previousMs < CHECKOUT_POLL_MS) return CHECKOUT_POLL_MS;
+  return Math.min(CHECKOUT_POLL_MAX_MS, Math.round(previousMs * CHECKOUT_POLL_BACKOFF));
+}
+
+/**
+ * True when an unpaid ticket hold has run out but the expiry sweep (cron, or the next
+ * reservation) has not yet marked it EXPIRED. Reads use this so the buyer sees "expired"
+ * at once without the read path having to write.
+ */
+export function isLapsedUnpaidBooking(
+  b: { status: string; paymentSubmittedAt?: string | null; paymentExpiresAt?: string | null },
+  nowMs: number = Date.now()
+): boolean {
+  if (b.status !== "AWAITING_PAYMENT_VERIFICATION" || b.paymentSubmittedAt || !b.paymentExpiresAt) return false;
+  const t = Date.parse(b.paymentExpiresAt);
+  return Number.isFinite(t) && t <= nowMs;
+}
+
+/** Same for an Exclusive Access pass request (held from created_at for CHECKOUT_HOLD_MS). */
+export function isLapsedUnpaidPassRequest(
+  m: { status: string; revokedAt?: string | null; createdAt: string },
+  nowMs: number = Date.now()
+): boolean {
+  if (m.status !== "PENDING_PAYMENT" || m.revokedAt) return false;
+  const t = Date.parse(m.createdAt);
+  return Number.isFinite(t) && t + CHECKOUT_HOLD_MS <= nowMs;
+}
 
 /** "Name on your UPI account": what the organiser sees next to the credit in their bank. */
 export const payerNameSchema = z
@@ -102,6 +140,42 @@ export interface CheckoutDetails {
   perks?: string[];
 }
 
+export type P2mIntentIneligibleReason =
+  | "FEATURE_DISABLED"
+  | "ALLOWLIST_RESTRICTED"
+  | "UNSUPPORTED_DEVICE"
+  | "UNSUPPORTED_BROWSER"
+  | "MISSING_VPA"
+  | "INVALID_VPA"
+  | "MISSING_PAYEE_NAME"
+  | "INVALID_AMOUNT"
+  | "AMOUNT_EXCEEDS_UPI_LIMIT"
+  | "INVALID_REFERENCE"
+  | "INVALID_MCC"
+  | "HOLD_EXPIRED"
+  | "BOOKING_NOT_PAYABLE";
+
+export type UpiIntentMode = "P2M_MERCHANT" | "STANDARD_UPI";
+
+/** Server-evaluated one-tap UPI intent eligibility and payload. */
+export interface CheckoutP2mIntentView {
+  /** Server-controlled feature flag (`UPI_ONE_TAP_INTENT_ENABLED` or `UPI_P2M_INTENT_CHECKOUT_ENABLED`). */
+  enabled: boolean;
+  /** True only when flag is ON, session is an eligible Android mobile browser, and payee/amount/hold are valid. */
+  eligible: boolean;
+  ineligibleReason: P2mIntentIneligibleReason | null;
+  /** Whether the emitted URI uses P2M merchant fields or standard direct UPI fields. */
+  intentMode?: UpiIntentMode | null;
+  /** Validated `upi://pay?...` intent URI (null unless `enabled && eligible`). */
+  upiPayUri: string | null;
+  /** 4-digit MCC emitted in P2M mode (null in standard UPI mode or when ineligible). */
+  mcc: string | null;
+  /** Always false in gateway-free direct-to-organiser mode (no PSP private key). */
+  signed: false;
+  /** Honest regulatory / capability notes (never claims bank verification or gateway signing). */
+  disclosures: string[];
+}
+
 /** What the pay / waiting screens render. Every amount here comes from the server record. */
 export interface CheckoutView {
   kind: CheckoutKind;
@@ -115,6 +189,8 @@ export interface CheckoutView {
   /** Hold deadline (unpaid only). Null once the buyer has said "I've paid". */
   holdExpiresAt: string | null;
   payee: { upiId: string; payeeName: string; qrPayload: string } | null;
+  /** Present when server evaluates UPI P2M intent feature flag. */
+  p2mIntent?: CheckoutP2mIntentView;
   rejectionReason: string | null;
   /** Issued tickets or the active pass, once the organiser confirmed. */
   tickets: CheckoutTicketView[];

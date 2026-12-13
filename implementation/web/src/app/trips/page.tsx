@@ -5,6 +5,7 @@ import {
   formatInr,
   normalizeTripPaymentStatus,
   SEED_CITIES,
+  type CheckoutP2mIntentView,
   type City,
   type DirectUpiPaymentInstructions,
   type TripBookingRecord,
@@ -26,6 +27,7 @@ export default function TripsPage() {
   const [bookingResult, setBookingResult] = useState<{
     booking: TripBookingRecord;
     paymentInstructions: DirectUpiPaymentInstructions | null;
+    p2mIntent: CheckoutP2mIntentView | null;
     /** Proof of possession for submitting the UTR for this booking. */
     claimToken: string | null;
   } | null>(null);
@@ -64,6 +66,7 @@ export default function TripsPage() {
     setBookingResult({
       booking: json.booking,
       paymentInstructions: json.paymentInstructions ?? null,
+      p2mIntent: json.p2mIntent ?? null,
       claimToken: typeof json.claimToken === "string" ? json.claimToken : null
     });
   }
@@ -185,6 +188,7 @@ export default function TripsPage() {
                     submittedUtr={bookingResult.booking.upiTxRef ?? null}
                     rejectionReason={bookingResult.booking.paymentRejectionReason ?? null}
                     onSubmitUtr={submitTripUtr}
+                    p2mIntent={bookingResult.p2mIntent}
                     testIdPrefix="trip-upi"
                   />
                 ) : bookingResult.booking.advanceInr > 0 ? (
