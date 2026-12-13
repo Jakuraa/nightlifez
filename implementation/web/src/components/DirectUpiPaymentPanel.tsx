@@ -389,9 +389,22 @@ export function DirectUpiPaymentPanel({
                 >
                   {p2mLaunching ? "Opening your UPI app…" : "Pay with UPI"}
                 </button>
-                <p className="text-center text-[11px] text-[#5e6473]">
-                  Opens your installed UPI app with {amount} to {i.payeeName} prefilled.
-                </p>
+                {p2mIntent?.intentMode === "P2M_MERCHANT" ? (
+                  <p className="text-center text-[11px] text-[#5e6473]">
+                    Opens your installed UPI app with {amount} to {i.payeeName} prefilled.
+                  </p>
+                ) : (
+                  <div
+                    className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950"
+                    data-testid={t("p2m-payee-only-warning")}
+                  >
+                    <p className="font-bold">Enter {amount} manually in your UPI app</p>
+                    <p className="mt-0.5 text-[11px]">
+                      Opens your UPI app with only {i.upiId} prefilled. Enter exactly <strong>{amount}</strong> and verify payee{" "}
+                      <strong>{i.payeeName}</strong> and amount before authorising payment.
+                    </p>
+                  </div>
+                )}
                 {p2mFallbackReason ? (
                   <p
                     className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950"

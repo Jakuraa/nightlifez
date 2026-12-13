@@ -466,20 +466,18 @@ test("UPI_ONE_TAP_INTENT_ENABLED emits standard direct UPI intent in Production 
   assert.equal(res.enabled, true);
   assert.equal(res.eligible, true);
   assert.equal(res.intentMode, "STANDARD_UPI");
+  assert.equal(res.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
   assert.equal(res.mcc, null);
   assert.equal(res.signed, false);
   assert.ok(res.upiPayUri);
 
   const parsed = parseUpiPaymentUri(res.upiPayUri!);
-  assert.deepEqual(Object.keys(parsed), ["pa", "pn", "am", "cu"]);
+  assert.deepEqual(Object.keys(parsed), ["pa"]);
   assert.equal(parsed.pa, VPA);
-  assert.equal(parsed.pn, "P2M Club");
-  assert.equal(parsed.am, booking.totalInr.toFixed(2));
-  assert.equal(parsed.cu, "INR");
-  assert.equal("tn" in parsed, false);
-  assert.doesNotMatch(res.upiPayUri!, /(?:^|[?&])tn=/i);
-  assert.equal("mc" in parsed, false);
-  assert.equal("tr" in parsed, false);
+  for (const forbidden of ["pn", "am", "cu", "tn", "mc", "tr", "mode", "purpose"]) {
+    assert.equal(forbidden in parsed, false, `payee-only intent must not include ${forbidden}`);
+  }
+  assert.doesNotMatch(res.upiPayUri!, /(?:^|[?&])(?:am|tn|tr|mc|mode|purpose)=/i);
 
   const fb = fallbackUrlFor("https://nightlifez.com/checkout/ticket/bk_1", UPI_APP_UNAVAILABLE_HASH);
   const androidIntent = buildP2mAndroidIntentUrl(res.upiPayUri!, fb);

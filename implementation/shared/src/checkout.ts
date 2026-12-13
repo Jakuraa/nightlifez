@@ -157,7 +157,11 @@ export type P2mIntentIneligibleReason =
 
 export type UpiIntentMode = "P2M_MERCHANT" | "STANDARD_UPI";
 
-export type UpiIntentVariant = "P2M_MERCHANT" | "STANDARD_UPI_BASELINE" | "STANDARD_UPI_NO_TN";
+export type UpiIntentVariant =
+  | "P2M_MERCHANT"
+  | "STANDARD_UPI_BASELINE"
+  | "STANDARD_UPI_NO_TN"
+  | "STANDARD_UPI_PAYEE_ONLY";
 
 export type UpiIntentBookingCategory =
   | "EVENT_TICKET"
@@ -169,6 +173,7 @@ export type UpiIntentBookingCategory =
 /** Non-sensitive diagnostic metadata for a generated UPI intent URI (never contains PII, VPA, or credentials). */
 export interface UpiIntentDiagnostics {
   variant: UpiIntentVariant;
+  amPresent?: boolean;
   tnPresent: boolean;
   trPresent: boolean;
   mcPresent: boolean;

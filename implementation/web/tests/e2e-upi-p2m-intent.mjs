@@ -245,6 +245,15 @@ async function main() {
 
       const btn = page.getByTestId("pay-p2m-intent-btn");
       assert.equal((await btn.innerText()).trim(), "Pay with UPI");
+      if (MODE === "onetap") {
+        await page.getByTestId("pay-payee-only-details").waitFor({ timeout: 5000 });
+        assert.equal((await page.getByTestId("pay-one-tap-upi-id-value").innerText()).trim(), UPI_ID);
+        assert.equal(
+          amountTextOf((await page.getByTestId("pay-one-tap-amount-value").innerText()).trim()),
+          b.checkout.amountInr.toFixed(2)
+        );
+        assert.match(await page.getByTestId("pay-payee-only-warning").innerText(), /Enter .* manually/i);
+      }
       await assertResponsive(page, "checkout-pay", where, 1);
       await page.screenshot({ path: path.join(SHOTS, "android-portrait-p2m-pay.png"), fullPage: true });
 
@@ -258,15 +267,16 @@ async function main() {
       assert.ok(intent, `${where}: navigated to intent://pay?... (${JSON.stringify(navs)})`);
       const { params, extras } = parseIntentParams(intent);
       assert.equal(params.pa, UPI_ID);
-      assert.equal(params.pn, PAYEE);
-      assert.equal(params.am, b.checkout.amountInr.toFixed(2));
-      assert.equal(params.cu, "INR");
       if (MODE === "onetap") {
-        assert.equal("tn" in params, false, "standard one-tap UPI must omit tn");
-        assert.doesNotMatch(intent, /(?:^|[?&])tn=/i, "standard one-tap UPI must not emit empty tn=");
-        assert.equal("mc" in params, false, "standard one-tap UPI must not invent mc");
-        assert.equal("tr" in params, false, "standard one-tap UPI must not invent tr");
+        assert.deepEqual(Object.keys(params), ["pa"], "payee-only one-tap UPI must emit only pa");
+        for (const forbidden of ["am", "pn", "cu", "tn", "mc", "tr", "mode", "purpose"]) {
+          assert.equal(forbidden in params, false, `payee-only one-tap UPI must omit ${forbidden}`);
+        }
+        assert.doesNotMatch(intent, /=&|&(?=#)/, "no empty query parameters");
       } else {
+        assert.equal(params.pn, PAYEE);
+        assert.equal(params.am, b.checkout.amountInr.toFixed(2));
+        assert.equal(params.cu, "INR");
         assert.equal(params.tn, `NIGHTLIFEZ ${b.referenceCode}`);
         assert.equal(params.mc, "7922");
         assert.equal(params.tr, b.referenceCode);
