@@ -261,11 +261,13 @@ async function main() {
       assert.equal(params.pn, PAYEE);
       assert.equal(params.am, b.checkout.amountInr.toFixed(2));
       assert.equal(params.cu, "INR");
-      assert.equal(params.tn, `NIGHTLIFEZ ${b.referenceCode}`);
       if (MODE === "onetap") {
+        assert.equal("tn" in params, false, "standard one-tap UPI must omit tn");
+        assert.doesNotMatch(intent, /(?:^|[?&])tn=/i, "standard one-tap UPI must not emit empty tn=");
         assert.equal("mc" in params, false, "standard one-tap UPI must not invent mc");
         assert.equal("tr" in params, false, "standard one-tap UPI must not invent tr");
       } else {
+        assert.equal(params.tn, `NIGHTLIFEZ ${b.referenceCode}`);
         assert.equal(params.mc, "7922");
         assert.equal(params.tr, b.referenceCode);
         assert.equal(params.mode, "04");

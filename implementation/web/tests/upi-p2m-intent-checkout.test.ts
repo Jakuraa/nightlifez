@@ -471,12 +471,13 @@ test("UPI_ONE_TAP_INTENT_ENABLED emits standard direct UPI intent in Production 
   assert.ok(res.upiPayUri);
 
   const parsed = parseUpiPaymentUri(res.upiPayUri!);
-  assert.deepEqual(Object.keys(parsed), ["pa", "pn", "am", "cu", "tn"]);
+  assert.deepEqual(Object.keys(parsed), ["pa", "pn", "am", "cu"]);
   assert.equal(parsed.pa, VPA);
   assert.equal(parsed.pn, "P2M Club");
   assert.equal(parsed.am, booking.totalInr.toFixed(2));
   assert.equal(parsed.cu, "INR");
-  assert.equal(parsed.tn, `NIGHTLIFEZ ${booking.referenceCode}`);
+  assert.equal("tn" in parsed, false);
+  assert.doesNotMatch(res.upiPayUri!, /(?:^|[?&])tn=/i);
   assert.equal("mc" in parsed, false);
   assert.equal("tr" in parsed, false);
 
