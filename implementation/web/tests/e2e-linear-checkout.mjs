@@ -51,6 +51,16 @@ const checkoutConfigSrc = fs.readFileSync(new URL("../../shared/src/checkout.ts"
 const HOLD_MINUTES = Number(/export const CHECKOUT_HOLD_MINUTES\s*=\s*(\d+)/.exec(checkoutConfigSrc)?.[1]);
 assert.ok(Number.isInteger(HOLD_MINUTES) && HOLD_MINUTES > 0, "CHECKOUT_HOLD_MINUTES must be defined in shared/src/checkout.ts");
 const HOLD_TIMER_RE = new RegExp(`^(?:${String(HOLD_MINUTES - 1).padStart(2, "0")}|${String(HOLD_MINUTES).padStart(2, "0")}):\\d\\d$`);
+// Waiting-screen poll schedule (first delay, backoff factor, cap), read from the same source.
+const pollConst = (name) => Number(new RegExp(`export const ${name}\\s*=\\s*([\\d_.]+)`).exec(checkoutConfigSrc)?.[1]?.replace(/_/g, ""));
+const POLL_MS = pollConst("CHECKOUT_POLL_MS");
+const POLL_MAX_MS = pollConst("CHECKOUT_POLL_MAX_MS");
+const POLL_BACKOFF = pollConst("CHECKOUT_POLL_BACKOFF");
+assert.ok(
+  Number.isFinite(POLL_MS) && POLL_MS > 0 && Number.isFinite(POLL_BACKOFF) && POLL_BACKOFF >= 1 && Number.isFinite(POLL_MAX_MS) && POLL_MAX_MS >= POLL_MS,
+  "CHECKOUT_POLL_MS / CHECKOUT_POLL_MAX_MS / CHECKOUT_POLL_BACKOFF must be defined in shared/src/checkout.ts"
+);
+const SECOND_POLL_MS = Math.min(POLL_MAX_MS, Math.round(POLL_MS * POLL_BACKOFF));
 fs.mkdirSync(SHOTS, { recursive: true });
 if (DB_URL && !["127.0.0.1", "localhost"].includes(new URL(DB_URL).hostname)) throw new Error("E2E_DATABASE_URL must be local");
 
@@ -352,17 +362,17 @@ async function main() {
         let polls = 0;
         const onReq = (r) => r.url().includes(`/api/checkout/ticket/`) && (polls += 1);
         page.on("request", onReq);
-        await page.waitForTimeout(5600);
-        assert.ok(polls >= 1, "waiting screen polls every 5s while visible");
+        await page.waitForTimeout(POLL_MS + 1500);
+        assert.ok(polls >= 1, `waiting screen polls within ${POLL_MS} ms while visible`);
         await setVisibility(page, "hidden");
         polls = 0;
-        await page.waitForTimeout(6000);
+        await page.waitForTimeout(SECOND_POLL_MS + 1500);
         assert.equal(polls, 0, "no polling while the tab is hidden");
         await setVisibility(page, "visible");
         await page.waitForTimeout(500);
         assert.ok(polls >= 1, "polls at once when visible again");
         page.off("request", onReq);
-        log(`${where}: waiting screen polls every 5s, pauses while hidden, resumes on return`);
+        log(`${where}: waiting screen polls on schedule (${POLL_MS} ms, x${POLL_BACKOFF} up to ${POLL_MAX_MS} ms), pauses while hidden, resumes on return`);
         // Leave and come back through /bookings.
         await page.goto(`${BASE_URL}/bookings`, { waitUntil: "load" });
         await page.getByTestId(`booking-continue-${b.referenceCode}`).click();
