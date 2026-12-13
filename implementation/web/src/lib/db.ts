@@ -36,6 +36,31 @@ function withoutSslModeParam(connectionString: string): string {
   return rest ? `${base}?${rest}` : base;
 }
 
+/**
+ * Connections per function instance. Fluid compute runs many requests in one instance, and Neon's
+ * pooled endpoint (PgBouncer, "-pooler" host) multiplexes them, so a small pool is enough; with
+ * cached browsing most requests never reach the database. NLZ_PG_POOL_MAX overrides (1-20).
+ */
+export const DEFAULT_POOL_MAX = 5;
+
+export function poolMax(raw: string | undefined = process.env.NLZ_PG_POOL_MAX): number {
+  const n = Number.parseInt(raw?.trim() ?? "", 10);
+  return Number.isFinite(n) && n >= 1 && n <= 20 ? n : DEFAULT_POOL_MAX;
+}
+
+/**
+ * True when the URL points at Neon without its pooled endpoint. Only the host is inspected and
+ * nothing from the URL is logged.
+ */
+export function isUnpooledNeonUrl(url: string): boolean {
+  try {
+    const host = new URL(url.replace(/^postgres(ql)?:/, "http:")).hostname.toLowerCase();
+    return host.endsWith(".neon.tech") && !host.split(".")[0].endsWith("-pooler");
+  } catch {
+    return false;
+  }
+}
+
 export function getPool(): Pool | null {
   assertDemoDatabaseIsolation();
   const url = process.env.DATABASE_URL?.trim();
@@ -51,9 +76,12 @@ export function getPool(): Pool | null {
 
   if (!globalThis.__nightlifezPool) {
     const isLocal = isLocalDatabaseUrl(url);
+    if (isUnpooledNeonUrl(url)) {
+      console.warn("[db] DATABASE_URL uses Neon's direct endpoint; use the pooled (-pooler) host.");
+    }
     globalThis.__nightlifezPool = new Pool({
       connectionString: isLocal ? url : withoutSslModeParam(url),
-      max: 15,
+      max: poolMax(),
       idleTimeoutMillis: 20_000,
       connectionTimeoutMillis: 8_000,
       ssl: isLocal ? false : { rejectUnauthorized: true }
