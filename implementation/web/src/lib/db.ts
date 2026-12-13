@@ -37,11 +37,14 @@ function withoutSslModeParam(connectionString: string): string {
 }
 
 /**
- * Connections per function instance. Fluid compute runs many requests in one instance, and Neon's
- * pooled endpoint (PgBouncer, "-pooler" host) multiplexes them, so a small pool is enough; with
- * cached browsing most requests never reach the database. NLZ_PG_POOL_MAX overrides (1-20).
+ * Connections per function instance (NLZ_PG_POOL_MAX overrides, 1-20). Not lower than 15 for
+ * now: payment approval holds a client in its transaction and takes a second one inside it, so
+ * concurrent approvals above `max` starve the pool until connectionTimeoutMillis (8 s). With
+ * max 5, tests/phase1-direct-upi-pg.test.ts's concurrent-approval cases all timed out. Lowering
+ * this needs that nested acquisition removed first. Cached browsing already keeps most requests
+ * off the database, and Neon's pooled ("-pooler") endpoint multiplexes the connections.
  */
-export const DEFAULT_POOL_MAX = 5;
+export const DEFAULT_POOL_MAX = 15;
 
 export function poolMax(raw: string | undefined = process.env.NLZ_PG_POOL_MAX): number {
   const n = Number.parseInt(raw?.trim() ?? "", 10);

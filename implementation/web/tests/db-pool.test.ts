@@ -1,20 +1,20 @@
 /**
- * Fix 10 (perf/zero-cost-browsing): one module-level pool per instance, small max, pooled Neon
- * endpoint expected.
+ * Fix 10 (perf/zero-cost-browsing): one module-level pool per instance, pooled Neon endpoint
+ * expected. max stays 15: 5 starved concurrent payment approvals (see src/lib/db.ts).
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { DEFAULT_POOL_MAX, isUnpooledNeonUrl, poolMax } from "../src/lib/db.ts";
 
-test("pool max defaults to 5; NLZ_PG_POOL_MAX override is clamped to 1-20", () => {
-  assert.equal(DEFAULT_POOL_MAX, 5);
-  assert.equal(poolMax(undefined), 5);
-  assert.equal(poolMax(""), 5);
+test("pool max defaults to 15 (concurrent payment approvals need it); override clamped to 1-20", () => {
+  assert.equal(DEFAULT_POOL_MAX, 15);
+  assert.equal(poolMax(undefined), 15);
+  assert.equal(poolMax(""), 15);
   assert.equal(poolMax("8"), 8);
-  assert.equal(poolMax("0"), 5);
-  assert.equal(poolMax("50"), 5);
-  assert.equal(poolMax("abc"), 5);
+  assert.equal(poolMax("0"), 15);
+  assert.equal(poolMax("50"), 15);
+  assert.equal(poolMax("abc"), 15);
 });
 
 test("detects Neon's direct (unpooled) endpoint from the host only", () => {
