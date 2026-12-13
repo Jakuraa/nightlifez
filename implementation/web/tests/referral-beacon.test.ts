@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { planTouchpoint, readRefCodeCookie, sendTouchpoint } from "../src/lib/referralBeacon.ts";
+import { planTouchpoint, readRefCodeCookie, REF_CODE_MAX_AGE_S, sendTouchpoint } from "../src/lib/referralBeacon.ts";
 
 const code = (rel: string) =>
   fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -29,6 +29,16 @@ test("?ref= link: payload carries code, placement and utm (same fields as before
     utmSource: "ig",
     utmCampaign: "nye"
   });
+});
+
+test("R2.5 creator campaign link: campaignId is sent and is part of the once-per-session key", () => {
+  const withCampaign = planTouchpoint("?ref=priya10&campaignId=cmp_1", "", "evt_1", "PAGE_VIEW");
+  const otherCampaign = planTouchpoint("?ref=priya10&campaignId=cmp_2", "", "evt_1", "PAGE_VIEW");
+  const noCampaign = planTouchpoint("?ref=priya10", "", "evt_1", "PAGE_VIEW");
+  assert.equal(withCampaign?.payload.campaignId, "cmp_1");
+  assert.equal("campaignId" in (noCampaign?.payload ?? {}), false, "no campaignId key without one in the link");
+  assert.notEqual(withCampaign?.guardKey, otherCampaign?.guardKey, "a different campaign is a new touch");
+  assert.equal(REF_CODE_MAX_AGE_S, 60 * 60 * 24 * 30, "R2.5 attribution cookie lasts 30 days");
 });
 
 test("an earlier ref (cookie) still attributes, keyed once per session per event", () => {

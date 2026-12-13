@@ -56,12 +56,14 @@ export function planTouchpoint(
   const urlCode = clean(sp.get("ref"));
   const code = urlCode ?? readRefCodeCookie(cookieString);
   if (!code || code.length < 2 || !eventId) return null;
+  const campaignId = clean(sp.get("campaignId"));
   const payload: TouchpointPayload = {
     code,
     eventId,
     touchType,
     placementId: clean(sp.get("placementId")),
-    campaignId: clean(sp.get("campaignId")),
+    // R2.5 creator campaign links carry ?campaignId=; only sent when present.
+    ...(campaignId ? { campaignId } : {}),
     utmSource: clean(sp.get("utm_source")),
     utmCampaign: clean(sp.get("utm_campaign"))
   };
