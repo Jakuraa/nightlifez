@@ -45,6 +45,7 @@ export default async function SearchPage({
             type="search"
             name="q"
             defaultValue={q}
+            minLength={2}
             placeholder="Search events, parties, artists, or venues..."
             aria-label="Search nightlifez"
             className="min-w-0 flex-1 rounded-2xl border border-[#e4e6f0] bg-white px-4 py-3 text-sm outline-none focus:border-[#5b3df5]"

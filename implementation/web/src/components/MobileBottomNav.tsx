@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { cityEventsHref, cityFromPath, cityHomeHref } from "@/lib/cityRoutes";
 
 const PARTNER_OR_ADMIN_PREFIXES = ["/organiser", "/promoter", "/venue-portal", "/staff", "/admin"];
 
 const BOTTOM_TABS = [
-  { href: "/", label: "For You", match: (p: string) => p === "/" },
-  { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") },
+  { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
+  { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
   { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
   {
     href: "/exclusive-access",
@@ -27,7 +28,7 @@ export function MobileBottomNav() {
     if (h.startsWith("admin.") || h.startsWith("partner.")) {
       setNonConsumerHost(true);
     }
-    const fromUrl = new URLSearchParams(window.location.search).get("city")?.trim();
+    const fromUrl = cityFromPath(pathname) ?? new URLSearchParams(window.location.search).get("city")?.trim();
     if (fromUrl) {
       setActiveCity(fromUrl === "all" ? null : fromUrl);
       return;
@@ -62,7 +63,14 @@ export function MobileBottomNav() {
       <div className="mx-auto grid max-w-lg grid-cols-4 px-1 pt-1">
         {BOTTOM_TABS.map((tab) => {
           const active = tab.match(pathname);
-          const href = activeCity ? `${tab.href}?city=${encodeURIComponent(activeCity)}` : tab.href;
+          const href =
+            tab.href === "/"
+              ? cityHomeHref(activeCity)
+              : tab.href === "/events"
+                ? cityEventsHref(activeCity)
+                : activeCity
+                  ? `${tab.href}?city=${encodeURIComponent(activeCity)}`
+                  : tab.href;
           return (
             <Link
               key={tab.href}

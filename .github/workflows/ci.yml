@@ -71,6 +71,10 @@ jobs:
       - name: Build production Next.js server
         env:
           DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
+          # The cached public pages (/, /events, /c/<city>) are prerendered from this database at
+          # build time, so build in the same mode the e2e server runs in (preview keeps the seed
+          # catalogue published; a production-mode bootstrap would hide it).
+          VERCEL_ENV: preview
           NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
           NIGHTLIFEZ_SESSION_SECRET: ci-test-session-secret-with-at-least-32-bytes
         run: npm --prefix implementation/web run build

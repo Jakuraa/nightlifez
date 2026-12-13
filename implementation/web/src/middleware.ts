@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { CITY_COOKIE, CITY_COOKIE_MAX_AGE_S } from "@/lib/cityRoutes";
+import { decideCityRouting } from "@/lib/cityRouting";
 import { classifyHost, isTrustedMutationOrigin, targetHostForSurface } from "@/lib/hostRouting";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
@@ -61,6 +63,22 @@ const PARTNER_ONLY_PREFIXES = ["/organiser", "/promoter", "/venue-portal", "/sta
 
 function startsWithAny(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+/** Bare / and /events on the consumer hosts: see decideCityRouting (no database, no fetch). */
+function cityRouting(request: NextRequest): NextResponse | null {
+  const decision = decideCityRouting(request.nextUrl.pathname, request.nextUrl.search, request.cookies.get(CITY_COOKIE)?.value);
+  if (!decision) return null;
+  const url = request.nextUrl.clone();
+  url.pathname = decision.pathname;
+  url.search = decision.search;
+  if (decision.kind === "rewrite") return NextResponse.rewrite(url);
+  const res = NextResponse.redirect(url, decision.status);
+  if (decision.setCityCookieAll) {
+    res.headers.set("Cache-Control", "no-store");
+    res.cookies.set(CITY_COOKIE, "all", { path: "/", maxAge: CITY_COOKIE_MAX_AGE_S, sameSite: "lax" });
+  }
+  return res;
 }
 
 export function middleware(request: NextRequest) {
@@ -135,6 +153,12 @@ export function middleware(request: NextRequest) {
       const adminHost = targetHostForSurface("admin", hostHeader);
       return NextResponse.redirect(`${targetProto}//${adminHost}${pathname}${search}`, { status: 307 });
     }
+  }
+
+  // Consumer hosts: city cookie rewrite / old ?city= links (see cityRouting).
+  if (surface !== "admin" && surface !== "partner") {
+    const cityRes = cityRouting(request);
+    if (cityRes) return cityRes;
   }
 
   // Enforce strict surface routing when on dedicated admin or partner hostnames

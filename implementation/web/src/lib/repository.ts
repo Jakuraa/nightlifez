@@ -1,3 +1,4 @@
+import { applyEventListFilters } from "./eventFilters.ts";
 import crypto from "node:crypto";
 import {
   calculatePriceBreakdown,
@@ -305,48 +306,8 @@ function filterAndSortEvents(
     const marketSlug = resolveLocationMarketSlug(query.city, catalog);
     result = result.filter((e) => e.citySlug === marketSlug || e.citySlug === query.city);
   }
-  if (query.category && query.category !== "all") {
-    result = result.filter((e) => e.category === query.category);
-  }
-  if (query.q && query.q.trim().length > 0) {
-    const needle = query.q.trim().toLowerCase();
-    result = result.filter(
-      (e) =>
-        e.title.toLowerCase().includes(needle) ||
-        e.venueName.toLowerCase().includes(needle) ||
-        e.summary.toLowerCase().includes(needle) ||
-        e.category.toLowerCase().includes(needle) ||
-        e.lineup.some((a) => a.name.toLowerCase().includes(needle))
-    );
-  }
-  if (query.dateWindow === "weekend") {
-    result = result.filter((e) => {
-      const day = new Date(e.startsAt).getUTCDay();
-      return day === 0 || day === 6 || day === 5;
-    });
-  } else if (query.dateWindow === "today") {
-    result = result.slice(0, 2);
-  } else if (query.dateWindow === "tomorrow") {
-    result = result.slice(1, 4);
-  }
-
-  if (query.maxPriceInr) {
-    result = result.filter((e) => getMinTierPrice(e.tiers) <= query.maxPriceInr!);
-  }
-  if (query.maxDistanceKm) {
-    result = result.filter((e) => (e.distanceKm ?? 5) <= query.maxDistanceKm!);
-  }
-
-  if (query.sort === "price_asc") {
-    result.sort((a, b) => getMinTierPrice(a.tiers) - getMinTierPrice(b.tiers));
-  } else if (query.sort === "price_desc") {
-    result.sort((a, b) => getMinTierPrice(b.tiers) - getMinTierPrice(a.tiers));
-  } else if (query.sort === "date_asc") {
-    result.sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
-  } else {
-    result.sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured));
-  }
-  return result;
+  // Same filters/sort the cached events pages apply in the browser (src/lib/eventFilters.ts).
+  return applyEventListFilters(result, query);
 }
 
 function mapVenueRow(r: Record<string, unknown>): Venue {
