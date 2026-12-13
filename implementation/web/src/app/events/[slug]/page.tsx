@@ -5,7 +5,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { EventRsvpPanel } from "@/components/EventRsvpPanel";
 import { ReferralTracker } from "@/components/ReferralTracker";
 import { SaveItemButton } from "@/components/SaveItemButton";
-import { getEventDetail, listCitiesAndEvents } from "@/lib/repository";
+import { getPublicCitiesAndEvents, getPublicEventDetail } from "@/lib/publicCatalog";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export default async function EventDetailPage({
 }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const [detail, list] = await Promise.all([getEventDetail(slug), listCitiesAndEvents()]);
+  const [detail, list] = await Promise.all([getPublicEventDetail(slug), getPublicCitiesAndEvents()]);
   if (!detail) notFound();
 
   const { event, venue } = detail;

@@ -1343,7 +1343,8 @@ export async function expireStalePassRequests(): Promise<number> {
 
 /** Spots left on a pass plan (null = no capacity limit). Advisory: the request re-checks under lock. */
 export async function getPassSpotsLeft(planId: string): Promise<{ capacity: number | null; spotsLeft: number | null } | null> {
-  await expireStalePassRequests();
+  // Read-only (polled every 15s by the pass picker): lapsed requests are already excluded
+  // by the time filter below, so no expiry sweep is needed here.
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();

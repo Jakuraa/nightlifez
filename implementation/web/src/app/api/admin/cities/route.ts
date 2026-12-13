@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { invalidatePublicCatalog } from "@/lib/publicCatalog";
 import { z } from "zod";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest, recordAuditLog } from "@/lib/authStore";
@@ -111,6 +112,7 @@ export async function POST(request: Request) {
       targetId: record.slug,
       afterJson: record
     });
+    invalidatePublicCatalog();
     return NextResponse.json({ city: record }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not save city";

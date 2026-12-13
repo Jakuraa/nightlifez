@@ -246,8 +246,10 @@ export async function listLocationDirectory(params: {
   lng?: number | null;
   limit?: number;
   offset?: number;
+  /** Pre-loaded catalogue (e.g. the per-instance cache); read from the DB when omitted. */
+  catalog?: City[];
 } = {}): Promise<LocationDirectoryResponse> {
-  const catalog = await listAllLocations();
+  const catalog = params.catalog ?? (await listAllLocations());
   const base = queryLocationDirectory(catalog, {
     q: params.q,
     letter: params.letter,
@@ -382,6 +384,13 @@ function isEventPubliclyVisible(e: PulseEvent, includeNonPublished = false, nowM
   );
 }
 
+/** Upper bound on one public catalogue read (featured first, then soonest). */
+export const PUBLIC_EVENT_LIST_LIMIT = 500;
+const PUBLIC_EVENTS_SQL = `SELECT * FROM events
+  WHERE lifecycle_status = 'PUBLISHED' AND visibility = 'PUBLIC' AND (publish_at IS NULL OR publish_at <= NOW())
+  ORDER BY is_featured DESC, starts_at ASC
+  LIMIT $1`;
+
 export async function listCitiesAndEvents(
   query: EventQueryInput = {},
   options: { includeNonPublished?: boolean } = {}
@@ -410,9 +419,24 @@ export async function listCitiesAndEvents(
        ORDER BY is_popular DESC, name ASC`,
       [selectedCity]
     ),
-    pool.query("SELECT * FROM events ORDER BY is_featured DESC, starts_at ASC"),
-    pool.query("SELECT * FROM ticket_tiers ORDER BY price_inr ASC"),
-    pool.query("SELECT * FROM offers ORDER BY min_order_inr ASC")
+    ...(options.includeNonPublished
+      ? [
+          // Organiser/admin callers: unchanged (they filter by org in JS; see R1 §5).
+          pool.query("SELECT * FROM events ORDER BY is_featured DESC, starts_at ASC"),
+          pool.query("SELECT * FROM ticket_tiers ORDER BY price_inr ASC"),
+          pool.query("SELECT * FROM offers ORDER BY min_order_inr ASC")
+        ]
+      : [
+          // Public catalogue: visibility filter in SQL and bounded, and tiers/offers only for
+          // those events (was: three full-table reads on every public page). Still one round.
+          pool.query(`${PUBLIC_EVENTS_SQL}`, [PUBLIC_EVENT_LIST_LIMIT]),
+          pool.query(`SELECT * FROM ticket_tiers WHERE event_id IN (SELECT id FROM (${PUBLIC_EVENTS_SQL}) pe) ORDER BY price_inr ASC`, [
+            PUBLIC_EVENT_LIST_LIMIT
+          ]),
+          pool.query(`SELECT * FROM offers WHERE event_id IN (SELECT id FROM (${PUBLIC_EVENTS_SQL}) pe) ORDER BY min_order_inr ASC`, [
+            PUBLIC_EVENT_LIST_LIMIT
+          ])
+        ])
   ]);
 
   const tiersByEvt = new Map<string, TicketTier[]>();

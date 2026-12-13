@@ -10,12 +10,8 @@ import {
 } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
 import { HeroCarousel } from "@/components/HeroCarousel";
-import {
-  listArtists,
-  listCitiesAndEvents,
-  listCollections,
-  listVenues
-} from "@/lib/repository";
+import { listArtists, listCollections, listVenues } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { getPreferredCityFromCookies } from "@/lib/serverSession";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +33,7 @@ export default async function HomePage({
   const city = sp.city ?? preferredCity ?? "all";
 
   const [{ cities, events }, artists, venues, collections] = await Promise.all([
-    listCitiesAndEvents({ city }),
+    getPublicCitiesAndEvents({ city }),
     listArtists(city),
     listVenues(city),
     listCollections()

@@ -2,6 +2,7 @@ import {
   CHECKOUT_HOLD_MS,
   checkoutPaidClaimSchema,
   eventCheckoutState,
+  isLapsedUnpaidPassRequest,
   parseCheckoutPayVariant,
   passCheckoutState,
   type CheckoutKind,
@@ -9,6 +10,7 @@ import {
   type CheckoutView
 } from "@nightlifez/shared";
 import { expireStalePassRequests, listUserMemberships, submitMembershipUpiClaim } from "./communityModulesService.ts";
+import { presentLapsedHold } from "./holdExpiry.ts";
 import { listOrganizations } from "./operationsStore.ts";
 import { buildOrgDirectUpiInstructions, expireStaleUpiBookings, submitAttendeeUpiClaim } from "./organiserPaymentService.ts";
 import { getEventDetail, listBookings } from "./repository.ts";
@@ -71,9 +73,11 @@ async function ticketView(
   viewer: CheckoutViewer,
   context?: CheckoutViewContext
 ): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
-  await expireStaleUpiBookings();
-  const [b] = await listBookings({ id });
-  if (!b) return null;
+  // Read-only: no expiry sweep on this 10–30s poll (cron + reservations sweep). A lapsed
+  // hold is presented as expired here so the buyer sees it at once.
+  const [found] = await listBookings({ id });
+  if (!found) return null;
+  const b = presentLapsedHold(found);
   // Checkout always runs signed in (phone OTP), so a booking belongs to its user id.
   if (!b.userId || b.userId !== viewer.userId) return null;
   const state = eventCheckoutState(b);
@@ -173,10 +177,10 @@ async function passView(
   viewer: CheckoutViewer,
   context?: CheckoutViewContext
 ): Promise<{ view: CheckoutView; organizationId: string | null } | null> {
-  await expireStalePassRequests();
-  // listUserMemberships is owner-scoped (user id or verified phone).
-  const m = (await listUserMemberships({ userId: viewer.userId, phone: viewer.phone })).find((x) => x.id === id);
-  if (!m) return null;
+  // listUserMemberships is owner-scoped (user id or verified phone). Read-only, as above.
+  const owned = (await listUserMemberships({ userId: viewer.userId, phone: viewer.phone })).find((x) => x.id === id);
+  if (!owned) return null;
+  const m = isLapsedUnpaidPassRequest(owned) ? { ...owned, status: "EXPIRED" as const } : owned;
   const state = passCheckoutState(m);
   const amountInr = m.amountInr ?? 0;
   const orgs = m.organizationId ? await listOrganizations([m.organizationId]).catch(() => []) : [];
@@ -260,6 +264,10 @@ export async function submitCheckoutPaid(
   viewer: CheckoutViewer
 ): Promise<CheckoutView> {
   const input = checkoutPaidClaimSchema.parse(rawInput);
+  // A write (once per checkout, not polled): release lapsed holds first, so a stale tab's
+  // late "I've paid" fails closed AND its stock goes back on sale straight away.
+  if (kind === "ticket") await expireStaleUpiBookings();
+  else await expireStalePassRequests();
   const current = await getCheckoutView(kind, id, viewer);
   if (!current) throw new Error("Not found.");
   if (current.view.state === "WAITING") return current.view;

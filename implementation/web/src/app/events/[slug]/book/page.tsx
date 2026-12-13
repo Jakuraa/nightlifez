@@ -3,13 +3,14 @@ import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { TicketPicker } from "@/components/checkout/TicketPicker";
 import { getPublicOrganiserPaymentInfo } from "@/lib/organiserPaymentService";
-import { getEventDetail, listCitiesAndEvents } from "@/lib/repository";
+import { getEventDetail } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 
 export const dynamic = "force-dynamic";
 
 export default async function BookEventPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [detail, list] = await Promise.all([getEventDetail(slug), listCitiesAndEvents()]);
+  const [detail, list] = await Promise.all([getEventDetail(slug), getPublicCitiesAndEvents()]);
   if (!detail) notFound();
   const pay = await getPublicOrganiserPaymentInfo(detail.event.organizationId ?? "org-nightlifez-originals");
 
