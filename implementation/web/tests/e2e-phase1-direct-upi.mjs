@@ -306,6 +306,7 @@ async function main() {
     await passPage.waitForURL(`**/exclusive-access/join/${plan.id}`);
     const passView = await joinPassToPay(passPage, { baseUrl: BASE_URL, planId: plan.id, phone: BUYER_PASS });
     assert.equal((await passPage.getByTestId("pay-amount").innerText()).trim(), "₹1,499.00");
+    await passPage.getByTestId("wizard-continue-btn").click();
     assert.equal((await passPage.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID);
     const passRef = passView.referenceCode;
     await assertNoUpiIntentLinks(passPage, "exclusive access");
