@@ -204,27 +204,30 @@ async function main() {
     await buyerCtx.close();
 
     if (MODE === "off") {
-      // Flag OFF: Android and Desktop keep existing checkout unchanged
+      // Flag OFF: Android uses 4-step Manual UPI Wizard; Desktop keeps existing QR checkout unchanged
       for (const vp of [
-        { name: "android-off-360x800", opts: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, userAgent: ANDROID_CHROME_UA, storageState: signedIn } },
-        { name: "desktop-off-1440x900", opts: { viewport: { width: 1440, height: 900 }, storageState: signedIn } }
+        { name: "android-off-360x800", isAndroid: true, opts: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, userAgent: ANDROID_CHROME_UA, storageState: signedIn } },
+        { name: "desktop-off-1440x900", isAndroid: false, opts: { viewport: { width: 1440, height: 900 }, storageState: signedIn } }
       ]) {
         const ctx = await newContext(browser, vp.opts);
         const page = await ctx.newPage();
         const b = await bookTicketsToPay(page, { baseUrl: BASE_URL, eventSlug: event.slug, tierId: tier.id, qty: 1, phone: BUYER });
         assert.equal(b.checkout.p2mIntent?.enabled, false);
         assert.equal(b.checkout.p2mIntent?.upiPayUri, null);
-        assert.equal(await page.getByTestId("pay-p2m-intent-btn").count(), 0, `${vp.name}: no P2M intent button when flag OFF`);
-        assert.equal(await page.getByTestId("pay-variant").getAttribute("data-variant"), "yano");
+        assert.equal(await page.getByTestId("pay-p2m-intent-btn").count(), 0, `${vp.name}: no intent button`);
+        assert.equal(
+          await page.getByTestId("pay-variant").getAttribute("data-variant"),
+          vp.isAndroid ? "android-manual-wizard" : "yano"
+        );
         await assertResponsive(page, "checkout-pay", vp.name, 1);
         await ctx.close();
-        log(`${vp.name}: flag OFF preserves existing checkout unchanged`);
+        log(`${vp.name}: ${vp.isAndroid ? "Android manual wizard active" : "Desktop checkout unchanged"}`);
       }
       console.log(`\nPASS — ${checks} checks (mode ${MODE})`);
       return;
     }
 
-    // 1. Android Portrait (360x800): full one-tap P2M intent flow + failure fallbacks
+    // 1. Android Portrait (360x800): 4-step Manual UPI Wizard even with flags ON, ZERO intent launch
     {
       const where = "android-portrait-360x800";
       const ctx = await newContext(browser, {
@@ -237,83 +240,41 @@ async function main() {
       const page = await ctx.newPage();
       const navs = await captureNavigations(page);
       const b = await bookTicketsToPay(page, { baseUrl: BASE_URL, eventSlug: event.slug, tierId: tier.id, qty: 1, phone: BUYER });
-      assert.equal(
-        await page.getByTestId("pay-variant").getAttribute("data-variant"),
-        MODE === "onetap" ? "one-tap-upi" : "p2m-intent"
-      );
+      if (MODE === "onetap") {
+        assert.equal(b.checkout.p2mIntent?.upiPayUri, null, "standard Android checkout never constructs upi://pay");
+        assert.equal(b.checkout.p2mIntent?.ineligibleReason, "ANDROID_MANUAL_WIZARD");
+      }
+      assert.equal(await page.getByTestId("pay-variant").getAttribute("data-variant"), "android-manual-wizard");
+      assert.equal(await page.getByTestId("pay-p2m-intent-btn").count(), 0, `${where}: no UPI intent launch button`);
       assert.match(await page.getByTestId("pay-hold-timer").innerText(), /^0[45]:\d\d$/, `${where}: 5-min hold timer`);
 
-      const btn = page.getByTestId("pay-p2m-intent-btn");
-      assert.equal((await btn.innerText()).trim(), "Pay with UPI");
-      if (MODE === "onetap") {
-        await page.getByTestId("pay-payee-only-details").waitFor({ timeout: 5000 });
-        assert.equal((await page.getByTestId("pay-one-tap-upi-id-value").innerText()).trim(), UPI_ID);
-        assert.equal(
-          amountTextOf((await page.getByTestId("pay-one-tap-amount-value").innerText()).trim()),
-          b.checkout.amountInr.toFixed(2)
-        );
-        assert.match(await page.getByTestId("pay-payee-only-warning").innerText(), /Enter .* manually/i);
-      }
-      await assertResponsive(page, "checkout-pay", where, 1);
-      await page.screenshot({ path: path.join(SHOTS, "android-portrait-p2m-pay.png"), fullPage: true });
+      const wiz = page.getByTestId("android-upi-wizard");
+      await wiz.waitFor();
+      assert.equal(await wiz.getAttribute("data-step"), "1");
+      assert.equal(amountTextOf(await page.getByTestId("pay-amount").innerText()), b.checkout.amountInr.toFixed(2));
+      assert.equal((await page.getByTestId("pay-payee").innerText()).trim(), PAYEE);
+      await assertResponsive(page, "checkout-pay", `${where} step1`, 1);
+      await page.screenshot({ path: path.join(SHOTS, "android-portrait-wizard-step1.png"), fullPage: true });
 
-      // Tap Pay with UPI -> enters launching state, prevents duplicate tap, emits intent://pay?...
-      await btn.click();
-      assert.equal((await btn.innerText()).trim(), "Opening your UPI app…");
-      assert.equal(await btn.isDisabled(), true, `${where}: button disabled during launch to stop duplicate taps`);
-      await page.waitForTimeout(400);
+      // Step 2: Copy UPI ID
+      await page.getByTestId("wizard-continue-btn").click();
+      assert.equal(await wiz.getAttribute("data-step"), "2");
+      assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID);
+      await page.getByTestId("wizard-copy-upi-btn").click();
+      await page.getByTestId("wizard-copied-confirm").waitFor();
+      await assertResponsive(page, "checkout-pay", `${where} step2`, 1);
 
-      const intent = navs.find((u) => u.startsWith("intent://pay?"));
-      assert.ok(intent, `${where}: navigated to intent://pay?... (${JSON.stringify(navs)})`);
-      const { params, extras } = parseIntentParams(intent);
-      assert.equal(params.pa, UPI_ID);
-      if (MODE === "onetap") {
-        assert.deepEqual(Object.keys(params), ["pa"], "payee-only one-tap UPI must emit only pa");
-        for (const forbidden of ["am", "pn", "cu", "tn", "mc", "tr", "mode", "purpose"]) {
-          assert.equal(forbidden in params, false, `payee-only one-tap UPI must omit ${forbidden}`);
-        }
-        assert.doesNotMatch(intent, /=&|&(?=#)/, "no empty query parameters");
-      } else {
-        assert.equal(params.pn, PAYEE);
-        assert.equal(params.am, b.checkout.amountInr.toFixed(2));
-        assert.equal(params.cu, "INR");
-        assert.equal(params.tn, `NIGHTLIFEZ ${b.referenceCode}`);
-        assert.equal(params.mc, "7922");
-        assert.equal(params.tr, b.referenceCode);
-        assert.equal(params.mode, "04");
-        assert.equal(params.purpose, "00");
-      }
-      assert.ok(extras.includes("scheme=upi;"), "uses scheme=upi");
-      assert.equal(extras.includes("package="), false, "no package pinning (system chooser)");
-      assert.ok(extras.includes(`S.browser_fallback_url=${encodeURIComponent(`${page.url().split("#")[0]}#upi-app-unavailable`)}`));
-      log(`${where}: tap launched P2M intent://pay with exact merchant VPA, MCC, tr, am, mode=04 & fallback`);
+      // Step 3: Manual payment instructions (no intent launches)
+      await page.getByTestId("wizard-continue-btn").click();
+      assert.equal(await wiz.getAttribute("data-step"), "3");
+      await page.getByTestId("wizard-return-instruction").waitFor();
+      await assertResponsive(page, "checkout-pay", `${where} step3`, 1);
+      assert.equal(navs.filter((u) => /^(?:upi|intent):/i.test(u)).length, 0, `${where}: zero UPI/intent navigations`);
+      log(`${where}: 4-step manual UPI wizard steps 1->3 verified with zero intent launches`);
 
-      // Blocked-launch timeout fallback (if browser stays visible > 2.2s)
-      await page.waitForTimeout(2300);
-      await page.getByTestId("pay-p2m-fallback-alert").waitFor({ timeout: 3000 });
-      assert.equal(await btn.isDisabled(), false, `${where}: button re-enabled after blocked-launch fallback`);
-      log(`${where}: blocked-launch timeout reveals manual UPI ID & QR fallback`);
-
-      // Simulate #upi-app-unavailable fallback from Chrome
-      await page.evaluate(() => {
-        window.location.hash = "upi-app-unavailable";
-      });
-      await page.getByTestId("pay-p2m-fallback-alert").waitFor({ timeout: 3000 });
-      assert.match(await page.getByTestId("pay-p2m-fallback-alert").innerText(), /No UPI app was detected/i);
-      log(`${where}: #upi-app-unavailable hash triggers no-UPI-app fallback`);
-
-      // Simulate app switch & return without paying -> NEVER auto-confirms
-      await btn.click();
-      await setVisibility(page, "hidden");
-      await setVisibility(page, "visible");
-      await page.getByTestId("pay-return-prompt").waitFor({ timeout: 3000 });
-      const stillPay = await checkoutView(page, BASE_URL, "ticket", b.bookingId);
-      assert.equal(stillPay.checkout.state, "PAY", `${where}: returning from UPI app never confirms payment`);
-      assert.equal(stillPay.checkout.tickets.length, 0);
-      log(`${where}: app return keeps state PAY and 0 tickets`);
-
-      // Buyer submits "I've paid" -> WAITING ("Payment submitted — awaiting organiser verification")
-      await page.getByTestId("pay-ive-paid").click();
+      // Step 4: Submit UTR -> WAITING -> Organiser verifies -> 1 ticket QR
+      await page.getByTestId("wizard-continue-btn").click();
+      assert.equal(await wiz.getAttribute("data-step"), "4");
       await assertResponsive(page, "checkout-pay", `${where} (paid-form)`, 1);
       await page.getByTestId("paid-payer-name").fill("Asha Android");
       await page.getByTestId("paid-utr").fill(`63409480${String(Date.now()).slice(-4)}`);
@@ -329,7 +290,6 @@ async function main() {
       assert.equal(waitingState.checkout.tickets.length, 0);
       log(`${where}: I've paid displays "Payment submitted — awaiting organiser verification" with 0 tickets`);
 
-      // Organiser verifies -> single ticket QR issued
       await organiserConfirm(org, BASE_URL, b.referenceCode);
       await page.getByTestId("checkout-confirmed").waitFor({ timeout: 20000 });
       const done = await checkoutView(page, BASE_URL, "ticket", b.bookingId);
@@ -340,7 +300,7 @@ async function main() {
       await ctx.close();
     }
 
-    // 2. Android Landscape (844x390): intent action visible & responsive
+    // 2. Android Landscape (844x390): wizard visible & responsive, zero intent button
     {
       const where = "android-landscape-844x390";
       const ctx = await newContext(browser, {
@@ -352,13 +312,14 @@ async function main() {
       });
       const page = await ctx.newPage();
       await bookTicketsToPay(page, { baseUrl: BASE_URL, eventSlug: event.slug, tierId: tier.id, qty: 1, phone: BUYER });
-      assert.equal(await page.getByTestId("pay-p2m-intent-btn").isVisible(), true);
+      assert.equal(await page.getByTestId("android-upi-wizard").isVisible(), true);
+      assert.equal(await page.getByTestId("pay-p2m-intent-btn").count(), 0);
       await assertResponsive(page, "checkout-pay", where, 1);
       await ctx.close();
-      log(`${where}: P2M intent CTA visible & responsive`);
+      log(`${where}: Android manual UPI wizard visible & responsive`);
     }
 
-    // 3. Android In-App WebView: unsupported browser notice + manual fallback
+    // 3. Android In-App WebView: manual UPI wizard works directly without intent failure
     {
       const where = "android-webview-360x800";
       const ctx = await newContext(browser, {
@@ -372,10 +333,10 @@ async function main() {
       const b = await bookTicketsToPay(page, { baseUrl: BASE_URL, eventSlug: event.slug, tierId: tier.id, qty: 1, phone: BUYER });
       assert.equal(b.checkout.p2mIntent?.ineligibleReason, "UNSUPPORTED_BROWSER");
       assert.equal(await page.getByTestId("pay-p2m-intent-btn").count(), 0);
-      assert.equal(await page.getByTestId("pay-p2m-unsupported-browser").isVisible(), true);
+      assert.equal(await page.getByTestId("android-upi-wizard").isVisible(), true);
       await assertResponsive(page, "checkout-pay", where, 1);
       await ctx.close();
-      log(`${where}: in-app WebView falls back safely with unsupported-browser banner`);
+      log(`${where}: Android WebView uses manual UPI wizard safely`);
     }
 
     // 4. iPad/iOS (820x1180) & Desktop (1440x900): ineligible, desktop QR preserved
@@ -406,7 +367,7 @@ async function main() {
       log("desktop-1440x900: desktop QR experience preserved unchanged");
     }
 
-    // 5. Exclusive Access pass on Android with flag ON
+    // 5. Exclusive Access pass on Android uses manual UPI wizard -> verify -> pass active
     {
       const ctx = await newContext(browser, {
         viewport: { width: 360, height: 800 },
@@ -417,15 +378,13 @@ async function main() {
       });
       const page = await ctx.newPage();
       const p = await joinPassToPay(page, { baseUrl: BASE_URL, planId, phone: BUYER });
-      assert.equal(await page.getByTestId("pay-p2m-intent-btn").isVisible(), true);
-      await page.getByTestId("pay-ive-paid").click();
-      await page.getByTestId("paid-payer-name").fill("Pass Buyer");
-      await page.getByTestId("paid-submit").click();
-      await page.getByTestId("checkout-waiting").waitFor({ timeout: 20000 });
+      assert.equal(await page.getByTestId("android-upi-wizard").isVisible(), true);
+      assert.equal(await page.getByTestId("pay-p2m-intent-btn").count(), 0);
+      await claimPaid(page, { payerName: "Pass Buyer", utr: `63409580${String(Date.now()).slice(-4)}` });
       await organiserConfirm(org, BASE_URL, p.referenceCode);
       await page.getByTestId("checkout-confirmed").waitFor({ timeout: 20000 });
       await ctx.close();
-      log("android-360x800 pass: Exclusive Access P2M intent checkout → verify → pass active");
+      log("android-360x800 pass: Exclusive Access manual UPI wizard → verify → pass active");
     }
   } finally {
     if (org && originalProfile) {

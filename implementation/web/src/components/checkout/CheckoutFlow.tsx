@@ -14,21 +14,9 @@ import {
 } from "@nightlifez/shared";
 import { InlinePhoneOtpGate } from "@/components/InlinePhoneOtpGate";
 import { DigitalTicket } from "@/components/ui/DigitalTicket";
-import {
-  APP_NOT_OPENED_HASH,
-  UPI_APPS,
-  UPI_APP_UNAVAILABLE_HASH,
-  buildIntentLaunchUrl,
-  buildP2mAndroidIntentUrl,
-  fallbackUrlFor,
-  isAndroidUserAgent,
-  isFirefoxAndroidUserAgent,
-  reportUpiLaunchDiagnostic,
-  upiAppInfo,
-  type CheckoutLaunchMethod,
-  type UpiApp
-} from "@/lib/upiLaunch";
-import { CopyRow, PrimaryButton, QrImage, ScreenCard, SecondaryButton, copyText, formatClock, useCountdown } from "./ui";
+import { isAndroidUserAgent, type CheckoutLaunchMethod } from "@/lib/upiLaunch";
+import { AndroidManualUpiWizard } from "./AndroidManualUpiWizard";
+import { CopyRow, PrimaryButton, QrImage, ScreenCard, SecondaryButton, formatClock, useCountdown } from "./ui";
 
 /**
  * Steps 3–4 of the linear checkout, for one booking or pass request:
@@ -37,10 +25,6 @@ import { CopyRow, PrimaryButton, QrImage, ScreenCard, SecondaryButton, copyText,
  *   result   ticket/pass with QR, or rejected / expired with "Try again"
  * Nothing on this screen confirms a payment. Only the organiser's Confirm does.
  */
-
-const LAUNCH_APP_KEY = "nlz-launch-app";
-const P2M_LAUNCH_KEY = "nlz-p2m-launched";
-const P2M_LAUNCH_TIMEOUT_MS = 2200;
 
 type Loaded = { checkout: CheckoutView; variant: CheckoutPayVariant; launchMethod: CheckoutLaunchMethod };
 type LoadState = { kind: "loading" } | { kind: "signin" } | { kind: "missing" } | { kind: "error"; message: string } | ({ kind: "ready" } & Loaded);
@@ -183,8 +167,8 @@ function Summary({ checkout: c }: { checkout: CheckoutView }) {
 
 function PayScreen({
   checkout: c,
-  variant,
-  launchMethod,
+  variant: _variant,
+  launchMethod: _launchMethod,
   onChanged
 }: {
   checkout: CheckoutView;
@@ -194,347 +178,124 @@ function PayScreen({
 }) {
   const left = useCountdown(c.holdExpiresAt, () => void onChanged());
   const [android, setAndroid] = useState(false);
-  const [notOpened, setNotOpened] = useState<UpiApp | null>(null);
-  const [p2mLaunching, setP2mLaunching] = useState(false);
-  const [p2mFallbackReason, setP2mFallbackReason] = useState<"NO_APP" | "BLOCKED" | null>(null);
-  const [returned, setReturned] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [submittingPaid, setSubmittingPaid] = useState(false);
-  const launchedRef = useRef(false);
-  const p2mLaunchingRef = useRef(false);
-  const sawHiddenRef = useRef(false);
-  const p2mTimerRef = useRef<number | null>(null);
+  const [draftPayerName, setDraftPayerName] = useState("");
+  const [draftUtr, setDraftUtr] = useState("");
   const paidBtnRef = useRef<HTMLButtonElement>(null);
   const amount = formatExactInr(c.amountInr);
   const holdExpired = left === 0 && !submittingPaid;
   const isUrgent = left !== null && left > 0 && left <= 60;
 
   useEffect(() => setAndroid(isAndroidUserAgent(navigator.userAgent)), []);
-  const p2mActive = Boolean(c.p2mIntent?.enabled && c.p2mIntent.eligible && c.p2mIntent.upiPayUri && c.payee);
-  const appGrid = !p2mActive && variant === "applaunch" && android && Boolean(c.payee);
-
-  // Chrome loads our page with #app-not-opened (or #upi-app-unavailable for P2M intent) when no app opens.
-  useEffect(() => {
-    const check = () => {
-      if (window.location.hash === `#${UPI_APP_UNAVAILABLE_HASH}`) {
-        if (p2mTimerRef.current !== null) {
-          window.clearTimeout(p2mTimerRef.current);
-          p2mTimerRef.current = null;
-        }
-        p2mLaunchingRef.current = false;
-        setP2mLaunching(false);
-        setP2mFallbackReason("NO_APP");
-        setReturned(false);
-        reportUpiLaunchDiagnostic(c.p2mIntent?.diagnostics, "NO_APP");
-        window.sessionStorage.removeItem(P2M_LAUNCH_KEY);
-        window.history.replaceState(null, "", window.location.pathname + window.location.search);
-        return;
-      }
-      if (window.location.hash !== `#${APP_NOT_OPENED_HASH}`) return;
-      const app = (window.sessionStorage.getItem(LAUNCH_APP_KEY) as UpiApp | null) ?? "gpay";
-      setNotOpened(UPI_APPS.some((a) => a.id === app) ? app : "gpay");
-      setReturned(false);
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    };
-    check();
-    window.addEventListener("hashchange", check);
-    return () => window.removeEventListener("hashchange", check);
-  }, []);
-
-  // Back from the UPI app: clear launching state and ask whether they paid (never auto-confirms).
-  useEffect(() => {
-    const onHide = () => {
-      sawHiddenRef.current = true;
-      if (p2mTimerRef.current !== null) {
-        window.clearTimeout(p2mTimerRef.current);
-        p2mTimerRef.current = null;
-      }
-    };
-    const back = () => {
-      if (document.visibilityState === "hidden") {
-        onHide();
-        return;
-      }
-      if (document.visibilityState === "visible") {
-        const hadP2m = p2mLaunchingRef.current || window.sessionStorage.getItem(P2M_LAUNCH_KEY) === "1";
-        if (hadP2m) {
-          window.sessionStorage.removeItem(P2M_LAUNCH_KEY);
-          if (p2mTimerRef.current !== null) {
-            window.clearTimeout(p2mTimerRef.current);
-            p2mTimerRef.current = null;
-          }
-          p2mLaunchingRef.current = false;
-          setP2mLaunching(false);
-          reportUpiLaunchDiagnostic(c.p2mIntent?.diagnostics, "RETURNED_TO_BROWSER");
-        }
-        if (launchedRef.current || hadP2m) {
-          setReturned(true);
-          paidBtnRef.current?.scrollIntoView({ block: "center" });
-        }
-      }
-    };
-    const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted || window.sessionStorage.getItem(P2M_LAUNCH_KEY) === "1") back();
-    };
-    document.addEventListener("visibilitychange", back);
-    window.addEventListener("pagehide", onHide);
-    window.addEventListener("pageshow", onShow);
-    return () => {
-      document.removeEventListener("visibilitychange", back);
-      window.removeEventListener("pagehide", onHide);
-      window.removeEventListener("pageshow", onShow);
-      if (p2mTimerRef.current !== null) {
-        window.clearTimeout(p2mTimerRef.current);
-        p2mTimerRef.current = null;
-      }
-    };
-  }, [c.p2mIntent?.diagnostics]);
-
-  function launch(app: UpiApp) {
-    if (!c.payee || holdExpired) return;
-    // Same tap: copy the UPI ID first, then open the app. The URL carries no payment data.
-    copyText(c.payee.upiId);
-    window.sessionStorage.setItem(LAUNCH_APP_KEY, app);
-    setNotOpened(null);
-    launchedRef.current = true;
-    window.location.assign(buildIntentLaunchUrl(app, launchMethod, fallbackUrlFor(window.location.href, APP_NOT_OPENED_HASH)));
-  }
-
-  function launchP2mIntent() {
-    if (!c.payee || !c.p2mIntent?.upiPayUri || holdExpired || p2mLaunchingRef.current) return;
-    p2mLaunchingRef.current = true;
-    sawHiddenRef.current = false;
-    setP2mLaunching(true);
-    setP2mFallbackReason(null);
-    setReturned(false);
-    launchedRef.current = true;
-    window.sessionStorage.setItem(P2M_LAUNCH_KEY, "1");
-    if (p2mTimerRef.current !== null) window.clearTimeout(p2mTimerRef.current);
-    p2mTimerRef.current = window.setTimeout(() => {
-      p2mTimerRef.current = null;
-      if (!sawHiddenRef.current && document.visibilityState === "visible") {
-        p2mLaunchingRef.current = false;
-        setP2mLaunching(false);
-        setP2mFallbackReason("BLOCKED");
-        reportUpiLaunchDiagnostic(c.p2mIntent?.diagnostics, "BLOCKED");
-        window.sessionStorage.removeItem(P2M_LAUNCH_KEY);
-      }
-    }, P2M_LAUNCH_TIMEOUT_MS);
-
-    reportUpiLaunchDiagnostic(c.p2mIntent?.diagnostics, "LAUNCH_ATTEMPTED");
-    const intentUrl = buildP2mAndroidIntentUrl(
-      c.p2mIntent.upiPayUri,
-      fallbackUrlFor(window.location.href, UPI_APP_UNAVAILABLE_HASH),
-      { includeFallback: !isFirefoxAndroidUserAgent(navigator.userAgent) }
-    );
-    window.location.assign(intentUrl);
-  }
 
   if (holdExpired) {
     return <EndedScreen checkout={{ ...c, state: "EXPIRED" }} />;
   }
 
-  const intentModeAttr = p2mActive ? (c.p2mIntent?.intentMode === "STANDARD_UPI" ? "one-tap-upi" : "p2m-intent") : appGrid ? "applaunch" : "yano";
+  const androidWizard = android && Boolean(c.payee);
+  const intentModeAttr = androidWizard ? "android-manual-wizard" : "yano";
+
+  const holdBanner =
+    left !== null ? (
+      <div className="text-center">
+        <div
+          role="timer"
+          aria-live={isUrgent ? "assertive" : "polite"}
+          data-testid="pay-hold-banner"
+          data-urgent={isUrgent ? "true" : "false"}
+          className={`mx-auto inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            isUrgent
+              ? "border-red-400 bg-red-100 text-red-900"
+              : "border-red-200 bg-red-50 text-red-700"
+          }`}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            aria-hidden="true"
+            className="shrink-0"
+          >
+            <circle cx="12" cy="12" r="10" />
+            <polyline points="12 6 12 12 16 14" />
+          </svg>
+          <span>{isUrgent ? "Hurry, expires in" : "Held for you"}</span>
+          <span className="font-mono text-sm font-extrabold tabular-nums" data-testid="pay-hold-timer">
+            {formatClock(left)}
+          </span>
+        </div>
+        {isUrgent ? (
+          <p className="mt-1.5 text-xs font-semibold text-red-700" data-testid="pay-hold-urgent">
+            Less than 1 minute left — complete payment and submit your reference now.
+          </p>
+        ) : null}
+      </div>
+    ) : null;
 
   return (
     <ScreenCard testId="checkout-pay">
       <div data-testid="pay-variant" data-variant={intentModeAttr} hidden />
       <Summary checkout={c} />
 
-      <div className="text-center">
-        <p className="text-sm font-semibold text-[#5e6473]">Pay exactly</p>
-        <p className="text-5xl font-black tracking-tight text-[#111319]" data-testid="pay-amount">
-          {amount}
-        </p>
-        {c.payee ? (
-          <p className="mt-2 text-sm text-[#5e6473]">
-            to <span className="font-bold text-[#111319]" data-testid="pay-payee">{c.payee.payeeName}</span>
-          </p>
-        ) : null}
-        {left !== null ? (
-          <div
-            role="timer"
-            aria-live={isUrgent ? "assertive" : "polite"}
-            data-testid="pay-hold-banner"
-            data-urgent={isUrgent ? "true" : "false"}
-            className={`mx-auto mt-3 inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-              isUrgent
-                ? "border-red-400 bg-red-100 text-red-900"
-                : "border-red-200 bg-red-50 text-red-700"
-            }`}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              aria-hidden="true"
-              className="shrink-0"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 16 14" />
-            </svg>
-            <span>{isUrgent ? "Hurry, expires in" : "Held for you"}</span>
-            <span className="font-mono text-sm font-extrabold tabular-nums" data-testid="pay-hold-timer">
-              {formatClock(left)}
-            </span>
-          </div>
-        ) : null}
-        {isUrgent ? (
-          <p className="mt-1.5 text-xs font-semibold text-red-700" data-testid="pay-hold-urgent">
-            Less than 1 minute left — complete payment and tap I&apos;ve paid now.
-          </p>
-        ) : null}
-      </div>
-
       {!c.payee ? (
-        <p className="rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-800" role="alert" data-testid="pay-unavailable">
-          Payment details are not available right now. Don&apos;t pay yet. Contact the organiser with reference {c.referenceCode}.
-        </p>
-      ) : p2mActive ? (
         <>
-          {!formOpen ? (
-            <div className="space-y-3" data-testid="pay-p2m-intent-section">
-              {c.p2mIntent?.intentMode !== "P2M_MERCHANT" ? (
-                <div className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-[#f9f9fd] p-3" data-testid="pay-payee-only-details">
-                  <CopyRow label="Organiser UPI ID" value={c.payee.upiId} testId="pay-one-tap-upi-id" />
-                  <CopyRow label="Exact amount to enter" value={upiAmountText(c.amountInr)} display={amount} testId="pay-one-tap-amount" />
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950" data-testid="pay-payee-only-warning">
-                    <p className="font-bold">Enter {amount} manually in your UPI app</p>
-                    <p className="mt-1">
-                      Tapping Pay with UPI opens your UPI app with only the organiser&apos;s UPI ID prefilled. Enter exactly{" "}
-                      <strong>{amount}</strong>, and verify that the payee is <strong>{c.payee.payeeName}</strong> and the amount is{" "}
-                      <strong>{amount}</strong> before authorising payment.
-                    </p>
-                  </div>
-                </div>
-              ) : null}
-              <PrimaryButton
-                disabled={holdExpired || p2mLaunching}
-                onClick={launchP2mIntent}
-                aria-busy={p2mLaunching}
-                data-testid="pay-p2m-intent-btn"
-              >
-                {p2mLaunching ? "Opening your UPI app…" : "Pay with UPI"}
-              </PrimaryButton>
-              <p className="text-center text-xs text-[#5e6473]">
-                {c.p2mIntent?.intentMode === "P2M_MERCHANT"
-                  ? `Opens your installed UPI app with ${amount} to ${c.payee.payeeName} prefilled.`
-                  : `Opens your UPI app with ${c.payee.upiId}. Enter ${amount} manually and check payee ${c.payee.payeeName}.`}
-              </p>
-            </div>
-          ) : null}
-
-          {p2mFallbackReason ? (
-            <p
-              className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950"
-              role="alert"
-              data-testid="pay-p2m-fallback-alert"
-            >
-              {p2mFallbackReason === "NO_APP"
-                ? `No UPI app was detected on this device. Pay ${amount} manually using the organiser's UPI ID below or scan the QR from another phone.`
-                : `Couldn't open a UPI app automatically from this browser. Pay ${amount} manually using the organiser's UPI ID below or scan the QR from another phone.`}
+          <div className="text-center">
+            <p className="text-sm font-semibold text-[#5e6473]">Pay exactly</p>
+            <p className="text-5xl font-black tracking-tight text-[#111319]" data-testid="pay-amount">
+              {amount}
             </p>
-          ) : null}
-
-          {returned && !formOpen ? (
-            <p className="rounded-2xl bg-[#efeafe] p-3 text-center text-sm font-extrabold text-[#5b3df5]" role="status" data-testid="pay-return-prompt">
-              Returned from your UPI app. Payment is not confirmed yet — if you paid, tap I&apos;ve paid below.
-            </p>
-          ) : null}
-
-          {formOpen ? (
-            <div className="space-y-3">
-              <PaidForm checkout={c} onDone={onChanged} onBusyChange={setSubmittingPaid} />
-              <SecondaryButton className="w-full" onClick={() => setFormOpen(false)} data-testid="pay-back-to-upi">
-                Back to UPI options
-              </SecondaryButton>
-            </div>
-          ) : (
-            <SecondaryButton
-              ref={paidBtnRef}
-              className="w-full"
-              disabled={holdExpired}
-              onClick={() => setFormOpen(true)}
-              data-testid="pay-ive-paid"
-            >
-              I&apos;ve paid
-            </SecondaryButton>
-          )}
-
-          <details
-            className="rounded-2xl border border-[#e4e6f0] bg-[#f9f9fd] p-3"
-            open={Boolean(p2mFallbackReason)}
-            data-testid="pay-p2m-fallback"
-          >
-            <summary
-              className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#111319]"
-              data-testid="pay-p2m-fallback-toggle"
-            >
-              Can&apos;t open a UPI app? Pay using UPI ID or QR
-            </summary>
-            <div className="mt-3 space-y-3">
-              <p className="text-xs text-[#5e6473]" data-testid="pay-steps">
-                Open any UPI app → <strong>Pay to UPI ID</strong> → paste the UPI ID → enter <strong>{amount}</strong> → pay.
-              </p>
-              <div className="space-y-2">
-                <CopyRow label="UPI ID" value={c.payee.upiId} testId="pay-upi-id" />
-                <CopyRow label="Amount" value={upiAmountText(c.amountInr)} display={amount} testId="pay-amount-row" />
-              </div>
-              <details>
-                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#5b3df5]" data-testid="pay-qr-toggle">
-                  Paying from another phone? Show QR
-                </summary>
-                <div className="mt-2 flex justify-center">
-                  <QrImage payload={c.payee.qrPayload} size={200} alt={`QR to pay ${amount}`} testId="pay-qr-mobile" />
-                </div>
-              </details>
-            </div>
-          </details>
+            {holdBanner ? <div className="mt-3">{holdBanner}</div> : null}
+          </div>
+          <p className="rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-800" role="alert" data-testid="pay-unavailable">
+            Payment details are not available right now. Don&apos;t pay yet. Contact the organiser with reference {c.referenceCode}.
+          </p>
+        </>
+      ) : androidWizard ? (
+        <>
+          {holdBanner}
+          <AndroidManualUpiWizard
+            scope={c.kind}
+            title={c.title}
+            subtitle={c.subtitle}
+            referenceCode={c.referenceCode}
+            amountInr={c.amountInr}
+            amountCopyText={upiAmountText(c.amountInr)}
+            payeeName={c.payee.payeeName}
+            upiId={c.payee.upiId}
+            qrPayload={c.payee.qrPayload}
+            step4Form={
+              <PaidForm
+                checkout={c}
+                payerName={draftPayerName}
+                onPayerNameChange={setDraftPayerName}
+                utr={draftUtr}
+                onUtrChange={setDraftUtr}
+                onDone={onChanged}
+                onBusyChange={setSubmittingPaid}
+              />
+            }
+          />
         </>
       ) : (
         <>
-          {c.p2mIntent?.enabled && c.p2mIntent.ineligibleReason === "UNSUPPORTED_BROWSER" ? (
-            <p className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950" role="status" data-testid="pay-p2m-unsupported-browser">
-              In-app browsers often block one-tap UPI app launch. Open this page in Chrome, or pay manually with the UPI ID below.
+          <div className="text-center">
+            <p className="text-sm font-semibold text-[#5e6473]">Pay exactly</p>
+            <p className="text-5xl font-black tracking-tight text-[#111319]" data-testid="pay-amount">
+              {amount}
             </p>
-          ) : null}
-
-          {appGrid ? (
-            <div className="space-y-2" data-testid="pay-app-grid">
-              <p className="text-sm font-extrabold text-[#111319]" data-testid="pay-app-grid-heading">
-                Pay {amount} with
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {UPI_APPS.map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => launch(a.id)}
-                    className="min-h-12 rounded-2xl border border-[#d6d9e4] bg-white px-3 text-base font-extrabold text-[#111319] hover:border-[#5b3df5]"
-                    data-testid={`pay-app-${a.id}`}
-                  >
-                    {a.label}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-[#5e6473]">We copy the UPI ID for you. In the app: Pay to UPI ID → paste → {amount}.</p>
-            </div>
-          ) : null}
-
-          {notOpened ? (
-            <p className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950" role="alert" data-testid="pay-app-not-opened">
-              Couldn&apos;t open {upiAppInfo(notOpened).label}. UPI ID copied: open any UPI app → Pay to UPI ID → paste → {amount}.
+            <p className="mt-2 text-sm text-[#5e6473]">
+              to <span className="font-bold text-[#111319]" data-testid="pay-payee">{c.payee.payeeName}</span>
             </p>
-          ) : null}
+            {holdBanner ? <div className="mt-3">{holdBanner}</div> : null}
+          </div>
 
-          {!appGrid ? (
-            <p className="text-sm text-[#111319]" data-testid="pay-steps">
-              Open any UPI app → <strong>Pay to UPI ID</strong> → paste the UPI ID → enter <strong>{amount}</strong> → pay.
-            </p>
-          ) : null}
+          <p className="text-sm text-[#111319]" data-testid="pay-steps">
+            Open any UPI app → <strong>Pay to UPI ID</strong> → paste the UPI ID → enter <strong>{amount}</strong> → pay.
+          </p>
 
           <div className="space-y-2">
             <CopyRow label="UPI ID" value={c.payee.upiId} testId="pay-upi-id" />
@@ -555,14 +316,16 @@ function PayScreen({
             </div>
           </details>
 
-          {returned && !formOpen ? (
-            <p className="rounded-2xl bg-[#efeafe] p-3 text-center text-sm font-extrabold text-[#5b3df5]" role="status" data-testid="pay-return-prompt">
-              Paid? Tap I&apos;ve paid
-            </p>
-          ) : null}
-
           {formOpen ? (
-            <PaidForm checkout={c} onDone={onChanged} onBusyChange={setSubmittingPaid} />
+            <PaidForm
+              checkout={c}
+              payerName={draftPayerName}
+              onPayerNameChange={setDraftPayerName}
+              utr={draftUtr}
+              onUtrChange={setDraftUtr}
+              onDone={onChanged}
+              onBusyChange={setSubmittingPaid}
+            />
           ) : (
             <PrimaryButton ref={paidBtnRef} disabled={holdExpired} onClick={() => setFormOpen(true)} data-testid="pay-ive-paid">
               I&apos;ve paid
@@ -576,24 +339,31 @@ function PayScreen({
 
 function PaidForm({
   checkout: c,
+  payerName,
+  onPayerNameChange,
+  utr,
+  onUtrChange,
   onDone,
   onBusyChange
 }: {
   checkout: CheckoutView;
+  payerName: string;
+  onPayerNameChange: (v: string) => void;
+  utr: string;
+  onUtrChange: (v: string) => void;
   onDone: () => Promise<void>;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const [payerName, setPayerName] = useState("");
-  const [utr, setUtr] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
   const utrCheck = checkOptionalUtr(utr);
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => nameRef.current?.focus(), []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || submittingRef.current) return;
     if (c.holdExpiresAt && Date.parse(c.holdExpiresAt) <= Date.now()) {
       setError("Your reservation hold expired. Please restart checkout.");
       await onDone();
@@ -601,6 +371,7 @@ function PaidForm({
     }
     if (payerName.trim().length < 2) return setError("Enter the name on your UPI account.");
     if (utrCheck.error) return setError(utrCheck.error);
+    submittingRef.current = true;
     setBusy(true);
     onBusyChange?.(true);
     setError(null);
@@ -615,6 +386,7 @@ function PaidForm({
       await onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send. Try again.");
+      submittingRef.current = false;
       setBusy(false);
       onBusyChange?.(false);
     }
@@ -627,7 +399,7 @@ function PaidForm({
         <input
           ref={nameRef}
           value={payerName}
-          onChange={(e) => setPayerName(e.target.value)}
+          onChange={(e) => onPayerNameChange(e.target.value)}
           autoComplete="name"
           maxLength={80}
           required
@@ -640,7 +412,7 @@ function PaidForm({
         UPI transaction ID (optional)
         <input
           value={utr}
-          onChange={(e) => setUtr(e.target.value)}
+          onChange={(e) => onUtrChange(e.target.value)}
           inputMode="numeric"
           autoComplete="off"
           maxLength={64}

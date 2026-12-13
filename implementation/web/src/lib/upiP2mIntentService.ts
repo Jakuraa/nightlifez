@@ -1,10 +1,11 @@
 import {
   buildUpiP2mIntentRequest,
-  buildUpiPayeeOnlyIntentRequest,
+  formatUpiAmount,
   isValidUpiMcc,
   isValidUpiVpa,
   sanitizeUpiPayeeName,
   UPI_P2M_DEFAULT_MCC,
+  UPI_REFERENCE_REGEX,
   UpiPaymentRequestError,
   type CheckoutP2mIntentView,
   type P2mIntentIneligibleReason,
@@ -124,12 +125,6 @@ export function resolveOrgP2mMerchantMcc(
 const P2M_DISCLOSURES = Object.freeze([
   "Direct organiser-to-buyer UPI intent (mode=04, unsigned).",
   "Merchant VPA onboarding and PSP acceptance under NPCI OC-76A depend on the organiser's UPI account.",
-  "Returning from a UPI app never confirms payment; tickets/passes issue only after organiser bank-credit verification."
-]);
-
-const STANDARD_UPI_PAYEE_ONLY_DISCLOSURES = Object.freeze([
-  "Direct organiser-to-buyer payee-only UPI launch (pa only; buyer enters the exact displayed amount manually in the UPI app).",
-  "Verify the organiser payee name and exact amount before authorising payment.",
   "Returning from a UPI app never confirms payment; tickets/passes issue only after organiser bank-credit verification."
 ]);
 
@@ -281,41 +276,19 @@ export async function evaluateOrgP2mIntentCheckout(
     }
   }
 
+  // Standard Android checkout no longer constructs or emits upi://pay payment intents;
+  // Android mobile browsers guide the user through the 4-step Manual UPI Wizard instead.
   try {
-    const payeeOnlyReq = buildUpiPayeeOnlyIntentRequest({
-      upiId: profile.upiId,
-      payeeName: profile.payeeDisplayName ?? "",
-      amountInr: input.amountInr,
-      referenceCode: input.referenceCode
-    });
-    const diagnostics = buildUpiIntentDiagnostics({
-      variant: "STANDARD_UPI_PAYEE_ONLY",
-      amPresent: false,
-      tnPresent: false,
-      trPresent: false,
-      mcPresent: false,
-      modePresent: false,
-      purposePresent: false,
-      bookingCategory: input.bookingCategory,
-      referenceCode: payeeOnlyReq.referenceCode
-    });
-    logUpiIntentDiagnostic(sanitizeUpiDiagnosticEvent({ diagnostics, launchResult: "GENERATED" }));
-    return {
-      enabled: true,
-      eligible: true,
-      ineligibleReason: null,
-      intentMode: "STANDARD_UPI",
-      intentVariant: "STANDARD_UPI_PAYEE_ONLY",
-      upiPayUri: payeeOnlyReq.uri,
-      mcc: null,
-      signed: false,
-      disclosures: [...STANDARD_UPI_PAYEE_ONLY_DISCLOSURES],
-      diagnostics
-    };
+    formatUpiAmount(input.amountInr);
   } catch (err) {
     if (err instanceof UpiPaymentRequestError) {
       return ineligible(true, mapRequestErrorCode(err.code));
     }
-    return ineligible(true, "INVALID_VPA");
+    return ineligible(true, "INVALID_AMOUNT");
   }
+  const ref = String(input.referenceCode ?? "").trim().toUpperCase();
+  if (!UPI_REFERENCE_REGEX.test(ref)) {
+    return ineligible(true, "INVALID_REFERENCE");
+  }
+  return ineligible(true, "ANDROID_MANUAL_WIZARD");
 }

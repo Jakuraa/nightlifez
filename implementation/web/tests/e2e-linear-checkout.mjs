@@ -283,52 +283,95 @@ async function main() {
       assert.equal(amountTextOf(b.pickerTotal), b.checkout.amountInr.toFixed(2), `${where}: picker total = server total`);
       assert.equal((await page.getByTestId("pay-payee").innerText()).trim(), PAYEE);
       assert.match(await page.getByTestId("pay-hold-timer").innerText(), HOLD_TIMER_RE, `${where}: ${HOLD_MINUTES}-minute hold timer`);
-      const expectGrid = VARIANT === "applaunch" && vp.android;
-      assert.equal(await page.getByTestId("pay-variant").getAttribute("data-variant"), expectGrid ? "applaunch" : "yano", `${where}: UI variant`);
-      assert.equal(await page.getByTestId("pay-upi-id-value").innerText(), UPI_ID);
-      await assertMobileRules(page, "checkout-pay", where);
-      // The QR is an image only (desktop large; phones fold it away) and carries the exact amount.
-      // Large QR only on a wide screen with a mouse; phones/tablets (any orientation) fold it away.
-      assert.equal(await page.getByTestId("pay-qr").isVisible(), vp.name === "1440x900", `${where}: large QR only on desktop`);
-      const qr = vp.name === "1440x900"
-        ? page.getByTestId("pay-qr")
-        : (await page.getByTestId("pay-qr-toggle").click(), page.getByTestId("pay-qr-mobile"));
-      const qrData = await decodeQr(qr);
-      assert.ok(qrData.startsWith("upi://pay?") && qrData.includes(`am=${b.checkout.amountInr.toFixed(2)}`), `${where}: QR amount`);
+      assert.equal(await page.getByTestId("pay-variant").getAttribute("data-variant"), vp.android ? "android-manual-wizard" : "yano", `${where}: UI variant`);
       assert.equal(await page.locator('a[href^="upi:" i], a[href^="intent:" i], a[href^="tez:" i], a[href^="phonepe:" i], a[href^="paytmmp:" i]').count(), 0, `${where}: no app links in the page`);
-      await shot(page, `${vp.name}-pay`);
+      await assertMobileRules(page, "checkout-pay", where);
 
-      if (expectGrid) {
-        assert.match(await page.getByTestId("pay-app-grid-heading").innerText(), new RegExp(`Pay ${shownAmount.replace(/[.₹]/g, "\\$&")} with`));
-        for (const id of ["gpay", "phonepe", "paytm", "bhim"]) {
-          const h = (await page.getByTestId(`pay-app-${id}`).boundingBox()).height;
-          assert.ok(h >= 48, `${where}: ${id} button ${h}px ≥ 48px`);
+      if (vp.android) {
+        assert.equal(await page.getByTestId("pay-p2m-intent-btn").count(), 0, `${where}: no UPI intent button on Android`);
+        assert.equal(await page.getByTestId("pay-app-grid").count(), 0, `${where}: no app-launch grid on Android`);
+        const wiz = page.getByTestId("android-upi-wizard");
+        await wiz.waitFor();
+        assert.equal(await wiz.getAttribute("data-step"), "1", `${where}: starts on Step 1 (Review)`);
+        assert.equal((await page.getByTestId("wizard-review-ref").innerText()).trim(), b.referenceCode);
+        await shot(page, `${vp.name}-pay-step1`);
+
+        // Step 1 -> Step 2 (Copy UPI ID)
+        await page.getByTestId("wizard-continue-btn").click();
+        assert.equal(await wiz.getAttribute("data-step"), "2", `${where}: Step 2 (Copy UPI)`);
+        assert.equal((await page.getByTestId("pay-upi-id-value").innerText()).trim(), UPI_ID);
+        assert.match(await page.getByTestId("wizard-payee-warning").innerText(), new RegExp(PAYEE));
+        await page.getByTestId("wizard-copy-upi-btn").click();
+        await page.getByTestId("wizard-copied-confirm").waitFor();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), UPI_ID, `${where}: copied exact organiser UPI ID`);
+        await assertMobileRules(page, "checkout-pay", `${where} (step 2)`);
+
+        if (vp.name === "360x800") {
+          // Verify clipboard permission denied triggers manual-copy fallback without blocking checkout
+          await page.evaluate(() => {
+            window.__origClipboard = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+            window.__origExec = document.execCommand?.bind(document);
+            Object.defineProperty(navigator, "clipboard", {
+              configurable: true,
+              value: { writeText: () => Promise.reject(new Error("Denied")) }
+            });
+            document.execCommand = () => false;
+          });
+          await page.getByTestId("wizard-copy-upi-btn").click();
+          await page.getByTestId("wizard-clipboard-fallback").waitFor();
+          assert.equal(await page.getByTestId("wizard-manual-copy-input").inputValue(), UPI_ID);
+          await page.evaluate(() => {
+            if (window.__origClipboard) {
+              Object.defineProperty(navigator, "clipboard", {
+                configurable: true,
+                value: { writeText: window.__origClipboard }
+              });
+            }
+            if (window.__origExec) document.execCommand = window.__origExec;
+          });
+          // Back navigation preserves booking context
+          await page.getByTestId("wizard-back-btn").click();
+          assert.equal(await wiz.getAttribute("data-step"), "1");
+          assert.equal((await page.getByTestId("wizard-review-ref").innerText()).trim(), b.referenceCode);
+          await page.getByTestId("wizard-continue-btn").click();
         }
-        await page.getByTestId("pay-app-phonepe").click();
-        await page.waitForTimeout(800);
-        const intent = navs.find((u) => u.startsWith("intent:"));
-        assert.ok(intent, `${where}: tap navigated to an intent:// URL (${JSON.stringify(navs)})`);
-        assert.ok(intent.includes(";package=com.phonepe.app;"), `${where}: intent names the PhonePe package`);
-        const fb = /S\.browser_fallback_url=([^;]+)/.exec(intent)?.[1];
-        assert.ok(fb, `${where}: intent carries browser_fallback_url`);
-        assert.equal(decodeURIComponent(fb), `${page.url().split("#")[0]}#app-not-opened`, `${where}: fallback is this page #app-not-opened`);
-        assert.doesNotMatch(decodeURIComponent(intent), /pa=|am=|@/, `${where}: no pa=, am= or UPI ID in the launch URL`);
-        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), UPI_ID, `${where}: same tap copied the UPI ID`);
-        log(`${where}: PhonePe tap → copied UPI ID + ${intent.slice(0, 96)}…`);
-        // Chrome's fallback lands on #app-not-opened (never the Play Store).
-        await page.evaluate(() => {
-          window.location.hash = "app-not-opened";
-        });
-        const fallbackText = await page.getByTestId("pay-app-not-opened").innerText();
-        assert.equal(fallbackText.trim(), `Couldn't open PhonePe. UPI ID copied: open any UPI app → Pay to UPI ID → paste → ${shownAmount}.`);
-        log(`${where}: #app-not-opened → "${fallbackText.trim()}"`);
-        // Back from the app: prompt to tap I've paid.
-        await setVisibility(page, "hidden");
-        await setVisibility(page, "visible");
-        await page.getByTestId("pay-return-prompt").waitFor();
-        assert.equal((await page.getByTestId("pay-return-prompt").innerText()).trim(), "Paid? Tap I've paid");
-        await shot(page, `${vp.name}-applaunch-fallback`);
+
+        // Step 2 -> Step 3 (Pay manually)
+        await page.getByTestId("wizard-continue-btn").click();
+        assert.equal(await wiz.getAttribute("data-step"), "3", `${where}: Step 3 (Pay manually)`);
+        const stepsText = await page.getByTestId("pay-steps").innerText();
+        assert.match(stepsText, /Google Pay, PhonePe, Paytm/i);
+        assert.match(stepsText, /Pay to UPI ID/);
+        assert.ok(stepsText.includes(UPI_ID));
+        assert.ok(stepsText.includes(PAYEE));
+        await page.getByTestId("wizard-return-instruction").waitFor();
+        assert.equal(await page.getByTestId("pay-qr").isVisible(), false, `${where}: no large desktop QR`);
+        await page.getByTestId("pay-qr-toggle").click();
+        const qrData = await decodeQr(page.getByTestId("pay-qr-mobile"));
+        assert.ok(qrData.startsWith("upi://pay?") && qrData.includes(`am=${b.checkout.amountInr.toFixed(2)}`), `${where}: optional QR amount`);
+        await assertMobileRules(page, "checkout-pay", `${where} (step 3)`);
+
+        if (vp.name === "360x800") {
+          // Page refresh keeps the buyer on Step 3 safely
+          await page.reload({ waitUntil: "load" });
+          await page.getByTestId("android-upi-wizard").waitFor();
+          assert.equal(await page.getByTestId("android-upi-wizard").getAttribute("data-step"), "3", `${where}: refresh preserves wizard step`);
+        }
+
+        // Step 3 -> Step 4 (Submit payment reference)
+        await page.getByTestId("wizard-continue-btn").click();
+        assert.equal(await wiz.getAttribute("data-step"), "4", `${where}: Step 4 (Submit UTR)`);
+        assert.equal(navs.filter((u) => /^(?:upi|intent):/i.test(u)).length, 0, `${where}: zero UPI/intent navigations`);
       } else {
+        assert.equal(await page.getByTestId("pay-upi-id-value").innerText(), UPI_ID);
+        assert.equal(await page.getByTestId("pay-qr").isVisible(), vp.name === "1440x900", `${where}: large QR only on desktop`);
+        const qr = vp.name === "1440x900"
+          ? page.getByTestId("pay-qr")
+          : (await page.getByTestId("pay-qr-toggle").click(), page.getByTestId("pay-qr-mobile"));
+        const qrData = await decodeQr(qr);
+        assert.ok(qrData.startsWith("upi://pay?") && qrData.includes(`am=${b.checkout.amountInr.toFixed(2)}`), `${where}: QR amount`);
+        await shot(page, `${vp.name}-pay`);
+
         assert.equal(await page.getByTestId("pay-app-grid").count(), 0, `${where}: no app grid`);
         assert.match(await page.getByTestId("pay-steps").innerText(), /Pay to UPI ID/);
         await page.getByTestId("pay-amount-row-copy").click();
@@ -337,10 +380,10 @@ async function main() {
         assert.equal(await page.evaluate(() => navigator.clipboard.readText()), typed, `${where}: amount copy is exact`);
         await page.getByTestId("pay-upi-id-copy").click();
         assert.equal(await page.evaluate(() => navigator.clipboard.readText()), UPI_ID);
+        await page.getByTestId("pay-ive-paid").click();
       }
 
-      // I've paid: the name is required; a non-12-digit UTR is a hint, not a block.
-      await page.getByTestId("pay-ive-paid").click();
+      // Submit claim: the name is required; a non-12-digit UTR is a hint, not a block.
       await page.getByTestId("paid-submit").click();
       assert.match(await page.getByTestId("paid-error").innerText(), /name on your UPI account/i, `${where}: payer name required`);
       await assertMobileRules(page, "checkout-pay", `${where} (form)`);

@@ -99,9 +99,16 @@ export async function checkoutView(page, baseUrl, kind, id) {
   return { checkout: json.checkout, variant: json.variant, launchMethod: json.launchMethod, referenceCode: json.checkout.referenceCode };
 }
 
-/** "I've paid" → name (+ optional UTR) → Send → the waiting screen. */
+/** "I've paid" (or Android wizard Steps 1->4) → name (+ optional UTR) → Send → the waiting screen. */
 export async function claimPaid(page, { payerName = "Asha K", utr = "" } = {}) {
-  await page.getByTestId("pay-ive-paid").click();
+  const wizard = page.getByTestId("android-upi-wizard");
+  if ((await wizard.count()) > 0) {
+    while ((await wizard.getAttribute("data-step")) !== "4") {
+      await page.getByTestId("wizard-continue-btn").click();
+    }
+  } else {
+    await page.getByTestId("pay-ive-paid").click();
+  }
   await page.getByTestId("paid-form").waitFor();
   await page.getByTestId("paid-payer-name").fill(payerName);
   if (utr) await page.getByTestId("paid-utr").fill(utr);
