@@ -20,7 +20,7 @@ import { getEventDetail, listAllLocations, listCitiesAndEvents } from "./reposit
 export const PUBLIC_CATALOG_TAG = "public-catalog";
 export const PUBLIC_CATALOG_TTL_S = 60;
 /** CDN cache for public JSON reads: fresh for 60s, then served stale while one refresh runs. */
-export const PUBLIC_CDN_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=240";
+export const PUBLIC_CDN_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=300";
 const CITY_DIRECTORY_TTL_MS = 5 * 60 * 1000;
 
 const cachedList = unstable_cache(
