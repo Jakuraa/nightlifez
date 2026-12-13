@@ -144,6 +144,13 @@ export function middleware(request: NextRequest) {
     }
   }
 
+  // Admin, partner and demo hosts are never crawled (public/robots.txt is for the consumer host).
+  if (pathname === "/robots.txt" && (surface === "admin" || surface === "partner" || surface === "demo")) {
+    return new NextResponse("User-agent: *\nDisallow: /\n", {
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600", "X-Robots-Tag": "noindex, nofollow" }
+    });
+  }
+
   // Canonicalize legacy /memberships path to /exclusive-access
   if (pathname === "/memberships") {
     const url = request.nextUrl.clone();
@@ -273,7 +280,7 @@ export const config = {
   matcher: [
     {
       source:
-        "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|sw\\.js|robots\\.txt|api/cron/).*)",
+        "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|sw\\.js|api/cron/).*)",
       has: [{ type: "host", value: "(?:admin|partner|demo)\\..*" }]
     },
     "/",

@@ -51,7 +51,8 @@ export function middlewareMatcher(web: string): Matcher {
     const ms = Object.values(mf.middleware).flatMap((x) => x.matchers);
     // A stale build (from before the current config) would test the wrong thing.
     const cfg = readMatcherConfig(web);
-    if (ms.length === cfg.length) {
+    const fresh = fs.statSync(manifestPath).mtimeMs >= fs.statSync(path.join(web, "src/middleware.ts")).mtimeMs;
+    if (fresh && ms.length === cfg.length) {
       const compiled = ms.map((x) => ({ re: new RegExp(x.regexp), has: x.has }));
       const fn = ((p: string, host = "nightlifez.com") => compiled.some((c) => c.re.test(p) && hostMatches(c.has, host))) as Matcher;
       fn.fromBuild = true;
