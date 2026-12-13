@@ -1,16 +1,18 @@
 import {
+  buildCanonicalUpiCheckoutPayloads,
   buildUpiP2mIntentRequest,
-  buildUpiPaymentRequest,
   isValidUpiMcc,
   isValidUpiVpa,
   sanitizeUpiPayeeName,
   UPI_P2M_DEFAULT_MCC,
   UpiPaymentRequestError,
   type CheckoutP2mIntentView,
-  type P2mIntentIneligibleReason
+  type P2mIntentIneligibleReason,
+  type UpiIntentBookingCategory
 } from "@nightlifez/shared";
 import { getOrganiserPaymentProfile } from "./organiserPaymentService.ts";
 import { isProductionRuntime } from "./runtimeEnv.ts";
+import { buildUpiIntentDiagnostics, logUpiIntentDiagnostic, sanitizeUpiDiagnosticEvent } from "./upiIntentDiagnostics.ts";
 import { isEligibleP2mMobileUserAgent } from "./upiLaunch.ts";
 
 /**
@@ -34,6 +36,20 @@ export function isUpiOneTapIntentEnabled(
 ): boolean {
   const raw = String(env.UPI_ONE_TAP_INTENT_ENABLED ?? "").trim().toLowerCase();
   return raw === "true" || raw === "1";
+}
+
+/**
+ * Server-controlled switch for omitting the prefilled transaction note (`tn`)
+ * from standard direct UPI one-tap app-launch URIs (`pa, pn, am, cu` only).
+ * Default is ON (description-free for all eligible customers).
+ * Set `UPI_ONE_TAP_OMIT_TRANSACTION_NOTE=false` (or `"0"`) to roll back to including `tn`.
+ */
+export function isUpiOneTapOmitTransactionNoteEnabled(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  const raw = String(env.UPI_ONE_TAP_OMIT_TRANSACTION_NOTE ?? "").trim().toLowerCase();
+  if (raw === "false" || raw === "0") return false;
+  return true;
 }
 
 function parseCsvAllowlist(raw: string | undefined): Set<string> {
@@ -131,16 +147,24 @@ const STANDARD_UPI_DISCLOSURES = Object.freeze([
   "Returning from a UPI app never confirms payment; tickets/passes issue only after organiser bank-credit verification."
 ]);
 
+const STANDARD_UPI_NO_TN_DISCLOSURES = Object.freeze([
+  "Direct organiser-to-buyer standard UPI app-launch intent (pa, pn, am, cu; tn omitted; not P2M merchant-signed).",
+  "Payer PSP acceptance depends on the organiser's VPA and NPCI OC-76A risk rules; manual UPI ID and QR remain available as fallback.",
+  "Returning from a UPI app never confirms payment; tickets/passes issue only after organiser bank-credit verification."
+]);
+
 function ineligible(enabled: boolean, reason: P2mIntentIneligibleReason): CheckoutP2mIntentView {
   return {
     enabled,
     eligible: false,
     ineligibleReason: reason,
     intentMode: null,
+    intentVariant: null,
     upiPayUri: null,
     mcc: null,
     signed: false,
-    disclosures: []
+    disclosures: [],
+    diagnostics: null
   };
 }
 
@@ -168,6 +192,7 @@ export interface EvaluateOrgP2mIntentInput {
   amountInr: number;
   referenceCode: string;
   payable: boolean;
+  bookingCategory?: UpiIntentBookingCategory;
   holdExpiresAt?: string | null;
   userAgent?: string | null;
   viewerUserId?: string | null;
@@ -241,15 +266,28 @@ export async function evaluateOrgP2mIntentCheckout(
           referenceCode: input.referenceCode,
           merchantCategoryCode: mcc!
         });
+        const diagnostics = buildUpiIntentDiagnostics({
+          variant: "P2M_MERCHANT",
+          tnPresent: true,
+          trPresent: true,
+          mcPresent: true,
+          modePresent: true,
+          purposePresent: true,
+          bookingCategory: input.bookingCategory,
+          referenceCode: req.referenceCode
+        });
+        logUpiIntentDiagnostic(sanitizeUpiDiagnosticEvent({ diagnostics, launchResult: "GENERATED" }));
         return {
           enabled: true,
           eligible: true,
           ineligibleReason: null,
           intentMode: "P2M_MERCHANT",
+          intentVariant: "P2M_MERCHANT",
           upiPayUri: req.uri,
           mcc: req.merchantCategoryCode,
           signed: false,
-          disclosures: [...P2M_DISCLOSURES]
+          disclosures: [...P2M_DISCLOSURES],
+          diagnostics
         };
       } catch (err) {
         if (err instanceof UpiPaymentRequestError) {
@@ -264,21 +302,39 @@ export async function evaluateOrgP2mIntentCheckout(
   }
 
   try {
-    const standardReq = buildUpiPaymentRequest({
-      upiId: profile.upiId,
-      payeeName: profile.payeeDisplayName ?? "",
-      amountInr: input.amountInr,
-      referenceCode: input.referenceCode
+    const omitTn = isUpiOneTapOmitTransactionNoteEnabled(env);
+    const { intentRequest } = buildCanonicalUpiCheckoutPayloads(
+      {
+        upiId: profile.upiId,
+        payeeName: profile.payeeDisplayName ?? "",
+        amountInr: input.amountInr,
+        referenceCode: input.referenceCode
+      },
+      { omitIntentTransactionNote: omitTn }
+    );
+    const variant = omitTn ? "STANDARD_UPI_NO_TN" : "STANDARD_UPI_BASELINE";
+    const diagnostics = buildUpiIntentDiagnostics({
+      variant,
+      tnPresent: !omitTn,
+      trPresent: false,
+      mcPresent: false,
+      modePresent: false,
+      purposePresent: false,
+      bookingCategory: input.bookingCategory,
+      referenceCode: intentRequest.referenceCode
     });
+    logUpiIntentDiagnostic(sanitizeUpiDiagnosticEvent({ diagnostics, launchResult: "GENERATED" }));
     return {
       enabled: true,
       eligible: true,
       ineligibleReason: null,
       intentMode: "STANDARD_UPI",
-      upiPayUri: standardReq.uri,
+      intentVariant: variant,
+      upiPayUri: intentRequest.uri,
       mcc: null,
       signed: false,
-      disclosures: [...STANDARD_UPI_DISCLOSURES]
+      disclosures: [...(omitTn ? STANDARD_UPI_NO_TN_DISCLOSURES : STANDARD_UPI_DISCLOSURES)],
+      diagnostics
     };
   } catch (err) {
     if (err instanceof UpiPaymentRequestError) {

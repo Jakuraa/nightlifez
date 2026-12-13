@@ -23,6 +23,7 @@ import {
   fallbackUrlFor,
   isAndroidUserAgent,
   isFirefoxAndroidUserAgent,
+  reportUpiLaunchDiagnostic,
   upiAppInfo,
   type CheckoutLaunchMethod,
   type UpiApp
@@ -224,6 +225,7 @@ function PayScreen({
         setP2mLaunching(false);
         setP2mFallbackReason("NO_APP");
         setReturned(false);
+        reportUpiLaunchDiagnostic(c.p2mIntent?.diagnostics, "NO_APP");
         window.sessionStorage.removeItem(P2M_LAUNCH_KEY);
         window.history.replaceState(null, "", window.location.pathname + window.location.search);
         return;
@@ -263,6 +265,7 @@ function PayScreen({
           }
           p2mLaunchingRef.current = false;
           setP2mLaunching(false);
+          reportUpiLaunchDiagnostic(c.p2mIntent?.diagnostics, "RETURNED_TO_BROWSER");
         }
         if (launchedRef.current || hadP2m) {
           setReturned(true);
@@ -285,7 +288,7 @@ function PayScreen({
         p2mTimerRef.current = null;
       }
     };
-  }, []);
+  }, [c.p2mIntent?.diagnostics]);
 
   function launch(app: UpiApp) {
     if (!c.payee || holdExpired) return;
@@ -313,10 +316,12 @@ function PayScreen({
         p2mLaunchingRef.current = false;
         setP2mLaunching(false);
         setP2mFallbackReason("BLOCKED");
+        reportUpiLaunchDiagnostic(c.p2mIntent?.diagnostics, "BLOCKED");
         window.sessionStorage.removeItem(P2M_LAUNCH_KEY);
       }
     }, P2M_LAUNCH_TIMEOUT_MS);
 
+    reportUpiLaunchDiagnostic(c.p2mIntent?.diagnostics, "LAUNCH_ATTEMPTED");
     const intentUrl = buildP2mAndroidIntentUrl(
       c.p2mIntent.upiPayUri,
       fallbackUrlFor(window.location.href, UPI_APP_UNAVAILABLE_HASH),
