@@ -30,6 +30,7 @@ import { buildP2mAndroidIntentUrl, fallbackUrlFor, UPI_APP_UNAVAILABLE_HASH } fr
 import { upiLaunchDiagnosticSchema } from "../src/lib/upiIntentDiagnostics.ts";
 import {
   evaluateOrgP2mIntentCheckout,
+  isAllowedByOmitTransactionNoteAllowlist,
   isUpiOneTapOmitTransactionNoteEnabled
 } from "../src/lib/upiP2mIntentService.ts";
 
@@ -101,7 +102,7 @@ test("baseline vs description-free experiment: URI encoding, Android wrapper, QR
       "upi://pay?pa=biz.falcorco354@fbl&pn=FALCOR%20COMMERCIAL%20PRIVATE%20LIMITED&am=1.00&cu=INR&tn=NIGHTLIFEZ%20MEM-AFE91A"
     );
 
-    // 2. Description-free experiment (flag enabled)
+    // 2. Description-free experiment (flag enabled + matching user allowlist)
     const experiment = await evaluateOrgP2mIntentCheckout({
       organizationId: orgId,
       amountInr,
@@ -110,7 +111,11 @@ test("baseline vs description-free experiment: URI encoding, Android wrapper, QR
       bookingCategory: "EXCLUSIVE_ACCESS",
       userAgent: ANDROID_CHROME_UA,
       viewerUserId: "usr_exp_1",
-      env: { UPI_ONE_TAP_INTENT_ENABLED: "true", UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "true" },
+      env: {
+        UPI_ONE_TAP_INTENT_ENABLED: "true",
+        UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "true",
+        UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: "usr_exp_1"
+      },
       production: true
     });
     assert.equal(experiment.enabled, true);
@@ -175,7 +180,11 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
   const tier = event.tiers.find((t) => t.remainingQuota >= 2 && t.priceInr > 0)!;
 
   await withFalcorUpi(orgId, async () => {
-    const expEnv = { UPI_ONE_TAP_INTENT_ENABLED: "true", UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "true" };
+    const expEnv = {
+      UPI_ONE_TAP_INTENT_ENABLED: "true",
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "true",
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: "usr_desc_evt_1,usr_desc_pass_1,usr_desc_trip_1"
+    };
 
     // A. Event ticket checkout
     const b1 = await createDemoBooking(
@@ -321,6 +330,7 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
       payable: true,
       bookingCategory: "TRIP_ADVANCE",
       userAgent: ANDROID_CHROME_UA,
+      viewerUserId: "usr_desc_trip_1",
       env: expEnv,
       production: true
     });
@@ -383,4 +393,228 @@ test("diagnostic logging schema strictly allows safe fields only and rejects PII
     }).success,
     false
   );
+});
+
+test("fail-closed allowlist guard for UPI_ONE_TAP_OMIT_TRANSACTION_NOTE covers flag, allowlists, auth, malformed values, and tenant isolation", async () => {
+  const testOrg = "org-nightlifez-originals";
+  const otherOrg = "org-harbor-collective";
+  const testUser = "usr_allowlist_tester";
+  const ordinaryUser = "usr_ordinary_buyer";
+
+  // Unit checks on isAllowedByOmitTransactionNoteAllowlist
+  assert.equal(isAllowedByOmitTransactionNoteAllowlist(testOrg, testUser, {}), false, "missing allowlists fail closed");
+  assert.equal(
+    isAllowedByOmitTransactionNoteAllowlist(testOrg, testUser, {
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: "",
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS: "   , , "
+    }),
+    false,
+    "empty / whitespace / comma-only allowlists fail closed"
+  );
+  assert.equal(
+    isAllowedByOmitTransactionNoteAllowlist(testOrg, null, {
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS: testOrg
+    }),
+    false,
+    "unauthenticated user (null) is never eligible even when org is allowlisted"
+  );
+  for (const unauth of [undefined, "", "   ", "null", "undefined"]) {
+    assert.equal(
+      isAllowedByOmitTransactionNoteAllowlist(testOrg, unauth, {
+        UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: "null,undefined",
+        UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS: testOrg
+      }),
+      false,
+      `unauthenticated/sentinel userId ${String(unauth)} must fail closed`
+    );
+  }
+  for (const malformed of ["*", `${testUser}, *`, `${testUser};${ordinaryUser}`, `${testUser} ${ordinaryUser}`, `["${testUser}"]`]) {
+    assert.equal(
+      isAllowedByOmitTransactionNoteAllowlist(testOrg, testUser, {
+        UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: malformed
+      }),
+      false,
+      `malformed user allowlist ${malformed} must fail closed`
+    );
+    assert.equal(
+      isAllowedByOmitTransactionNoteAllowlist(testOrg, testUser, {
+        UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS: malformed
+      }),
+      false,
+      `malformed org allowlist ${malformed} must fail closed`
+    );
+  }
+  assert.equal(
+    isAllowedByOmitTransactionNoteAllowlist(otherOrg, testUser, {
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: ` ${testUser} , usr_other `
+    }),
+    true,
+    "matching test user is eligible"
+  );
+  assert.equal(
+    isAllowedByOmitTransactionNoteAllowlist(testOrg, ordinaryUser, {
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS: testOrg
+    }),
+    true,
+    "authenticated user on matching authorised org is eligible"
+  );
+  assert.equal(
+    isAllowedByOmitTransactionNoteAllowlist(otherOrg, ordinaryUser, {
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: testUser,
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS: testOrg
+    }),
+    false,
+    "non-matching user and non-matching org are not eligible"
+  );
+
+  // End-to-end checkout evaluation tests against Falcor VPA
+  await withFalcorUpi(testOrg, async () => {
+    const { events } = await listCitiesAndEvents({}, { includeNonPublished: true });
+    const event = events.find((e) => e.organizationId === testOrg && e.tiers.some((t) => t.remainingQuota >= 3 && t.priceInr > 0));
+    assert.ok(event);
+    const tier = event.tiers.find((t) => t.remainingQuota >= 3 && t.priceInr > 0)!;
+
+    const testBooking = await createDemoBooking(
+      {
+        eventSlug: event.slug,
+        attendeeName: "Allowlisted Tester",
+        attendeeEmail: "tester@nightlifez.test",
+        items: [{ tierId: tier.id, quantity: 1 }],
+        paymentChannel: "ORGANISER_UPI",
+        idempotencyKey: `allow-test-${Date.now()}`
+      },
+      { userId: testUser }
+    );
+    const ordinaryBooking = await createDemoBooking(
+      {
+        eventSlug: event.slug,
+        attendeeName: "Ordinary Customer",
+        attendeeEmail: "ordinary@nightlifez.test",
+        items: [{ tierId: tier.id, quantity: 1 }],
+        paymentChannel: "ORGANISER_UPI",
+        idempotencyKey: `allow-ord-${Date.now()}`
+      },
+      { userId: ordinaryUser }
+    );
+
+    // 1. Flag OFF with matching allowlist -> retains baseline tn
+    const flagOff = await getCheckoutView(
+      "ticket",
+      testBooking.id,
+      { userId: testUser, phone: null },
+      {
+        userAgent: ANDROID_CHROME_UA,
+        env: {
+          UPI_ONE_TAP_INTENT_ENABLED: "true",
+          UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "false",
+          UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: testUser,
+          UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS: testOrg
+        }
+      }
+    );
+    assert.equal(flagOff?.view.p2mIntent?.intentVariant, "STANDARD_UPI_BASELINE");
+    assert.equal(parseUpiPaymentUri(flagOff!.view.p2mIntent!.upiPayUri!).tn, `NIGHTLIFEZ ${testBooking.referenceCode}`);
+
+    // 2. Flag ON with no allowlist -> fails closed, retains baseline tn
+    const noAllowlist = await getCheckoutView(
+      "ticket",
+      testBooking.id,
+      { userId: testUser, phone: null },
+      {
+        userAgent: ANDROID_CHROME_UA,
+        env: {
+          UPI_ONE_TAP_INTENT_ENABLED: "true",
+          UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "true"
+        }
+      }
+    );
+    assert.equal(noAllowlist?.view.p2mIntent?.intentVariant, "STANDARD_UPI_BASELINE");
+    assert.equal(parseUpiPaymentUri(noAllowlist!.view.p2mIntent!.upiPayUri!).tn, `NIGHTLIFEZ ${testBooking.referenceCode}`);
+
+    // 3. Flag ON + user allowlist -> testUser omits tn, ordinary customer in SAME org retains tn & QR
+    const userOnlyEnv = {
+      UPI_ONE_TAP_INTENT_ENABLED: "true",
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "true",
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS: testUser
+    };
+    const testerView = await getCheckoutView(
+      "ticket",
+      testBooking.id,
+      { userId: testUser, phone: null },
+      { userAgent: ANDROID_CHROME_UA, env: userOnlyEnv }
+    );
+    const ordinaryView = await getCheckoutView(
+      "ticket",
+      ordinaryBooking.id,
+      { userId: ordinaryUser, phone: null },
+      { userAgent: ANDROID_CHROME_UA, env: userOnlyEnv }
+    );
+    assert.equal(testerView?.view.p2mIntent?.intentVariant, "STANDARD_UPI_NO_TN");
+    assert.equal("tn" in parseUpiPaymentUri(testerView!.view.p2mIntent!.upiPayUri!), false);
+    assert.equal(ordinaryView?.view.p2mIntent?.intentVariant, "STANDARD_UPI_BASELINE");
+    assert.equal(
+      parseUpiPaymentUri(ordinaryView!.view.p2mIntent!.upiPayUri!).tn,
+      `NIGHTLIFEZ ${ordinaryBooking.referenceCode}`
+    );
+    assert.equal(
+      parseUpiPaymentUri(ordinaryView!.view.payee!.qrPayload).tn,
+      `NIGHTLIFEZ ${ordinaryBooking.referenceCode}`
+    );
+
+    // 4. Tenant isolation: ordinaryUser cannot read testUser's booking view
+    const crossTenant = await getCheckoutView(
+      "ticket",
+      testBooking.id,
+      { userId: ordinaryUser, phone: null },
+      { userAgent: ANDROID_CHROME_UA, env: userOnlyEnv }
+    );
+    assert.equal(crossTenant, null);
+
+    // 5. Flag ON + org allowlist -> authenticated user on testOrg omits tn; non-matching org keeps tn; unauthenticated keeps tn
+    const orgOnlyEnv = {
+      UPI_ONE_TAP_INTENT_ENABLED: "true",
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE: "true",
+      UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS: testOrg
+    };
+    const orgMatchedView = await getCheckoutView(
+      "ticket",
+      ordinaryBooking.id,
+      { userId: ordinaryUser, phone: null },
+      { userAgent: ANDROID_CHROME_UA, env: orgOnlyEnv }
+    );
+    assert.equal(orgMatchedView?.view.p2mIntent?.intentVariant, "STANDARD_UPI_NO_TN");
+    assert.equal("tn" in parseUpiPaymentUri(orgMatchedView!.view.p2mIntent!.upiPayUri!), false);
+
+    const unauthOrgIntent = await evaluateOrgP2mIntentCheckout({
+      organizationId: testOrg,
+      amountInr: 1,
+      referenceCode: "TRP-UNAUTH1",
+      payable: true,
+      bookingCategory: "TRIP_ADVANCE",
+      userAgent: ANDROID_CHROME_UA,
+      viewerUserId: null,
+      env: orgOnlyEnv,
+      production: true
+    });
+    assert.equal(unauthOrgIntent.eligible, true);
+    assert.equal(unauthOrgIntent.intentVariant, "STANDARD_UPI_BASELINE");
+    assert.equal(parseUpiPaymentUri(unauthOrgIntent.upiPayUri!).tn, "NIGHTLIFEZ TRP-UNAUTH1");
+
+    await withFalcorUpi(otherOrg, async () => {
+      const nonMatchingOrgIntent = await evaluateOrgP2mIntentCheckout({
+        organizationId: otherOrg,
+        amountInr: 1,
+        referenceCode: "NLZ-OTHER1",
+        payable: true,
+        bookingCategory: "EVENT_TICKET",
+        userAgent: ANDROID_CHROME_UA,
+        viewerUserId: ordinaryUser,
+        env: orgOnlyEnv,
+        production: true
+      });
+      assert.equal(nonMatchingOrgIntent.eligible, true);
+      assert.equal(nonMatchingOrgIntent.intentVariant, "STANDARD_UPI_BASELINE");
+      assert.equal(parseUpiPaymentUri(nonMatchingOrgIntent.upiPayUri!).tn, "NIGHTLIFEZ NLZ-OTHER1");
+    });
+  });
 });
