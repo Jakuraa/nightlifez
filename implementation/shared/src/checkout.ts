@@ -119,6 +119,28 @@ export type P2mIntentIneligibleReason =
 
 export type UpiIntentMode = "P2M_MERCHANT" | "STANDARD_UPI";
 
+export type UpiIntentVariant = "P2M_MERCHANT" | "STANDARD_UPI_BASELINE" | "STANDARD_UPI_NO_TN";
+
+export type UpiIntentBookingCategory =
+  | "EVENT_TICKET"
+  | "EXCLUSIVE_ACCESS"
+  | "TRIP_ADVANCE"
+  | "PAYMENT_ORDER"
+  | "UNSPECIFIED";
+
+/** Non-sensitive diagnostic metadata for a generated UPI intent URI (never contains PII, VPA, or credentials). */
+export interface UpiIntentDiagnostics {
+  variant: UpiIntentVariant;
+  tnPresent: boolean;
+  trPresent: boolean;
+  mcPresent: boolean;
+  modePresent: boolean;
+  purposePresent: boolean;
+  paymentMethod: "DIRECT_UPI";
+  bookingCategory: UpiIntentBookingCategory;
+  correlationRef: string;
+}
+
 /** Server-evaluated one-tap UPI intent eligibility and payload. */
 export interface CheckoutP2mIntentView {
   /** Server-controlled feature flag (`UPI_ONE_TAP_INTENT_ENABLED` or `UPI_P2M_INTENT_CHECKOUT_ENABLED`). */
@@ -128,6 +150,8 @@ export interface CheckoutP2mIntentView {
   ineligibleReason: P2mIntentIneligibleReason | null;
   /** Whether the emitted URI uses P2M merchant fields or standard direct UPI fields. */
   intentMode?: UpiIntentMode | null;
+  /** Variant identifier distinguishing baseline vs description-free (`tn` omitted) experiments. */
+  intentVariant?: UpiIntentVariant | null;
   /** Validated `upi://pay?...` intent URI (null unless `enabled && eligible`). */
   upiPayUri: string | null;
   /** 4-digit MCC emitted in P2M mode (null in standard UPI mode or when ineligible). */
@@ -136,6 +160,8 @@ export interface CheckoutP2mIntentView {
   signed: false;
   /** Honest regulatory / capability notes (never claims bank verification or gateway signing). */
   disclosures: string[];
+  /** Non-sensitive diagnostic summary for safe telemetry. */
+  diagnostics?: UpiIntentDiagnostics | null;
 }
 
 /** What the pay / waiting screens render. Every amount here comes from the server record. */

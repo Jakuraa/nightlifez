@@ -1,3 +1,5 @@
+import type { UpiIntentDiagnostics } from "@nightlifez/shared";
+
 /**
  * Opening a UPI app WITHOUT any payment data (Android Chrome only).
  *
@@ -126,4 +128,30 @@ export function buildP2mAndroidIntentUrl(
   const includeFallback = options?.includeFallback !== false;
   const fbPart = includeFallback ? `S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};` : "";
   return `intent://pay?${match[1]}#Intent;scheme=upi;action=android.intent.action.VIEW;${fbPart}end`;
+}
+
+/**
+ * Fires a non-blocking, PII-free diagnostic event for one-tap UPI app-launch attempts
+ * and observable browser outcomes (`NO_APP`, `BLOCKED`, `RETURNED_TO_BROWSER`).
+ * Never affects checkout state or payment confirmation.
+ */
+export function reportUpiLaunchDiagnostic(
+  diagnostics: UpiIntentDiagnostics | null | undefined,
+  launchResult: "LAUNCH_ATTEMPTED" | "NO_APP" | "BLOCKED" | "RETURNED_TO_BROWSER"
+): void {
+  if (!diagnostics || typeof window === "undefined" || typeof fetch !== "function") return;
+  try {
+    void fetch("/api/checkout/upi-diagnostic", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      keepalive: true,
+      body: JSON.stringify({
+        ...diagnostics,
+        attemptTimestamp: new Date().toISOString(),
+        launchResult
+      })
+    }).catch(() => {});
+  } catch {
+    // Diagnostics must never interfere with payment or fallback flows.
+  }
 }
