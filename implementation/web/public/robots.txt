@@ -1,0 +1,21 @@
+# nightlifez.com: crawl the public catalogue (cached pages); stay out of APIs, transactions,
+# personal pages and portals. admin./partner./demo. hosts answer "Disallow: /" (middleware).
+User-agent: *
+Disallow: /api/
+Disallow: /checkout/
+Disallow: /bookings
+Disallow: /search
+Disallow: /lab/
+Disallow: /creator
+Disallow: /organiser
+Disallow: /admin
+Disallow: /account
+Disallow: /promoter
+Disallow: /staff
+Disallow: /venue-portal
+Disallow: /events/*/book
+Disallow: /exclusive-access/join/
+Disallow: /r/
+Allow: /
+
+Sitemap: https://nightlifez.com/sitemap.xml

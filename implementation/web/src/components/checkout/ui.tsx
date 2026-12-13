@@ -24,10 +24,16 @@ export function PrimaryButton({
 }
 
 /** Secondary actions: outlined, still >= 44px. */
-export function SecondaryButton({ children, className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { children: ReactNode }) {
+export function SecondaryButton({
+  children,
+  className = "",
+  ref,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { children: ReactNode; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       type="button"
+      ref={ref}
       {...rest}
       className={`min-h-11 rounded-xl border border-[#d6d9e4] bg-white px-4 text-sm font-bold text-[#111319] transition hover:border-[#5b3df5] disabled:opacity-50 ${className}`}
     >

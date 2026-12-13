@@ -21,6 +21,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { PartnerHeader } from "@/components/PartnerHeader";
 import { PreferredCitySelector } from "@/components/PreferredCitySelector";
 import { classifyHost, targetHostForSurface, type HostSurface } from "@/lib/hostRouting";
+import { resetClientSession } from "@/lib/clientSession";
 
 type AuthStep = "phone" | "otp" | "onboarding";
 
@@ -202,6 +203,7 @@ export default function AccountPage() {
         setAuthError(json?.error ?? "Invalid verification code.");
         return;
       }
+      resetClientSession(); // signed in: the tab's cached "anonymous" lookup is stale
       const verified = json as OtpVerifyResult;
       if (verified.needsOnboarding) {
         setSession(verified);
@@ -259,6 +261,7 @@ export default function AccountPage() {
   }
 
   async function handleSignOut(allSessions = false) {
+    resetClientSession();
     await fetch("/api/auth/signout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -857,14 +860,14 @@ export default function AccountPage() {
 
             {/* Quick Links */}
             <section className="grid gap-3 sm:grid-cols-2">
-              <Link
+              <Link prefetch={false}
                 href={`/bookings${session.user.email ? `?email=${encodeURIComponent(session.user.email)}` : ""}`}
                 className="rounded-2xl border border-[#e4e6f0] bg-white p-4 hover:border-[#5b3df5]"
               >
                 <div className="text-sm font-extrabold text-[#111319]">Ticket Wallet →</div>
                 <p className="mt-1 text-xs text-[#5e6473]">QR passes, cancellations &amp; refunds</p>
               </Link>
-              <Link href="/search" className="rounded-2xl border border-[#e4e6f0] bg-white p-4 hover:border-[#5b3df5]">
+              <Link prefetch={false} href="/search" className="rounded-2xl border border-[#e4e6f0] bg-white p-4 hover:border-[#5b3df5]">
                 <div className="text-sm font-extrabold text-[#111319]">Discover Events &amp; Dining →</div>
                 <p className="mt-1 text-xs text-[#5e6473]">Browse live events, venues, and offers</p>
               </Link>

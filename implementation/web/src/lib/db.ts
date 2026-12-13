@@ -36,6 +36,34 @@ function withoutSslModeParam(connectionString: string): string {
   return rest ? `${base}?${rest}` : base;
 }
 
+/**
+ * Connections per function instance (NLZ_PG_POOL_MAX overrides, 1-20). Not lower than 15 for
+ * now: payment approval holds a client in its transaction and takes a second one inside it, so
+ * concurrent approvals above `max` starve the pool until connectionTimeoutMillis (8 s). With
+ * max 5, tests/phase1-direct-upi-pg.test.ts's concurrent-approval cases all timed out. Lowering
+ * this needs that nested acquisition removed first. Cached browsing already keeps most requests
+ * off the database, and Neon's pooled ("-pooler") endpoint multiplexes the connections.
+ */
+export const DEFAULT_POOL_MAX = 15;
+
+export function poolMax(raw: string | undefined = process.env.NLZ_PG_POOL_MAX): number {
+  const n = Number.parseInt(raw?.trim() ?? "", 10);
+  return Number.isFinite(n) && n >= 1 && n <= 20 ? n : DEFAULT_POOL_MAX;
+}
+
+/**
+ * True when the URL points at Neon without its pooled endpoint. Only the host is inspected and
+ * nothing from the URL is logged.
+ */
+export function isUnpooledNeonUrl(url: string): boolean {
+  try {
+    const host = new URL(url.replace(/^postgres(ql)?:/, "http:")).hostname.toLowerCase();
+    return host.endsWith(".neon.tech") && !host.split(".")[0].endsWith("-pooler");
+  } catch {
+    return false;
+  }
+}
+
 export function getPool(): Pool | null {
   assertDemoDatabaseIsolation();
   const url = process.env.DATABASE_URL?.trim();
@@ -51,9 +79,12 @@ export function getPool(): Pool | null {
 
   if (!globalThis.__nightlifezPool) {
     const isLocal = isLocalDatabaseUrl(url);
+    if (isUnpooledNeonUrl(url)) {
+      console.warn("[db] DATABASE_URL uses Neon's direct endpoint; use the pooled (-pooler) host.");
+    }
     globalThis.__nightlifezPool = new Pool({
       connectionString: isLocal ? url : withoutSslModeParam(url),
-      max: 15,
+      max: poolMax(),
       idleTimeoutMillis: 20_000,
       connectionTimeoutMillis: 8_000,
       ssl: isLocal ? false : { rejectUnauthorized: true }

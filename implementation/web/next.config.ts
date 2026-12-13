@@ -4,8 +4,23 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   transpilePackages: ["@nightlifez/shared"],
   outputFileTracingRoot: path.join(__dirname, "../.."),
+  // No component uses next/image today (all art is local SVG or data URLs), so the image
+  // optimizer runs 0 transformations. If next/image is added: optimised results are kept a year
+  // (sources are versioned by URL), only a few widths are generated, WebP only, and static art
+  // under /art, /brand, /icons must pass `unoptimized` (tests/images-config.test.ts).
+  images: {
+    minimumCacheTTL: 31536000,
+    deviceSizes: [640, 1080, 1920],
+    imageSizes: [64, 128, 256],
+    formats: ["image/webp"]
+  },
   async headers() {
     return [
+      // Static art: not content-hashed, so a day in the browser (+ a week stale) rather than a year.
+      ...["/art/:path*", "/brand/:path*", "/icons/:path*"].map((source) => ({
+        source,
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }]
+      })),
       {
         source: "/bookings",
         headers: [

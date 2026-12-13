@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { invalidatePublicCatalog } from "@/lib/publicCatalog";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { upsertOrganiserEvent } from "@/lib/operationsStore";
@@ -49,6 +50,7 @@ export async function POST(request: Request) {
       email: session.user!.email,
       role: session.roles[0] ?? "organiser_owner"
     });
+    invalidatePublicCatalog();
     return NextResponse.json({ event }, { status: eventId ? 200 : 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not save event";

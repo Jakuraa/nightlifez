@@ -66,9 +66,15 @@ jobs:
           node --experimental-strip-types --test implementation/web/tests/organizer-os-pg.test.ts
           node --experimental-strip-types --test implementation/web/tests/phase2-11-pg-concurrency.test.ts
           node --experimental-strip-types --test implementation/web/tests/seed-org-backfill-pg.test.ts
-          node --experimental-strip-types --test implementation/web/tests/phase1-direct-upi-pg.test.ts      - name: Build production Next.js server
+          node --experimental-strip-types --test implementation/web/tests/phase1-direct-upi-pg.test.ts
+          node --experimental-strip-types --test implementation/web/tests/fluid-active-cpu-pg.test.ts
+      - name: Build production Next.js server
         env:
           DATABASE_URL: postgres://nightlifez_test:nightlifez_test_password@127.0.0.1:5432/nightlifez_test
+          # The cached public pages (/, /events, /c/<city>) are prerendered from this database at
+          # build time, so build in the same mode the e2e server runs in (preview keeps the seed
+          # catalogue published; a production-mode bootstrap would hide it).
+          VERCEL_ENV: preview
           NIGHTLIFEZ_AUTH_SECRET: ci-test-secret-with-at-least-32-bytes-entropy
           NIGHTLIFEZ_SESSION_SECRET: ci-test-session-secret-with-at-least-32-bytes
         run: npm --prefix implementation/web run build
@@ -123,6 +129,8 @@ jobs:
           node implementation/web/tests/e2e-phase1-direct-upi.mjs
           clear_rate_limits
           node implementation/web/tests/e2e-legal-pages.mjs
+          clear_rate_limits
+          node implementation/web/tests/e2e-zero-cost-browsing.mjs
       # R0 checkout gate: linear checkout in both pay variants (yano, applaunch) at 360x800,
       # 844x390, 820x1180 and 1440x900, the lab 404 under VERCEL_ENV=production, and the UPI
       # mobile-hardening suite. Each variant gets a fresh database.

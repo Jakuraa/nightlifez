@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { getSessionCookieName } from "@/lib/auth";
 import { OtpError, verifyOtpChallenge } from "@/lib/otpService";
 import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
+import { setSignedInHint } from "@/lib/signedInHint";
 
 export async function POST(request: Request) {
   try {
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
       path: "/",
       maxAge: 60 * 60 * 24 * 7
     });
+    setSignedInHint(res, shouldUseSecureCookie(request));
     return res;
   } catch (err) {
     if (err instanceof OtpError) {

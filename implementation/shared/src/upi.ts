@@ -57,10 +57,21 @@ export const UPI_REFERENCE_REGEX = /^[A-Z0-9][A-Z0-9-]{3,34}$/;
 
 export const UPI_NOTE_PREFIX = "NIGHTLIFEZ";
 
+/** Base UPI parameters without transaction note (used by description-free one-tap experiment). */
+export const UPI_BASE_ALLOWED_PARAMS = ["pa", "pn", "am", "cu"] as const;
+export type UpiBaseParamKey = (typeof UPI_BASE_ALLOWED_PARAMS)[number];
+
 /** The only query parameters a NIGHTLIFEZ UPI request may contain, in emission order. */
 export const UPI_ALLOWED_PARAMS = ["pa", "pn", "am", "cu", "tn"] as const;
 export type UpiParamKey = (typeof UPI_ALLOWED_PARAMS)[number];
-export type UpiPaymentParams = Record<UpiParamKey, string>;
+export interface UpiPaymentParams {
+  pa: string;
+  pn: string;
+  am: string;
+  cu: "INR";
+  tn?: string;
+}
+export type UpiPaymentParamsWithNote = Required<UpiPaymentParams>;
 
 export type UpiPaymentRequestErrorCode =
   | "INVALID_VPA"
@@ -68,6 +79,7 @@ export type UpiPaymentRequestErrorCode =
   | "INVALID_AMOUNT"
   | "AMOUNT_EXCEEDS_UPI_LIMIT"
   | "INVALID_REFERENCE"
+  | "INVALID_MCC"
   | "INVALID_URI";
 
 export class UpiPaymentRequestError extends Error {
@@ -86,8 +98,17 @@ export interface UpiPaymentRequestInput {
   payeeName: string;
   /** Exact payable amount in INR (rupees, up to 2 decimals). */
   amountInr: number;
-  /** Unique booking / order reference; carried in the transaction note. */
+  /** Unique booking / order reference; carried in the transaction note unless omitted by experiment. */
   referenceCode: string;
+}
+
+export interface UpiPaymentRequestOptions {
+  /**
+   * Controlled experiment (`UPI_ONE_TAP_OMIT_TRANSACTION_NOTE`): when true, omit `tn`
+   * completely from `params`, `query`, and `uri` while still validating `referenceCode`
+   * and preserving `pa`, `pn`, `am`, and `cu=INR`.
+   */
+  omitTransactionNote?: boolean;
 }
 
 export interface UpiPaymentRequest {
@@ -98,6 +119,10 @@ export interface UpiPaymentRequest {
   params: Readonly<UpiPaymentParams>;
   amountInr: number;
   referenceCode: string;
+}
+
+export interface UpiPaymentRequestWithNote extends UpiPaymentRequest {
+  params: Readonly<UpiPaymentParamsWithNote>;
 }
 
 export function isValidUpiVpa(vpa: string | null | undefined): boolean {
@@ -155,11 +180,28 @@ function encodeUpiComponent(value: string): string {
   return encodeURIComponent(value).replace(/%40/g, "@");
 }
 
+/** Formats the standard NIGHTLIFEZ UPI transaction note (`tn`) from an uppercase reference code. */
+export function formatUpiTransactionNote(referenceCode: string): string {
+  return `${UPI_NOTE_PREFIX} ${referenceCode}`.slice(0, UPI_NOTE_MAX_LENGTH);
+}
+
 /**
  * Builds the single validated UPI payment request for a payment attempt.
  * Throws `UpiPaymentRequestError` rather than ever emitting a malformed or altered request.
  */
-export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymentRequest {
+export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymentRequestWithNote;
+export function buildUpiPaymentRequest(
+  input: UpiPaymentRequestInput,
+  options: { omitTransactionNote: false }
+): UpiPaymentRequestWithNote;
+export function buildUpiPaymentRequest(
+  input: UpiPaymentRequestInput,
+  options?: UpiPaymentRequestOptions
+): UpiPaymentRequest;
+export function buildUpiPaymentRequest(
+  input: UpiPaymentRequestInput,
+  options?: UpiPaymentRequestOptions
+): UpiPaymentRequest {
   const pa = String(input.upiId ?? "").trim();
   if (!isValidUpiVpa(pa)) {
     throw new UpiPaymentRequestError("INVALID_VPA", "Invalid organiser UPI ID.");
@@ -182,10 +224,14 @@ export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymen
       "Payment reference must be 4–35 uppercase letters, digits or hyphens."
     );
   }
-  const tn = `${UPI_NOTE_PREFIX} ${referenceCode}`.slice(0, UPI_NOTE_MAX_LENGTH);
 
-  const params: UpiPaymentParams = { pa, pn, am, cu: "INR", tn };
-  const query = `?${UPI_ALLOWED_PARAMS.map((k) => `${k}=${encodeUpiComponent(params[k])}`).join("&")}`;
+  const omitTn = Boolean(options?.omitTransactionNote);
+  const params: UpiPaymentParams = omitTn
+    ? { pa, pn, am, cu: "INR" }
+    : { pa, pn, am, cu: "INR", tn: formatUpiTransactionNote(referenceCode) };
+
+  const keys = omitTn ? UPI_BASE_ALLOWED_PARAMS : UPI_ALLOWED_PARAMS;
+  const query = `?${keys.map((k) => `${k}=${encodeUpiComponent(params[k]!)}`).join("&")}`;
 
   return {
     uri: `upi://pay${query}`,
@@ -193,6 +239,35 @@ export function buildUpiPaymentRequest(input: UpiPaymentRequestInput): UpiPaymen
     params: Object.freeze({ ...params }),
     amountInr: input.amountInr,
     referenceCode
+  };
+}
+
+export interface CanonicalUpiCheckoutPayloads {
+  /** Canonical QR payload (always retains `pa, pn, am, cu, tn`). */
+  qrRequest: UpiPaymentRequestWithNote;
+  /** Canonical Android one-tap intent payload (omits `tn` only when `omitIntentTransactionNote` is true). */
+  intentRequest: UpiPaymentRequest;
+  omitIntentTransactionNote: boolean;
+}
+
+/**
+ * Derives both the QR payment request and the Android app-launch intent request from the
+ * single shared canonical `buildUpiPaymentRequest` builder. The only intended difference
+ * when `omitIntentTransactionNote` is enabled is complete omission of `tn` from `intentRequest`.
+ */
+export function buildCanonicalUpiCheckoutPayloads(
+  input: UpiPaymentRequestInput,
+  options?: { omitIntentTransactionNote?: boolean }
+): CanonicalUpiCheckoutPayloads {
+  const qrRequest = buildUpiPaymentRequest(input);
+  const omitIntentTransactionNote = Boolean(options?.omitIntentTransactionNote);
+  const intentRequest = omitIntentTransactionNote
+    ? buildUpiPaymentRequest(input, { omitTransactionNote: true })
+    : qrRequest;
+  return {
+    qrRequest,
+    intentRequest,
+    omitIntentTransactionNote
   };
 }
 
@@ -265,4 +340,179 @@ export function buildUpiAppDeepLink(request: UpiPaymentRequest | string, app: Up
     query = request.query;
   }
   return `${UPI_APP_SCHEME_PREFIX[app]}${query}`;
+}
+
+// ---------------------------------------------------------------------------
+// P2M (Person-to-Merchant) Intent Checkout URI builder (gated feature)
+//
+// Per NPCI UPI Linking & Intent Specification:
+//   upi://pay?pa=<merchant_vpa>&pn=<merchant_name>&mc=<4_digit_mcc>&tr=<unique_ref>
+//            &am=<amount>&cu=INR&tn=<note>&mode=04&purpose=00
+//
+// Important regulatory/PSP constraints (documented honestly, never faked):
+//  - Requires a bank/PSP-onboarded merchant VPA (`pa`) matching `mc`.
+//  - Under NPCI Circular NPCI/UPI/2023-24/OC/76A, payer apps block P2P intent
+//    and restrict unsigned / offline small-merchant intent requests.
+//  - NIGHTLIFEZ operates direct-to-organiser without a payment gateway or PSP
+//    signing key, so `sign` / `orgid` are NOT present (`signed: false`). Real
+//    bank/PSP acceptance depends on the organiser's VPA onboarding & risk policy.
+// ---------------------------------------------------------------------------
+
+/** 4-digit ISO 18245 Merchant Category Code (rejects 0000 unassigned/P2P code). */
+export const UPI_MCC_REGEX = /^\d{4}$/;
+
+/** Default ISO 18245 MCC for event ticketing / theatrical producers (7922). */
+export const UPI_P2M_DEFAULT_MCC = "7922";
+
+/** NPCI initiation mode 04 = UPI Intent (mobile/app-to-app deep link). */
+export const UPI_P2M_INTENT_MODE = "04";
+
+/** NPCI default retail/general purpose code. */
+export const UPI_P2M_PURPOSE_DEFAULT = "00";
+
+/** P2M intent parameters emitted in deterministic order. */
+export const UPI_P2M_ALLOWED_PARAMS = [
+  "pa",
+  "pn",
+  "mc",
+  "tr",
+  "am",
+  "cu",
+  "tn",
+  "mode",
+  "purpose"
+] as const;
+export type UpiP2mParamKey = (typeof UPI_P2M_ALLOWED_PARAMS)[number];
+export type UpiP2mParams = Record<UpiP2mParamKey, string>;
+
+export interface UpiP2mIntentInput {
+  upiId: string;
+  payeeName: string;
+  amountInr: number;
+  referenceCode: string;
+  merchantCategoryCode: string;
+  transactionRef?: string;
+}
+
+export interface UpiP2mIntentRequest {
+  /** Standard NPCI P2M `upi://pay?...` URI. */
+  uri: string;
+  /** Encoded query string including leading `?`. */
+  query: string;
+  /** Android Chrome intent base `intent://pay?...` (without `#Intent;...`). */
+  androidIntentBase: string;
+  params: Readonly<UpiP2mParams>;
+  amountInr: number;
+  referenceCode: string;
+  transactionRef: string;
+  merchantCategoryCode: string;
+  /** Always false in gateway-free direct-to-organiser mode (no PSP private key). */
+  signed: false;
+}
+
+export function isValidUpiMcc(mcc: string | null | undefined): boolean {
+  const clean = String(mcc ?? "").trim();
+  return UPI_MCC_REGEX.test(clean) && clean !== "0000";
+}
+
+/**
+ * Builds a validated NPCI P2M intent payment request from trusted server data.
+ * Throws `UpiPaymentRequestError` on any invalid VPA, payee name, MCC, amount,
+ * or reference rather than ever emitting a malformed or altered request.
+ */
+export function buildUpiP2mIntentRequest(input: UpiP2mIntentInput): UpiP2mIntentRequest {
+  const pa = String(input.upiId ?? "").trim();
+  if (!isValidUpiVpa(pa)) {
+    throw new UpiPaymentRequestError("INVALID_VPA", "Invalid organiser UPI ID.");
+  }
+
+  const pn = sanitizeUpiPayeeName(input.payeeName);
+  if (pn.replace(/[^A-Za-z0-9]/g, "").length < 2) {
+    throw new UpiPaymentRequestError(
+      "MISSING_PAYEE_NAME",
+      "Organiser UPI payee (beneficiary) name is missing or invalid."
+    );
+  }
+
+  const mc = String(input.merchantCategoryCode ?? "").trim();
+  if (!isValidUpiMcc(mc)) {
+    throw new UpiPaymentRequestError(
+      "INVALID_MCC",
+      "A valid 4-digit non-zero Merchant Category Code (MCC) is required for P2M intent."
+    );
+  }
+
+  const am = formatUpiAmount(input.amountInr);
+
+  const referenceCode = String(input.referenceCode ?? "").trim().toUpperCase();
+  if (!UPI_REFERENCE_REGEX.test(referenceCode)) {
+    throw new UpiPaymentRequestError(
+      "INVALID_REFERENCE",
+      "Payment reference must be 4–35 uppercase letters, digits or hyphens."
+    );
+  }
+
+  const tr = String(input.transactionRef ?? referenceCode).trim().toUpperCase();
+  if (!UPI_REFERENCE_REGEX.test(tr)) {
+    throw new UpiPaymentRequestError(
+      "INVALID_REFERENCE",
+      "Transaction reference (`tr`) must be 4–35 uppercase letters, digits or hyphens."
+    );
+  }
+
+  const tn = `${UPI_NOTE_PREFIX} ${referenceCode}`.slice(0, UPI_NOTE_MAX_LENGTH);
+
+  const params: UpiP2mParams = {
+    pa,
+    pn,
+    mc,
+    tr,
+    am,
+    cu: "INR",
+    tn,
+    mode: UPI_P2M_INTENT_MODE,
+    purpose: UPI_P2M_PURPOSE_DEFAULT
+  };
+
+  const query = `?${UPI_P2M_ALLOWED_PARAMS.map((k) => `${k}=${encodeUpiComponent(params[k])}`).join("&")}`;
+
+  return {
+    uri: `upi://pay${query}`,
+    query,
+    androidIntentBase: `intent://pay${query}`,
+    params: Object.freeze({ ...params }),
+    amountInr: input.amountInr,
+    referenceCode,
+    transactionRef: tr,
+    merchantCategoryCode: mc,
+    signed: false
+  };
+}
+
+/** Parses a P2M `upi://pay?...` or `intent://pay?...#Intent;...` URI into decoded params. */
+export function parseUpiP2mIntentUri(uri: string): Record<string, string> {
+  const raw = String(uri ?? "");
+  let queryPart: string | null = null;
+  const upiMatch = /^upi:\/\/pay\?(.*)$/.exec(raw);
+  if (upiMatch) {
+    queryPart = upiMatch[1];
+  } else {
+    const intentMatch = /^intent:\/\/pay\?([^#]+)#Intent;.*$/.exec(raw);
+    if (intentMatch) queryPart = intentMatch[1];
+  }
+  if (queryPart === null) {
+    throw new UpiPaymentRequestError("INVALID_URI", "Not a valid UPI P2M intent URI.");
+  }
+  const out: Record<string, string> = {};
+  for (const pair of queryPart.split("&")) {
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    const key = decodeURIComponent(eq >= 0 ? pair.slice(0, eq) : pair);
+    const value = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : "";
+    if (key in out) {
+      throw new UpiPaymentRequestError("INVALID_URI", `Duplicate UPI parameter: ${key}.`);
+    }
+    out[key] = value;
+  }
+  return out;
 }

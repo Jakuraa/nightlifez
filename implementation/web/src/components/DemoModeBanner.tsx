@@ -22,6 +22,10 @@ export function DemoModeBanner({ serverDemoMode }: { serverDemoMode: boolean }) 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    // Only a demo deployment (env, baked into the cached HTML) or a demo.* host can be in demo
+    // mode; everywhere else this banner renders nothing, so it must not call the server on every
+    // page view.
+    if (!serverDemoMode && !window.location.hostname.toLowerCase().startsWith("demo.")) return;
     fetch("/api/demo/status", { cache: "no-store" })
       .then(async (r) => {
         const d = await r.json().catch(() => null);

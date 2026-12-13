@@ -196,9 +196,9 @@ export default function CreatorPortalPage() {
             <h1 className="text-lg font-extrabold text-[#111319]">{error.suspended ? "Your creator access is paused" : "Creator portal"}</h1>
             <p className="mt-1 text-sm text-[#5e6473]">{error.message}</p>
             {error.status === 401 ? (
-              <Link href="/account" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white">Sign in with WhatsApp</Link>
+              <Link prefetch={false} href="/account" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white">Sign in with WhatsApp</Link>
             ) : !error.suspended ? (
-              <Link href="/promoter/apply" className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-[#5b3df5] px-4 text-sm font-bold text-[#5b3df5]">Apply as a creator</Link>
+              <Link prefetch={false} href="/promoter/apply" className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-[#5b3df5] px-4 text-sm font-bold text-[#5b3df5]">Apply as a creator</Link>
             ) : null}
           </section>
         ) : creators === null ? (

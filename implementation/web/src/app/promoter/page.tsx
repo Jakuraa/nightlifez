@@ -168,7 +168,7 @@ export default function PromoterSelfServicePortalPage() {
         </div>
 
         {hasCampaigns ? (
-          <Link href="/creator" data-testid="open-creator-portal" className="flex min-h-11 items-center justify-between rounded-2xl border border-[#5b3df5] bg-[#f4f1ff] px-4 py-3 text-sm font-bold text-[#5b3df5]">
+          <Link prefetch={false} href="/creator" data-testid="open-creator-portal" className="flex min-h-11 items-center justify-between rounded-2xl border border-[#5b3df5] bg-[#f4f1ff] px-4 py-3 text-sm font-bold text-[#5b3df5]">
             You are on a creator campaign: open your creator portal for your link, code and earnings <span aria-hidden>→</span>
           </Link>
         ) : null}
@@ -182,10 +182,10 @@ export default function PromoterSelfServicePortalPage() {
             <h2 className="text-base font-extrabold text-[#dc2626]">Protected Partner Portal</h2>
             <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Link href="/account" className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
+              <Link prefetch={false} href="/account" className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
                 Sign in with WhatsApp →
               </Link>
-              <Link href="/promoter/apply" className="rounded-xl border border-[#5b3df5] px-4 py-2 text-xs font-bold text-[#5b3df5]">
+              <Link prefetch={false} href="/promoter/apply" className="rounded-xl border border-[#5b3df5] px-4 py-2 text-xs font-bold text-[#5b3df5]">
                 Apply as a creator →
               </Link>
             </div>

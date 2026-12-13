@@ -81,7 +81,7 @@ export function TicketCard({
 
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           {isAwaiting ? (
-            <Link
+            <Link prefetch={false}
               href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
               data-testid={`booking-continue-${b.referenceCode}`}
               className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-xs font-bold text-white transition hover:bg-[#4629d9]"
@@ -89,7 +89,7 @@ export function TicketCard({
               {b.paymentSubmittedAt ? "See payment status" : "Continue to pay"}
             </Link>
           ) : isConfirmed ? (
-            <Link
+            <Link prefetch={false}
               href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
               className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-xs font-bold text-white transition hover:bg-[#4629d9]"
             >

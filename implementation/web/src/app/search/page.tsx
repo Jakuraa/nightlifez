@@ -2,7 +2,8 @@ import Link from "next/link";
 import { AppHeader } from "@/components/AppHeader";
 import { ArtistCard, EmptyState } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
-import { listArtists, listCitiesAndEvents } from "@/lib/repository";
+import { listArtists } from "@/lib/repository";
+import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export default async function SearchPage({
   const scope = sp.type === "events" || sp.type === "artists" ? sp.type : "all";
 
   const [{ cities, events }, artists] = await Promise.all([
-    listCitiesAndEvents({ q, city }),
+    getPublicCitiesAndEvents({ q, city }),
     listArtists(city)
   ]);
 
@@ -44,6 +45,7 @@ export default async function SearchPage({
             type="search"
             name="q"
             defaultValue={q}
+            minLength={2}
             placeholder="Search events, parties, artists, or venues..."
             aria-label="Search nightlifez"
             className="min-w-0 flex-1 rounded-2xl border border-[#e4e6f0] bg-white px-4 py-3 text-sm outline-none focus:border-[#5b3df5]"
@@ -69,7 +71,7 @@ export default async function SearchPage({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold text-[#5e6473]">Trending searches:</span>
           {suggestions.map((term) => (
-            <Link
+            <Link prefetch={false}
               key={term}
               href={`/search?q=${encodeURIComponent(term)}`}
               className="rounded-full border border-[#e4e6f0] bg-white px-3 py-1 text-xs font-semibold text-[#111319] hover:border-[#5b3df5]"

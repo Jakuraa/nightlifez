@@ -2,5 +2,20 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "unset npm_config_cache_dir; cd ../.. && npm ci",
   "buildCommand": "unset npm_config_cache_dir; npm run build",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "crons": [{ "path": "/api/cron/expire-holds", "schedule": "*/5 * * * *" }],
+  "functions": {
+    "src/app/api/organiser/customers/export/route.ts": { "maxDuration": 60 },
+    "src/app/api/organiser/events/*/guests/export/route.ts": { "maxDuration": 60 },
+    "src/app/api/organiser/events/*/guests/import/route.ts": { "maxDuration": 60 },
+    "src/app/api/organiser/comms/route.ts": { "maxDuration": 60 },
+    "src/app/api/cron/expire-holds/route.ts": { "maxDuration": 60 },
+    "src/app/api/demo/reset/route.ts": { "maxDuration": 60 },
+    "src/app/api/auth/otp/request/route.ts": { "maxDuration": 30 },
+    "src/app/api/auth/otp/resend/route.ts": { "maxDuration": 30 },
+    "src/app/api/bookings/wallet-recover/route.ts": { "maxDuration": 30 },
+    "src/app/api/organiser/crm/route.ts": { "maxDuration": 30 },
+    "src/app/api/webhooks/payments/route.ts": { "maxDuration": 30 },
+    "src/app/**/*": { "maxDuration": 10 }
+  }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionCookieName } from "@/lib/auth";
 import { switchDemoPersona } from "@/lib/demoService";
 import { isDemoMode, isProductionRuntime, shouldUseSecureCookie } from "@/lib/runtimeEnv";
+import { setSignedInHint } from "@/lib/signedInHint";
 
 export async function POST(request: Request) {
   if (isProductionRuntime() || !isDemoMode()) {
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
       path: "/",
       maxAge: 60 * 60 * 24 * 7
     });
+    setSignedInHint(res, shouldUseSecureCookie(request));
     return res;
   } catch (err) {
     return NextResponse.json(

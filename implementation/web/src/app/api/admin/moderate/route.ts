@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { invalidatePublicCatalog } from "@/lib/publicCatalog";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { isDemoPersonaId } from "@/lib/demoService";
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
       email: session.user!.email,
       role: auth.role
     });
+    invalidatePublicCatalog();
     return NextResponse.json({ result });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Moderation failed";

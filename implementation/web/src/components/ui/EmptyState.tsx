@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { prefetchFor } from "@/lib/prefetchPolicy";
 
 interface EmptyStateProps {
   title: string;
@@ -20,7 +21,7 @@ export function EmptyState({
       <h3 className="text-base font-bold text-[#111319]">{title}</h3>
       <p className="mx-auto mt-1.5 max-w-md text-sm text-[#555c6e]">{description}</p>
       {actionHref && actionLabel ? (
-        <Link
+        <Link prefetch={prefetchFor(actionHref)}
           href={actionHref}
           className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-[#5b3df5] px-5 text-sm font-bold text-white transition hover:bg-[#4629d9]"
         >

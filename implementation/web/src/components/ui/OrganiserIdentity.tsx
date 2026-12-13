@@ -52,7 +52,7 @@ export function OrganiserIdentity({
     return (
       <Link
         href={`/o/${encodeURIComponent(slug)}`}
-        className="inline-flex min-w-0 max-w-full items-center rounded-full transition hover:text-[#5b3df5]"
+        className="inline-flex min-h-11 min-w-0 max-w-full items-center rounded-full transition hover:text-[#5b3df5]"
       >
         {content}
       </Link>

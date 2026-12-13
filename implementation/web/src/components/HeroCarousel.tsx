@@ -80,7 +80,7 @@ export function HeroCarousel({ events }: HeroCarouselProps) {
                 >
                   Details
                 </Link>
-                <Link
+                <Link prefetch={false}
                   href={`/events/${active.slug}/book`}
                   className="rounded-full bg-[#5b3df5] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#4328d6] sm:text-sm"
                 >

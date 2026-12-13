@@ -172,7 +172,7 @@ export function MembershipCard({
                 />
               </button>
               <div className="flex flex-col gap-2">
-                <Link
+                <Link prefetch={false}
                   href={`/checkout/pass/${encodeURIComponent(m.id)}`}
                   data-testid={`view-pass-${m.referenceCode}`}
                   className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-xs font-bold text-white transition hover:bg-[#4629d9]"
@@ -204,7 +204,7 @@ export function MembershipCard({
               </div>
             </div>
           ) : isPending ? (
-            <Link
+            <Link prefetch={false}
               href={`/checkout/pass/${encodeURIComponent(m.id)}`}
               data-testid={`continue-pass-${m.referenceCode}`}
               className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-xs font-bold text-white transition hover:bg-[#4629d9]"
@@ -212,7 +212,7 @@ export function MembershipCard({
               {m.status === "PENDING_PAYMENT" ? "Continue to pay" : "View status"}
             </Link>
           ) : isExpired && canRenew ? (
-            <Link
+            <Link prefetch={false}
               href={`/exclusive-access/join/${encodeURIComponent(m.planId)}`}
               data-testid={`renew-pass-${m.referenceCode}`}
               className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-4 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5] hover:text-[#5b3df5]"
@@ -220,7 +220,7 @@ export function MembershipCard({
               Renew access
             </Link>
           ) : isRejected ? (
-            <Link
+            <Link prefetch={false}
               href={`/checkout/pass/${encodeURIComponent(m.id)}`}
               data-testid={`rejected-details-${m.referenceCode}`}
               className="inline-flex min-h-10 items-center justify-center rounded-full border border-rose-200 bg-rose-50 px-4 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"

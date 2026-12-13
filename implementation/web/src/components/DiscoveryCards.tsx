@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { prefetchFor } from "@/lib/prefetchPolicy";
 import {
   formatInr,
   type Activity,
@@ -29,7 +30,7 @@ export function SectionHeader({
         {subtitle ? <p className="mt-0.5 text-xs text-[#5e6473] sm:text-sm">{subtitle}</p> : null}
       </div>
       {actionHref ? (
-        <Link href={actionHref} className="shrink-0 text-xs font-bold text-[#5b3df5] sm:text-sm">
+        <Link prefetch={prefetchFor(actionHref)} href={actionHref} className="shrink-0 text-xs font-bold text-[#5b3df5] sm:text-sm">
           {actionLabel}
         </Link>
       ) : null}
@@ -94,7 +95,7 @@ export function VenueCard({ venue }: { venue: Venue }) {
 
 export function MovieCard({ movie }: { movie: Movie }) {
   return (
-    <Link
+    <Link prefetch={false}
       href={`/movies/${movie.slug}`}
       className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#5b3df5] hover:shadow-md"
     >
@@ -127,7 +128,7 @@ export function MovieCard({ movie }: { movie: Movie }) {
 
 export function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
   return (
-    <Link
+    <Link prefetch={false}
       href={`/dining/${restaurant.slug}`}
       className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#5b3df5] hover:shadow-md"
     >
@@ -167,7 +168,7 @@ export function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
 
 export function ActivityCard({ activity }: { activity: Activity }) {
   return (
-    <Link
+    <Link prefetch={false}
       href={`/play/${activity.slug}`}
       className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#5b3df5] hover:shadow-md"
     >
@@ -241,7 +242,7 @@ export function EmptyState({
       <h3 className="text-base font-extrabold text-[#111319]">{title}</h3>
       <p className="mt-1 text-sm text-[#5e6473]">{description}</p>
       {actionHref && actionLabel ? (
-        <Link
+        <Link prefetch={prefetchFor(actionHref)}
           href={actionHref}
           className="mt-4 inline-block rounded-full bg-[#5b3df5] px-5 py-2 text-xs font-bold text-white"
         >

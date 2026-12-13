@@ -6,10 +6,10 @@ import {
   buildOrgDirectUpiInstructions,
   createUpiClaimToken,
   createWalletAccessToken,
-  expireStaleUpiBookings,
   verifyWalletAccessToken
 } from "@/lib/organiserPaymentService";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
+import { presentLapsedHold } from "@/lib/holdExpiry";
 import { createDemoBooking, listBookings } from "@/lib/repository";
 import { isProductionRuntime } from "@/lib/runtimeEnv";
 
@@ -36,18 +36,18 @@ export async function GET(request: Request) {
   const walletToken = readCookieValue(request, WALLET_COOKIE_NAME);
   const session = await getSessionFromRequest(request);
 
+  // Read-only: no expiry sweep here (cron + reservations sweep); lapsed unpaid holds are
+  // presented as expired instead.
   if (session.user) {
-    await expireStaleUpiBookings();
     if (email && hasPermission(session.assignments, "platform:bookings:support")) {
-      const bookings = await listBookings({ email });
+      const bookings = (await listBookings({ email })).map((b) => presentLapsedHold(b));
       return NextResponse.json({ bookings }, { headers: SECURITY_HEADERS });
     }
-    const bookings = await listBookings({ userId: session.user.id });
+    const bookings = (await listBookings({ userId: session.user.id })).map((b) => presentLapsedHold(b));
     return NextResponse.json({ bookings }, { headers: SECURITY_HEADERS });
   }
 
   if (walletToken) {
-    await expireStaleUpiBookings();
     const verified = verifyWalletAccessToken(walletToken);
     if (!verified) {
       return NextResponse.json(
@@ -55,8 +55,10 @@ export async function GET(request: Request) {
         { status: 401, headers: SECURITY_HEADERS }
       );
     }
-    const all = await listBookings({});
-    const booking = all.find((b) => b.id === verified.bookingId);
+    // Fetch the one booking by id (was: the 100 newest bookings platform-wide, then a scan,
+    // which cost a full page of rows per call and 404'd any older booking).
+    const [found] = await listBookings({ id: verified.bookingId });
+    const booking = found ? presentLapsedHold(found) : undefined;
     if (!booking || booking.referenceCode !== verified.referenceCode) {
       return NextResponse.json({ error: "Booking not found." }, { status: 404, headers: SECURITY_HEADERS });
     }

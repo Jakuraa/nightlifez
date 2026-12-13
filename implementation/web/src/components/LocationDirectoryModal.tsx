@@ -102,9 +102,12 @@ export function LocationDirectoryModal({
 
   useEffect(() => {
     if (!open) return;
+    // Typed search: one request 300 ms after typing stops, and only from 2 characters.
+    const q = search.trim();
+    if (q.length === 1) return;
     const handle = setTimeout(() => {
       void fetchLocations(search, activeLetter, 0, false);
-    }, search.trim() ? 160 : 0);
+    }, q ? 300 : 0);
     return () => clearTimeout(handle);
   }, [open, search, activeLetter, fetchLocations]);
 
