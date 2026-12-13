@@ -182,10 +182,10 @@ export default function PromoterSelfServicePortalPage() {
             <h2 className="text-base font-extrabold text-[#dc2626]">Protected Partner Portal</h2>
             <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Link href="/account" className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
+              <Link prefetch={false} href="/account" className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
                 Sign in with WhatsApp →
               </Link>
-              <Link href="/promoter/apply" className="rounded-xl border border-[#5b3df5] px-4 py-2 text-xs font-bold text-[#5b3df5]">
+              <Link prefetch={false} href="/promoter/apply" className="rounded-xl border border-[#5b3df5] px-4 py-2 text-xs font-bold text-[#5b3df5]">
                 Apply as a creator →
               </Link>
             </div>

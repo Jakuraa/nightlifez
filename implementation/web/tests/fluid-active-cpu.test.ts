@@ -8,6 +8,8 @@
  *  - Public catalogue caching never touches per-user or payment routes.
  */
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { middlewareMatcher } from "./helpers/middlewareMatcher.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
@@ -195,15 +197,12 @@ test("public catalogue SQL is bounded; wallet lookup fetches one booking", () =>
 });
 
 test("middleware matcher skips static assets but still covers pages and APIs", () => {
-  const mw = src("src/middleware.ts");
-  const m = /matcher:\s*\[\s*"([^"]+)"/.exec(mw);
-  assert.ok(m);
-  // Next matcher strings are path-to-regexp; this one is a plain regex group, so test it as one.
-  const re = new RegExp(`^${m![1].replace(/\\\\/g, "\\")}$`);
-  for (const p of ["/art/evt.svg", "/brand/logo.svg", "/icons/i.png", "/sw.js", "/favicon.ico", "/_next/static/x.js"]) {
-    assert.equal(re.test(p), false, `${p} skips middleware`);
+  // Narrowed further in perf/zero-cost-browsing: see tests/middleware-scope.test.ts.
+  const runs = middlewareMatcher(fileURLToPath(new URL("..", import.meta.url)));
+  for (const p of ["/art/evt.svg", "/brand/logo.svg", "/icons/i.png", "/sw.js", "/favicon.ico", "/_next/static/x.js", "/api/cron/expire-holds"]) {
+    assert.equal(runs(p), false, `${p} skips middleware`);
   }
-  for (const p of ["/", "/artists/x", "/events", "/api/events", "/api/cron/expire-holds", "/brandnew", "/organiser"]) {
-    assert.equal(re.test(p), true, `${p} runs middleware`);
+  for (const p of ["/", "/events", "/api/auth/me", "/organiser"]) {
+    assert.equal(runs(p), true, `${p} runs middleware`);
   }
 });

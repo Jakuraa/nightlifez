@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { prefetchFor } from "@/lib/prefetchPolicy";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { findLocationBySlug, type City } from "@nightlifez/shared";
+import { cityCookieString, cityEventsHref, cityFromPath, cityHomeHref } from "@/lib/cityRoutes";
 import { BrandMark } from "./BrandMark";
 import { LocationDirectoryModal } from "./LocationDirectoryModal";
 
@@ -13,9 +15,11 @@ interface AppHeaderProps {
   isDemo?: boolean;
 }
 
+const SEARCH_MIN_CHARS = 2;
+
 const CONSUMER_TABS = [
-  { href: "/", label: "For You", match: (p: string) => p === "/" },
-  { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") },
+  { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
+  { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
   { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
   {
     href: "/exclusive-access",
@@ -32,6 +36,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
   const [searchScope, setSearchScope] = useState("all");
   const [detectedDemo, setDetectedDemo] = useState(Boolean(isDemoProp));
   const [clientCity, setClientCity] = useState<string>(selectedCity);
+  const [searchHint, setSearchHint] = useState<string | null>(null);
 
   useEffect(() => {
     if (selectedCity && selectedCity !== "all") {
@@ -39,7 +44,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
       return;
     }
     if (typeof window !== "undefined") {
-      const fromUrl = new URLSearchParams(window.location.search).get("city")?.trim();
+      const fromUrl = cityFromPath(pathname) ?? new URLSearchParams(window.location.search).get("city")?.trim();
       if (fromUrl) {
         setClientCity(fromUrl);
         return;
@@ -81,20 +86,29 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
     setCityModalOpen(false);
     setClientCity(slug);
     if (typeof document !== "undefined") {
-      document.cookie = `nlz_preferred_city=${encodeURIComponent(slug)}; path=/; max-age=2592000; samesite=lax`;
+      document.cookie = cityCookieString(slug, window.location.protocol === "https:");
     }
-    const base =
-      pathname === "/events" ||
-      pathname === "/trips" ||
-      pathname === "/exclusive-access" ||
-      pathname === "/search"
-        ? pathname
-        : "/";
-    router.push(slug === "all" ? `${base}?city=all` : `${base}?city=${encodeURIComponent(slug)}`);
+    // Discovery pages live at /c/<city>[/events] (cached per city); these client pages still
+    // take ?city=.
+    if (pathname === "/trips" || pathname === "/exclusive-access" || pathname === "/search") {
+      router.push(`${pathname}?city=${encodeURIComponent(slug)}`);
+      return;
+    }
+    const onEvents = pathname === "/events" || /^\/c\/[^/]+\/events/.test(pathname);
+    router.push(onEvents ? cityEventsHref(slug) : cityHomeHref(slug));
   }
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (searchQuery.trim().length < SEARCH_MIN_CHARS) {
+      const hint = `Type at least ${SEARCH_MIN_CHARS} characters to search.`;
+      setSearchHint(hint);
+      const input = (e.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>('input[type="search"]');
+      input?.setCustomValidity(hint);
+      input?.reportValidity();
+      return;
+    }
+    setSearchHint(null);
     const params = new URLSearchParams();
     if (searchQuery.trim()) params.set("q", searchQuery.trim());
     if (searchScope !== "all") params.set("type", searchScope);
@@ -153,7 +167,14 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
             <input
               type="search"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                e.target.setCustomValidity("");
+                if (searchHint) setSearchHint(null);
+              }}
+              minLength={SEARCH_MIN_CHARS}
+              title={searchHint ?? undefined}
+              aria-invalid={searchHint ? true : undefined}
               placeholder="Search events, parties, artists, venues..."
               aria-label="Search nightlifez"
               className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-xs text-[#111319] placeholder:text-[#555c6e] outline-none sm:text-sm"
@@ -165,10 +186,15 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               Search
             </button>
           </form>
+          {searchHint ? (
+            <p role="status" className="order-4 w-full px-3 text-[11px] font-semibold text-[#b45309] lg:hidden">
+              {searchHint}
+            </p>
+          ) : null}
 
           {/* Quick Wallet & Profile actions */}
           <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
-            <Link
+            <Link prefetch={false}
               href="/bookings"
               className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
                 pathname.startsWith("/bookings")
@@ -178,7 +204,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
             >
               Tickets
             </Link>
-            <Link
+            <Link prefetch={false}
               href="/account"
               aria-label="Account and profile"
               className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
@@ -209,12 +235,16 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               tab.href === "/trips" ||
               tab.href === "/exclusive-access";
             const href =
-              isDiscoveryTab && effectiveCity !== "all"
-                ? `${tab.href}?city=${encodeURIComponent(effectiveCity)}`
-                : tab.href;
+              tab.href === "/"
+                ? cityHomeHref(effectiveCity)
+                : tab.href === "/events"
+                  ? cityEventsHref(effectiveCity)
+                  : isDiscoveryTab && effectiveCity !== "all"
+                    ? `${tab.href}?city=${encodeURIComponent(effectiveCity)}`
+                    : tab.href;
 
             return (
-              <Link
+              <Link prefetch={prefetchFor(href)}
                 key={tab.href}
                 href={href}
                 className={`shrink-0 border-b-2 px-3 py-2.5 text-xs font-bold transition sm:px-4 sm:text-sm ${

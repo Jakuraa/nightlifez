@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getClientSession, resetClientSession } from "@/lib/clientSession";
 
 export interface VerifiedPhoneUser {
   id: string;
@@ -43,8 +44,8 @@ export function InlinePhoneOtpGate({
   useEffect(() => {
     let cancelled = false;
     if (verifiedUser) return;
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
+    // No request without the nlz_si hint; one shared lookup per tab otherwise.
+    getClientSession()
       .then((data) => {
         if (cancelled) return;
         const user = data?.user && data.user.phone ? (data.user as VerifiedPhoneUser) : null;
@@ -142,6 +143,7 @@ export function InlinePhoneOtpGate({
         email: data.user.email,
         role: data.user.role
       };
+      resetClientSession(); // the session (and nlz_si hint) changed in this tab
       onVerified(verified);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verification failed.");

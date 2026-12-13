@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
+import { planTouchpoint, REF_CODE_COOKIE, REF_CODE_MAX_AGE_S, sendTouchpoint } from "@/lib/referralBeacon";
 
+/**
+ * Records a referral touchpoint for this event page view, only when the visitor came through a
+ * referral (a ?ref= link now, or the nlz_ref_code cookie from an earlier one), and at most once
+ * per browser session for the same event and link. Plain browsing sends nothing.
+ *
+ * The cached event page renders this; it reads the URL in the browser, so the HTML stays shared.
+ */
 export function ReferralTracker({
   eventId,
   touchType = "PAGE_VIEW"
@@ -10,32 +18,18 @@ export function ReferralTracker({
   touchType?: "PAGE_VIEW" | "CHECKOUT_START";
 }) {
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const sp = new URLSearchParams(window.location.search);
-    let ref = sp.get("ref")?.trim() || "";
-    if (ref) {
-      document.cookie = `nlz_ref_code=${encodeURIComponent(ref.toUpperCase())}; path=/; max-age=${60 * 60 * 24 * 30}; samesite=lax`;
-    } else {
-      const match = document.cookie.match(/(?:^|;\s*)nlz_ref_code=([^;]+)/);
-      if (match?.[1]) {
-        ref = decodeURIComponent(match[1]);
-      }
+    const plan = planTouchpoint(window.location.search, document.cookie, eventId, touchType);
+    if (!plan) return;
+    if (plan.urlCode) {
+      document.cookie = `${REF_CODE_COOKIE}=${encodeURIComponent(plan.urlCode.toUpperCase())}; path=/; max-age=${REF_CODE_MAX_AGE_S}; samesite=lax`;
     }
-    if (!ref) return;
-
-    void fetch("/api/tracking/touchpoint", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        code: ref,
-        eventId,
-        touchType,
-        placementId: sp.get("placementId") || undefined,
-        campaignId: sp.get("campaignId") || undefined,
-        utmSource: sp.get("utm_source") || undefined,
-        utmCampaign: sp.get("utm_campaign") || undefined
-      })
-    }).catch(() => {});
+    try {
+      if (window.sessionStorage.getItem(plan.guardKey)) return;
+      window.sessionStorage.setItem(plan.guardKey, "1");
+    } catch {
+      // storage blocked (private mode): send; the server de-duplicates attribution by visitor
+    }
+    sendTouchpoint(plan.payload);
   }, [eventId, touchType]);
 
   return null;

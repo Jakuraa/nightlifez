@@ -3,6 +3,8 @@ import { getSessionFromRequest } from "@/lib/authStore";
 import { updateUserProfile } from "@/lib/authStore";
 import { derivePromoterPortalAccess } from "@/lib/creatorService";
 import { isNonProductionEnvironment } from "@/lib/smsProvider";
+import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
+import { clearSignedInHint, cookieStringHasHint, setSignedInHint } from "@/lib/signedInHint";
 
 export async function GET(request: Request) {
   let session = await getSessionFromRequest(request);
@@ -15,10 +17,19 @@ export async function GET(request: Request) {
       session = await getSessionFromRequest(request);
     }
   }
-  return NextResponse.json({
-    ...session,
-    qaDirectoryAvailable: isNonProductionEnvironment()
-  });
+  const res = NextResponse.json(
+    {
+      ...session,
+      qaDirectoryAvailable: isNonProductionEnvironment()
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
+  // Keep the browser's "signed in" hint in step with the real session (it only lets anonymous
+  // browsers skip this call; it never authorises anything).
+  const hinted = cookieStringHasHint(request.headers.get("cookie"));
+  if (session.user && !hinted) setSignedInHint(res, shouldUseSecureCookie(request));
+  if (!session.user && hinted) clearSignedInHint(res, shouldUseSecureCookie(request));
+  return res;
 }
 
 export async function PATCH(request: Request) {

@@ -14,6 +14,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  // Canonical and Open Graph URLs resolve against the public site (no new env var is required:
+  // NEXT_PUBLIC_SITE_URL only overrides it).
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://nightlifez.com"),
   title: "nightlifez — discover. connect. experience.",
   description:
     "Discover and book live events, free RSVPs, exclusive access clubs, trips and creator drops on nightlifez.",

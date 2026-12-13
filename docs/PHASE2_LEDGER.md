@@ -208,6 +208,67 @@ Full write-up in `docs/FLUID_CPU_AUDIT.md`.
   - per 30-minute wait, checkout poll CPU −86%, with 0 DB writes
 - **Tests:** unit 185 (169 pass / 16 skip), with PG 219 (217 pass / 2 skip), build passes.
 
+### Zero-cost anonymous browsing: branch `perf/zero-cost-browsing` stacked on PR #28 (head bd1c5df, 2026-12-13)
+
+PR #28 (`perf/fluid-active-cpu-audit`) was unmerged, so this branch starts at its head, and the
+draft PR targets that branch. Goal: an anonymous visitor browsing home → city → events → event
+page triggers 0 function renders and 0 DB queries (cache HITs only, plus edge middleware).
+
+- **Measure:** `tests/perf-anon-journey.mjs` runs 50 anonymous journeys on a local production
+  build with local PG. Counters come from `src/instrumentation.ts` plus `src/lib/perfCounters.node.ts`,
+  and are on only when `NLZ_PERF_COUNTERS=1`.
+
+  | per journey | BEFORE | AFTER |
+  |---|---|---|
+  | server dynamic renders | 31 | **0** |
+  | ISR/static HIT | 27 | 38.8 |
+  | ISR STALE/MISS (background regen) | 0 | 1.56 |
+  | browser API calls | 8 (5 demo/status, 3 saved) | **0** |
+  | RSC prefetch requests | 51 | 36 (all to cached routes) |
+  | DB queries | 4.24 | 7.36 avg, **0 in request path** (see note) |
+
+  DB note: all 368 AFTER queries come from 78 ISR background regenerations, about 4.7 queries
+  each. The 19 of 50 journeys that hit no stale page made 0 queries. Regeneration happens once
+  per page per revalidate window (60 s for detail pages, 300 s for city pages), so this load
+  scales with catalogue size and time, not with visitors. BEFORE, every visitor triggered queries.
+- **Commits** (one per fix, revert individually):
+  - d603d89 event ISR
+  - 7af2444 city pages, edge rewrite, picker, 308, sitemap
+  - fd8ef9d venue/artist/storefront ISR
+  - 330f8fc `nlz_si` hint cookie
+  - 69042a3 beacon-only tracking
+  - 8ab2e73 prefetch control
+  - dd341f7 CDN headers plus the never-cached test
+  - 1e0e94d middleware matcher
+  - baadc1e robots.txt plus rate limits
+  - d765ddd images config
+  - b24d21e pool singleton (+ ce8b296, max back to 15)
+  - f802409 vercel.json maxDuration
+  - a344371 e2e
+- **Limiter:** the existing `checkSharedRateLimit`, in `src/lib/rateLimit.ts` (PG `rate_limits`
+  upsert with a memory fallback).
+  - Added: upi-claim per-identity 30 per 10 min.
+  - Already present: OTP 15/IP and 5/phone per 10 min; `I've paid` 10/min; touchpoint 60/min/IP.
+- **Deviations:**
+  - The tracking endpoint still resolves the ref code before its single INSERT, needed for the
+    foreign keys and campaign liveness. It runs only when a code is present, once per session.
+  - `/movies|dining|play/[slug]` stay ƒ (placeholder pages); follow-up.
+  - Pool max stays 15: approval holds a transaction client and acquires a second one, and max 5
+    starved the concurrent-approval PG test.
+- **Verified:**
+  - npm ci, typecheck, build: route table has ● for `/c/[city]`, `/c/[city]/events`,
+    `/events/[slug]`, `/venues/[slug]`, `/artists/[slug]`, `/o/[orgSlug]`, and ○ for `/`, `/events`.
+  - unit: 222 pass / 18 skip.
+  - full PG serial: 270 pass / 3 skip; 8/8 PG integration files.
+  - e2e (12 CI suites incl. the new `e2e-zero-cost-browsing`): all pass.
+  - Checkout gate: everything passes except `e2e-linear-checkout`'s "waiting screen polls every 5s"
+    assertion, which also fails on PR #28's own CI: #28 moved the poll to 10 s → 30 s. With that
+    one window widened locally to 10.6 s (not committed), the whole gate passes (yano 13 checks,
+    applaunch 17). Fixing the assertion belongs on #28.
+- **Not done (blocked):** the Preview `x-vercel-cache` HIT ratio. The Vercel account is still 402.
+  When it is unblocked, run `E2E_BASE_URL=<preview> node implementation/web/tests/perf-anon-journey.mjs`;
+  the script reports the ratio (target ≥ 90%).
+
 ## Blockers needing the owner
 
 0. **Vercel account blocked (production 402).** Upgrade to Pro or wait for the reset. Then set
@@ -230,6 +291,12 @@ Full write-up in `docs/FLUID_CPU_AUDIT.md`.
 
 5. **R2.5 launch:** production has 0 published events and checkout unavailable (Step 0). Live
    WhatsApp sends and the Meta template approval for `creator_approved` are the owner's.
+6. **perf/zero-cost-browsing (draft PR, stacked on #28):**
+   - Vercel Firewall: turn on Bot Protection and the AI-bot block (steps in the PR; not changed
+     by Claude).
+   - Confirm `DATABASE_URL` uses Neon's `-pooler` host (env not read).
+   - Fix #28's 5 s poll assertion in `e2e-linear-checkout.mjs`.
+   - Preview HIT ratio once the account is unblocked.
 
 ## Next step
 
@@ -239,3 +306,11 @@ tracking, funnel, attribution, abandonment) on `phase2/r3-…` branched from `ph
 unless #19–#23 are merged: discovery → design in ledger → reserve the next schema version. The
 spec's workstream C section is a summary with OPEN items; record any owner-only decisions.
 Optional hardening before R3: S4/S5 from spec §9.9.
+
+RESUME: perf/zero-cost-browsing draft PR is open, stacked on #28. When Vercel is unblocked:
+1. Deploy a Preview.
+2. Run `E2E_BASE_URL=<preview-url> node implementation/web/tests/perf-anon-journey.mjs` and
+   record the `x-vercel-cache` HIT ratio (target ≥ 90%).
+3. Apply the Firewall steps from the PR.
+Merge order: #28, then this PR (rebase on main once #28 lands). Earlier pending item, still open:
+confirm PR #23 CI + Preview, then R3 (workstream C) as previously planned.

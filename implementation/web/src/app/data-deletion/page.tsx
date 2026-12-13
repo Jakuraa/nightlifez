@@ -23,7 +23,7 @@ const sections: LegalSection[] = [
         <p>You can ask us to delete your nightlifez account and personal data in either of these ways:</p>
         <ul>
           <li>
-            <strong>Signed in:</strong> open your <Link href="/account">Profile</Link>, raise a support request and write
+            <strong>Signed in:</strong> open your <Link prefetch={false} href="/account">Profile</Link>, raise a support request and write
             &quot;Delete my account and data&quot; in it. Because you are signed in with your verified phone
             number, no further identity check is usually needed.
           </li>

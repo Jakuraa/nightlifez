@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { checkRateLimit, getSessionCookieName } from "@/lib/auth";
 import { signInUser } from "@/lib/authStore";
 import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
+import { setSignedInHint } from "@/lib/signedInHint";
 
 export async function POST(request: Request) {
   const ip = request.headers.get("x-forwarded-for") ?? "local";
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
       path: "/",
       maxAge: 60 * 60 * 24 * 7
     });
+    setSignedInHint(res, shouldUseSecureCookie(request));
     return res;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Authentication failed";

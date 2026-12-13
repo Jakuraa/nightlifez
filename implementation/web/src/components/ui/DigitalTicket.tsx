@@ -358,7 +358,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
             </div>
 
             <div className="mt-4 hidden md:block">
-              <Link
+              <Link prefetch={false}
                 href={isTicket ? "/bookings" : "/bookings?tab=passes"}
                 data-primary="true"
                 data-testid="confirmed-bookings-link"
@@ -373,7 +373,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
 
       {/* One-thumb sticky mobile action bar */}
       <MobileActionBar>
-        <Link
+        <Link prefetch={false}
           href={isTicket ? "/bookings" : "/bookings?tab=passes"}
           data-primary="true"
           data-testid="confirmed-bookings-link-mobile"

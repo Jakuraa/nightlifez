@@ -4,7 +4,15 @@ import { EventCard } from "@/components/EventCard";
 import { getVenueDetail } from "@/lib/repository";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 
-export const dynamic = "force-dynamic";
+// Cached for every visitor (ISR, like the event page): no cookies, headers or query string are
+// read here. Dropped on any catalogue write by invalidatePublicCatalog().
+export const revalidate = 60;
+export const dynamicParams = true;
+
+/** Nothing is pre-built at deploy; each venue page renders on its first visit, then is cached. */
+export function generateStaticParams(): { slug: string }[] {
+  return [];
+}
 
 export default async function VenueGuidePage({
   params

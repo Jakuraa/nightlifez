@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { extractSessionTokenFromRequest, getSessionCookieName } from "@/lib/auth";
 import { getSessionByToken, signOutAllUserSessions, signOutToken } from "@/lib/authStore";
 import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
+import { clearSignedInHint } from "@/lib/signedInHint";
 
 export async function POST(request: Request) {
   const token = extractSessionTokenFromRequest(request);
@@ -32,5 +33,6 @@ export async function POST(request: Request) {
     path: "/",
     maxAge: 0
   });
+  clearSignedInHint(res, shouldUseSecureCookie(request));
   return res;
 }

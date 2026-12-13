@@ -6,7 +6,15 @@ import { CopyShareButton } from "@/components/CopyShareButton";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { getPublicStorefront } from "@/lib/sellerGuestService";
 
-export const dynamic = "force-dynamic";
+// Cached for every visitor (ISR, like the event page): no cookies, headers or query string are
+// read here. Dropped on any catalogue write by invalidatePublicCatalog().
+export const revalidate = 60;
+export const dynamicParams = true;
+
+/** Nothing is pre-built at deploy; each organiser storefront page renders on its first visit, then is cached. */
+export function generateStaticParams(): { orgSlug: string }[] {
+  return [];
+}
 
 export default async function OrganiserStorefrontPage({
   params
@@ -136,7 +144,7 @@ export default async function OrganiserStorefrontPage({
                       </div>
                       <div className="flex items-center gap-2">
                         <CopyShareButton path={`/events/${evt.slug}`} label="Share" />
-                        <Link
+                        <Link prefetch={false}
                           href={`/events/${evt.slug}/book`}
                           className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-extrabold text-white"
                         >
