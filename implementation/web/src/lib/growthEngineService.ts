@@ -4,6 +4,12 @@ import {
   commissionNetInr,
   commissionReversedInr,
   computeCommissionReversal,
+  computeCreatorCommissionInr,
+  computeCreatorPayableAt,
+  BUYER_MANY_CODES_THRESHOLD,
+  normalizeIndianPhoneDigits,
+  CREATOR_ATTRIBUTION_WINDOW_DAYS,
+  resolveCreatorCommissionTerms,
   createCampaignAssetSchema,
   createReferralLinkSchema,
   normalizePhoneNumber,
@@ -29,6 +35,7 @@ import {
   type UserAccount
 } from "@nightlifez/shared";
 import { recordAuditLog } from "./authStore.ts";
+import { recordCommissionFlagsTx } from "./creatorFlags.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
 import { getMemoryStore } from "./memoryStore.ts";
@@ -53,14 +60,21 @@ function mapCampaignRow(r: Record<string, unknown>): MarketingCampaign {
     description: r.description ? String(r.description) : null,
     eventIds: (r.event_ids_json as string[]) ?? [],
     attributionModel: (r.attribution_model as AttributionModel) ?? "LAST_CLICK",
-    attributionWindowDays: Number(r.attribution_window_days ?? 14),
+    attributionWindowDays: Number(r.attribution_window_days ?? CREATOR_ATTRIBUTION_WINDOW_DAYS),
     budgetInr: r.budget_inr !== null && r.budget_inr !== undefined ? Number(r.budget_inr) : null,
     salesTargetInr: r.sales_target_inr !== null && r.sales_target_inr !== undefined ? Number(r.sales_target_inr) : null,
     status: (r.status as MarketingCampaign["status"]) ?? "ACTIVE",
     startsAt: new Date(String(r.starts_at)).toISOString(),
     endsAt: new Date(String(r.ends_at)).toISOString(),
     createdBy: r.created_by ? String(r.created_by) : null,
-    createdAt: new Date(String(r.created_at)).toISOString()
+    createdAt: new Date(String(r.created_at)).toISOString(),
+    slug: r.slug ? String(r.slug) : null,
+    commissionMode: r.commission_mode === "FLAT" || r.commission_mode === "PERCENTAGE" ? r.commission_mode : null,
+    commissionValue: r.commission_value !== null && r.commission_value !== undefined ? Number(r.commission_value) : null,
+    discountMode: r.discount_mode === "FLAT" || r.discount_mode === "PERCENT" ? r.discount_mode : "NONE",
+    discountValue: Number(r.discount_value ?? 0),
+    refundHoldHours: r.refund_hold_hours !== null && r.refund_hold_hours !== undefined ? Number(r.refund_hold_hours) : 48,
+    briefText: r.brief_text ? String(r.brief_text) : null
   };
 }
 
@@ -89,7 +103,10 @@ function mapPromoterRow(r: Record<string, unknown>): Promoter {
     agreementSummary: r.agreement_summary ? String(r.agreement_summary) : null,
     notes: r.notes ? String(r.notes) : null,
     isActive: Boolean(r.is_active),
-    createdAt: new Date(String(r.created_at)).toISOString()
+    createdAt: new Date(String(r.created_at)).toISOString(),
+    creatorHandle: r.creator_handle ? String(r.creator_handle) : null,
+    invitedAt: r.invited_at ? new Date(String(r.invited_at)).toISOString() : null,
+    onboardedAt: r.onboarded_at ? new Date(String(r.onboarded_at)).toISOString() : null
   };
 }
 
@@ -304,7 +321,14 @@ export async function upsertCampaign(
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       createdBy: existing?.createdBy ?? actor.id,
-      createdAt: existing?.createdAt ?? nowIso
+      createdAt: existing?.createdAt ?? nowIso,
+      slug: input.slug ?? null,
+      commissionMode: input.commissionMode ?? null,
+      commissionValue: input.commissionMode ? input.commissionValue ?? null : null,
+      discountMode: input.discountMode,
+      discountValue: input.discountMode === "NONE" ? 0 : input.discountValue,
+      refundHoldHours: input.refundHoldHours,
+      briefText: input.briefText ?? null
     };
     if (existing) {
       Object.assign(existing, record);
@@ -346,9 +370,17 @@ export async function upsertCampaign(
 
   const upsertRes = await pool.query(
     `INSERT INTO marketing_campaigns
-      (id, organization_id, name, description, event_ids_json, attribution_model, attribution_window_days, budget_inr, sales_target_inr, status, starts_at, ends_at, created_by)
-     VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13)
+      (id, organization_id, name, description, event_ids_json, attribution_model, attribution_window_days, budget_inr, sales_target_inr, status, starts_at, ends_at, created_by,
+       slug, commission_mode, commission_value, discount_mode, discount_value, refund_hold_hours, brief_text)
+     VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
      ON CONFLICT (id) DO UPDATE SET
+       slug = EXCLUDED.slug,
+       commission_mode = EXCLUDED.commission_mode,
+       commission_value = EXCLUDED.commission_value,
+       discount_mode = EXCLUDED.discount_mode,
+       discount_value = EXCLUDED.discount_value,
+       refund_hold_hours = EXCLUDED.refund_hold_hours,
+       brief_text = EXCLUDED.brief_text,
        name = EXCLUDED.name,
        description = EXCLUDED.description,
        event_ids_json = EXCLUDED.event_ids_json,
@@ -373,7 +405,14 @@ export async function upsertCampaign(
       input.status,
       input.startsAt,
       input.endsAt,
-      actor.id
+      actor.id,
+      input.slug ?? null,
+      input.commissionMode ?? null,
+      input.commissionMode ? input.commissionValue ?? null : null,
+      input.discountMode,
+      input.discountMode === "NONE" ? 0 : input.discountValue,
+      input.refundHoldHours,
+      input.briefText ?? null
     ]
   );
   const record = mapCampaignRow(upsertRes.rows[0]);
@@ -1165,7 +1204,7 @@ async function liveCampaignIdAt(
 
 export async function recordReferralTouchpoint(
   rawInput: unknown,
-  context: { visitorToken: string; userId?: string | null; clientIp?: string | null }
+  context: { visitorToken: string; userId?: string | null; clientIp?: string | null; campaignId?: string | null }
 ): Promise<ReferralTouchpoint | null> {
   const input = trackTouchpointSchema.parse(rawInput);
   const resolved = await resolveReferralDestination(input.code);
@@ -1179,7 +1218,12 @@ export async function recordReferralTouchpoint(
   const touch: ReferralTouchpoint = {
     id: `tch_${crypto.randomUUID().slice(0, 10)}`,
     organizationId: promoter.organizationId,
-    campaignId: await liveCampaignIdAt(resolved.link?.campaignId ?? null, promoter.organizationId, touchEventId, nowIso),
+    campaignId: await liveCampaignIdAt(
+      resolved.link?.campaignId ?? context.campaignId ?? null,
+      promoter.organizationId,
+      touchEventId,
+      nowIso
+    ),
     promoterId: promoter.id,
     linkId: resolved.link?.id ?? null,
     eventId: input.eventId ?? resolved.link?.eventId ?? promoter.eventId ?? null,
@@ -1268,10 +1312,26 @@ export async function createCampaignAsset(
 
   const pool = getPool();
   if (!pool) {
-    getMemoryStore().campaignAssets.unshift(asset);
+    const store = getMemoryStore();
+    // Tenant isolation: a campaign or event of another organisation is refused.
+    if (asset.campaignId && !store.campaigns.some((c) => c.id === asset.campaignId && c.organizationId === asset.organizationId)) {
+      throw new Error("Forbidden: campaign belongs to another organization.");
+    }
+    if (asset.eventId && !store.events.some((e) => e.id === asset.eventId && e.organizationId === asset.organizationId)) {
+      throw new Error("Forbidden: event belongs to another organization.");
+    }
+    store.campaignAssets.unshift(asset);
     return asset;
   }
   await ensureSchemaBootstrapped(pool);
+  const ownRes = await pool.query(
+    `SELECT ($1::text IS NULL OR EXISTS (SELECT 1 FROM marketing_campaigns WHERE id = $1 AND organization_id = $3)) AS campaign_ok,
+            ($2::text IS NULL OR EXISTS (SELECT 1 FROM events WHERE id = $2 AND organization_id = $3)) AS event_ok`,
+    [asset.campaignId, asset.eventId, asset.organizationId]
+  );
+  if (!ownRes.rows[0]?.campaign_ok || !ownRes.rows[0]?.event_ok) {
+    throw new Error("Forbidden: campaign or event belongs to another organization.");
+  }
   await pool.query(
     `INSERT INTO campaign_assets (id, organization_id, campaign_id, event_id, title, asset_type, url, copy_text, dimensions, created_by, created_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
@@ -1500,7 +1560,7 @@ export async function resolveAndRecordBookingAttributionTx(
   //    a 14-day nlz_ref_code cookie, so an explicit code is present on almost every
   //    referred checkout; letting it win turned every campaign into "last cookie
   //    wins" and ignored FIRST_CLICK and the window. Touch history (step 3) decides.
-  const preWindowCutoffMs = Date.now() - (chosenCampaign?.attributionWindowDays ?? 14) * 24 * 60 * 60 * 1000;
+  const preWindowCutoffMs = Date.now() - (chosenCampaign?.attributionWindowDays ?? CREATOR_ATTRIBUTION_WINDOW_DAYS) * 24 * 60 * 60 * 1000;
   const hasInWindowTouches = recentTouches.some(
     (t) => promoterById.has(t.promoterId) && new Date(t.createdAt).getTime() >= preWindowCutoffMs
   );
@@ -1528,7 +1588,7 @@ export async function resolveAndRecordBookingAttributionTx(
 
   // 3. First-party visitor touchpoint history (FIRST_CLICK vs LAST_CLICK)
   const model: AttributionModel = chosenCampaign?.attributionModel ?? "LAST_CLICK";
-  const windowDays = chosenCampaign?.attributionWindowDays ?? 14;
+  const windowDays = chosenCampaign?.attributionWindowDays ?? CREATOR_ATTRIBUTION_WINDOW_DAYS;
   const windowCutoffMs = Date.now() - windowDays * 24 * 60 * 60 * 1000;
   const eligibleTouches = recentTouches.filter(
     (t) => promoterById.has(t.promoterId) && new Date(t.createdAt).getTime() >= windowCutoffMs
@@ -1549,11 +1609,34 @@ export async function resolveAndRecordBookingAttributionTx(
 
   // Fraud & self-referral screening
   const fraudReasons: string[] = [];
-  if (chosenPromoter.email.toLowerCase() === params.booking.attendeeEmail.toLowerCase()) {
+  const creatorEmail = chosenPromoter.email.trim().toLowerCase();
+  if (creatorEmail && creatorEmail === (params.booking.attendeeEmail ?? "").trim().toLowerCase()) {
     fraudReasons.push("SELF_REFERRAL_EMAIL");
   }
   if (chosenPromoter.userId && params.booking.userId && chosenPromoter.userId === params.booking.userId) {
     fraudReasons.push("SELF_REFERRAL_ACCOUNT");
+  }
+  // R2.5: the buyer's phone is the creator's phone.
+  const creatorPhone = normalizeIndianPhoneDigits(chosenPromoter.phone);
+  const buyerPhone = normalizeIndianPhoneDigits(params.booking.attendeePhone);
+  if (creatorPhone && buyerPhone && creatorPhone === buyerPhone) {
+    fraudReasons.push("SELF_REFERRAL_PHONE");
+  }
+  // R2.5: the same buyer attributed to many different creators within 30 days.
+  if (client && (params.booking.userId || buyerPhone)) {
+    const manyRes = await client.query(
+      `SELECT COUNT(DISTINCT ra.promoter_id)::int AS n
+         FROM referral_attributions ra
+         JOIN bookings b ON b.id = ra.booking_id
+        WHERE ra.organization_id = $1 AND ra.promoter_id <> $2 AND b.id <> $3
+          AND ra.created_at >= NOW() - INTERVAL '30 days'
+          AND (($4::text IS NOT NULL AND b.user_id = $4)
+               OR ($5::text IS NOT NULL AND RIGHT(regexp_replace(COALESCE(b.attendee_phone, ''), '\D', '', 'g'), 10) = $5))`,
+      [orgId, chosenPromoter.id, params.booking.id, params.booking.userId ?? null, buyerPhone]
+    );
+    if (Number(manyRes.rows[0]?.n ?? 0) + 1 >= BUYER_MANY_CODES_THRESHOLD) {
+      fraudReasons.push("BUYER_MANY_CODES");
+    }
   }
   // Flag IP overlap ONLY when a touchpoint was explicitly recorded by the promoter's own authenticated session
   // (a buyer's own click -> purchase naturally shares the buyer's IP and must not be penalized).
@@ -1670,7 +1753,8 @@ export async function evaluateCommissionForBookingTx(
   booking: Pick<
     BookingRecord,
     "id" | "referenceCode" | "organizationId" | "eventId" | "subtotalInr" | "discountInr" | "items" | "status" | "paymentStatus" | "paymentChannel"
-  >,
+  > &
+    Partial<Pick<BookingRecord, "paymentRef" | "paymentSubmittedRef">>,
   client?: PoolClient
 ): Promise<PromoterCommissionRecord | null> {
   const now = new Date();
@@ -1788,18 +1872,84 @@ export async function evaluateCommissionForBookingTx(
   const accruedBefore = Number(accruedRes.rows[0]?.accrued ?? 0);
   const priorQualifiedCount = Number(accruedRes.rows[0]?.cnt ?? 0);
 
+  // R2.5: the campaign's rate (or this creator's override for the campaign) wins; otherwise
+  // the promoter's own rule (unchanged). Per-event assignment rates stay unapplied: every
+  // assignment row carries a default 10% the organiser never chose, so honouring it would
+  // silently change live commission amounts. Campaign terms supersede it (ledger, R2.5).
+  const campaignTermsRes = attr.campaignId
+    ? await client.query(
+        `SELECT c.commission_mode, c.commission_value, c.refund_hold_hours,
+                cc.commission_mode AS o_mode, cc.commission_value AS o_value
+           FROM marketing_campaigns c
+           LEFT JOIN campaign_creators cc
+             ON cc.campaign_id = c.id AND cc.promoter_id = $2 AND cc.status = 'ACTIVE'
+          WHERE c.id = $1 AND c.organization_id = $3
+          LIMIT 1`,
+        [attr.campaignId, promoter.id, attr.organizationId]
+      )
+    : null;
+  const ct = campaignTermsRes?.rows[0];
+  const creatorTerms = ct
+    ? resolveCreatorCommissionTerms({
+        campaign: { commissionMode: ct.commission_mode ?? null, commissionValue: ct.commission_value ?? null },
+        creatorOverride: { commissionMode: ct.o_mode ?? null, commissionValue: ct.o_value ?? null }
+      })
+    : null;
   const rule = {
     commissionMode: promoter.commissionMode ?? "PERCENTAGE",
     commissionPercent: promoter.commissionPercent,
     commissionFlatInr: promoter.commissionFlatInr,
     tierRates: promoter.tierRates ?? [],
     commissionCapInr: promoter.commissionCapInr ?? null,
-    holdDays: promoter.holdDays ?? 7
+    holdDays: promoter.holdDays ?? 7,
+    ...(creatorTerms
+      ? { source: creatorTerms.source, creatorTerms: { mode: creatorTerms.mode, value: creatorTerms.value } }
+      : { source: "PROMOTER" })
   };
-  const calc = computeCommissionAmountForBooking({ booking, rule, accruedBeforeInr: accruedBefore });
+  const legacyCalc = computeCommissionAmountForBooking({ booking, rule, accruedBeforeInr: accruedBefore });
+  const calc = creatorTerms
+    ? {
+        ...legacyCalc,
+        baseCommissionInr: legacyCalc.payable ? computeCreatorCommissionInr(creatorTerms, legacyCalc.netEligibleInr) : 0
+      }
+    : legacyCalc;
+
+  // Duplicate UTR: the same payment reference already used on another ticket booking, pass or trip
+  // payment (any organisation; the per-org unique index already blocks reuse inside one org's
+  // bookings). A yes/no probe only: nothing about the other payment is read.
+  const utr = (booking.paymentSubmittedRef ?? booking.paymentRef ?? "").trim();
+  const dupUtrRes = utr
+    ? await client.query(
+        `SELECT 1 FROM bookings
+          WHERE id <> $1 AND (LOWER(BTRIM(payment_submitted_ref)) = LOWER($2) OR LOWER(BTRIM(payment_ref)) = LOWER($2))
+         UNION ALL
+         SELECT 1 FROM memberships WHERE LOWER(BTRIM(upi_tx_ref)) = LOWER($2)
+         UNION ALL
+         SELECT 1 FROM trip_bookings WHERE LOWER(BTRIM(upi_tx_ref)) = LOWER($2)
+         LIMIT 1`,
+        [booking.id, utr]
+      )
+    : null;
+  const fraudReasons = [...attr.fraudReasons, ...((dupUtrRes?.rowCount ?? 0) > 0 ? ["DUPLICATE_UTR"] : [])];
+
+  // R2.5 hold: payable `refund_hold_hours` (default 48) after the event ends.
+  let holdAnchorIso: string | null = null;
+  let creatorEligibleAtIso: string | null = null;
+  if (creatorTerms) {
+    const evRes = booking.eventId
+      ? await client.query("SELECT ends_at FROM events WHERE id = $1 LIMIT 1", [booking.eventId])
+      : null;
+    const endsAt = evRes?.rows[0]?.ends_at ? new Date(String(evRes.rows[0].ends_at)) : null;
+    holdAnchorIso = (endsAt && endsAt.getTime() > now.getTime() ? endsAt : now).toISOString();
+    creatorEligibleAtIso = computeCreatorPayableAt({
+      verifiedAt: now,
+      eventEndsAt: endsAt,
+      holdHours: ct?.refund_hold_hours !== null && ct?.refund_hold_hours !== undefined ? Number(ct.refund_hold_hours) : undefined
+    }).toISOString();
+  }
 
   let bonusCommissionInr = 0;
-  if (calc.payable && (promoter.bonusRules?.length ?? 0) > 0) {
+  if (!creatorTerms && calc.payable && (promoter.bonusRules?.length ?? 0) > 0) {
     const newCount = priorQualifiedCount + 1;
     for (const br of promoter.bonusRules ?? []) {
       if (!br.minCheckedInTickets && priorQualifiedCount < br.minBookings && newCount >= br.minBookings) {
@@ -1809,12 +1959,13 @@ export async function evaluateCommissionForBookingTx(
   }
 
   const totalCommissionInr = calc.payable ? calc.baseCommissionInr + bonusCommissionInr : 0;
-  const eligibleAt = new Date(now.getTime() + rule.holdDays * 24 * 60 * 60 * 1000).toISOString();
+  const eligibleAt =
+    creatorEligibleAtIso ?? new Date(now.getTime() + rule.holdDays * 24 * 60 * 60 * 1000).toISOString();
   const status: CommissionStatus = !calc.payable
     ? "NON_PAYABLE_DEMO"
-    : attr.isSuspicious || !promoter || !isPromoterActive(promoter)
+    : fraudReasons.length > 0 || !promoter || !isPromoterActive(promoter)
     ? "HELD_REVIEW"
-    : rule.holdDays === 0
+    : !creatorTerms && rule.holdDays === 0
     ? "ELIGIBLE"
     : "ON_HOLD";
 
@@ -1824,8 +1975,8 @@ export async function evaluateCommissionForBookingTx(
        id, booking_id, attribution_id, organization_id, campaign_id, promoter_id,
        gross_booking_inr, discount_inr, net_eligible_inr, rule_snapshot_json,
        base_commission_inr, bonus_commission_inr, total_commission_inr,
-       status, eligible_at, approved_by, approved_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17)
+       status, eligible_at, approved_by, approved_at, hold_anchor_at
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18)
      ON CONFLICT (booking_id) DO NOTHING
      RETURNING *`,
     [
@@ -1845,9 +1996,20 @@ export async function evaluateCommissionForBookingTx(
       status,
       calc.payable ? eligibleAt : null,
       status === "ELIGIBLE" ? "system" : null,
-      status === "ELIGIBLE" ? nowIso : null
+      status === "ELIGIBLE" ? nowIso : null,
+      holdAnchorIso
     ]
   );
+
+  if ((insRes.rowCount ?? 0) > 0 && status === "HELD_REVIEW" && fraudReasons.length > 0) {
+    await recordCommissionFlagsTx(client, {
+      organizationId: attr.organizationId,
+      promoterId: promoter.id,
+      commissionId: String(insRes.rows[0].id),
+      bookingId: booking.id,
+      reasons: fraudReasons
+    });
+  }
 
   if ((insRes.rowCount ?? 0) > 0 && calc.payable && totalCommissionInr > 0) {
     await client.query(
@@ -2052,7 +2214,8 @@ export async function approvePromoterCommission(
   await ensureSchemaBootstrapped(pool);
   const res = await pool.query(
     `UPDATE promoter_commissions
-     SET status = 'ELIGIBLE', approved_by = $3, approved_at = $4
+     SET status = CASE WHEN hold_anchor_at IS NOT NULL AND eligible_at > NOW() THEN 'ON_HOLD' ELSE 'ELIGIBLE' END,
+         approved_by = $3, approved_at = $4
      WHERE id = $1 AND organization_id = $2 AND status IN ('ON_HOLD', 'HELD_REVIEW', 'PENDING_PAYMENT', 'ELIGIBLE')
      RETURNING *`,
     [commissionId, organizationId, actor.id, nowIso]
@@ -2061,6 +2224,12 @@ export async function approvePromoterCommission(
     throw new Error("Commission not found or cannot be approved in its current state.");
   }
   const updated = mapCommissionRow(res.rows[0]);
+  // Approving a flagged commission is the organiser clearing its flags (R2.5).
+  await pool.query(
+    `UPDATE creator_fraud_flags SET status = 'CLEARED', cleared_by = $3, cleared_at = NOW(), clear_note = 'Cleared by commission approval'
+      WHERE commission_id = $1 AND organization_id = $2 AND status = 'OPEN'`,
+    [commissionId, organizationId, actor.id]
+  );
   await recordAuditLog({
     actorUserId: actor.id,
     actorEmail: actor.email,
@@ -2089,7 +2258,9 @@ export async function recordPromoterPayout(
     status: "COMPLETED",
     note: input.note?.trim() || null,
     paidBy: actor.id,
-    paidAt: nowIso
+    paidAt: nowIso,
+    upiId: input.upiId?.trim() || null,
+    paidOn: input.paidOn ?? null
   };
 
   const pool = getPool();
@@ -2123,7 +2294,16 @@ export async function recordPromoterPayout(
     }
 
     store.promoterPayouts.unshift(payout);
-    let rem = input.amountInr;
+    // Payout credit not yet matched to a commission (this payout + earlier partial payouts).
+    const mine = <T extends { organizationId: string; promoterId: string }>(x: T) =>
+      x.organizationId === input.organizationId && x.promoterId === input.promoterId;
+    let rem = Math.max(
+      0,
+      store.promoterPayouts.filter((p) => mine(p) && p.status !== "REVERSED").reduce((s, p) => s + p.amountInr, 0) -
+        store.promoterCommissions
+          .filter((c) => mine(c) && c.status === "PAID")
+          .reduce((s, c) => s + c.totalCommissionInr - (c.reversedCommissionInr ?? 0), 0)
+    );
     const sortedElig = store.promoterCommissions
       .filter((c) => c.organizationId === input.organizationId && c.promoterId === input.promoterId && c.status === "ELIGIBLE" && !c.payoutId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -2224,7 +2404,12 @@ export async function recordPromoterPayout(
            SELECT SUM(amount_inr)
            FROM promoter_payouts
            WHERE organization_id = $1 AND promoter_id = $2 AND status <> 'REVERSED'
-         ), 0)::int AS paid_total`,
+         ), 0)::int AS paid_total,
+         COALESCE((
+           SELECT SUM(total_commission_inr - reversed_commission_inr)
+           FROM promoter_commissions
+           WHERE organization_id = $1 AND promoter_id = $2 AND status = 'PAID'
+         ), 0)::int AS paid_commissions_total`,
       [input.organizationId, input.promoterId]
     );
     // Net of partial reversals; a fully reversed paid commission drops out of
@@ -2235,8 +2420,8 @@ export async function recordPromoterPayout(
     }
 
     await client.query(
-      `INSERT INTO promoter_payouts (id, promoter_id, organization_id, amount_inr, payment_ref, idempotency_key, status, note, paid_by, paid_at)
-       VALUES ($1,$2,$3,$4,$5,$6,'COMPLETED',$7,$8,$9)`,
+      `INSERT INTO promoter_payouts (id, promoter_id, organization_id, amount_inr, payment_ref, idempotency_key, status, note, paid_by, paid_at, upi_id, paid_on)
+       VALUES ($1,$2,$3,$4,$5,$6,'COMPLETED',$7,$8,$9,$10,$11)`,
       [
         payout.id,
         payout.promoterId,
@@ -2246,18 +2431,26 @@ export async function recordPromoterPayout(
         payout.idempotencyKey,
         payout.note,
         payout.paidBy,
-        payout.paidAt
+        payout.paidAt,
+        payout.upiId,
+        payout.paidOn
       ]
     );
 
-    // Mark covered ELIGIBLE commissions as PAID up to payout amount
+    // Mark covered ELIGIBLE commissions as PAID, oldest first, up to the payout credit not yet matched
+    // to a commission: this payout plus any earlier partial payout left over. Matching on this payout
+    // alone left a sale "payable" after the balance was fully paid (e.g. ₹100 earlier + ₹402 now
+    // against ₹102 + ₹200 + ₹200).
     const eligComms = await client.query(
       `SELECT id, total_commission_inr - reversed_commission_inr AS total_commission_inr FROM promoter_commissions
        WHERE organization_id = $1 AND promoter_id = $2 AND status = 'ELIGIBLE' AND payout_id IS NULL
        ORDER BY created_at ASC FOR UPDATE`,
       [input.organizationId, input.promoterId]
     );
-    let rem = input.amountInr;
+    let rem = Math.max(
+      0,
+      Number(balRes.rows[0].paid_total) + input.amountInr - Number(balRes.rows[0].paid_commissions_total)
+    );
     for (const c of eligComms.rows) {
       const cAmt = Number(c.total_commission_inr);
       if (cAmt <= rem) {

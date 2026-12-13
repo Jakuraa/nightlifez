@@ -1255,3 +1255,62 @@ FROM (
   FROM trip_bookings tb
   JOIN trips t ON t.id = tb.trip_id
 ) x;
+
+-- R2.5 creator portal launch (nlz-2026-12-10-r25-creator-portal-v1). Additive only: new nullable
+-- or defaulted columns, two new tables and indexes. NULL campaign commission_mode keeps the
+-- legacy promoter-level commission rule.
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS creator_handle TEXT;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS invited_at TIMESTAMPTZ;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS invited_by TEXT;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS onboarded_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_promoters_creator_handle
+  ON promoters (LOWER(creator_handle)) WHERE creator_handle IS NOT NULL;
+
+ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS slug TEXT;
+ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS commission_mode TEXT;
+ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS commission_value INTEGER;
+ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS discount_mode TEXT NOT NULL DEFAULT 'NONE';
+ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS discount_value INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS refund_hold_hours INTEGER NOT NULL DEFAULT 48;
+ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS brief_text TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_marketing_campaigns_org_slug
+  ON marketing_campaigns (organization_id, LOWER(slug)) WHERE slug IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS campaign_creators (
+  campaign_id TEXT NOT NULL REFERENCES marketing_campaigns(id) ON DELETE CASCADE,
+  promoter_id TEXT NOT NULL REFERENCES promoters(id) ON DELETE CASCADE,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  commission_mode TEXT,
+  commission_value INTEGER,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (campaign_id, promoter_id)
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_creators_promoter ON campaign_creators (promoter_id);
+CREATE INDEX IF NOT EXISTS idx_campaign_creators_org ON campaign_creators (organization_id);
+
+ALTER TABLE promoter_commissions ADD COLUMN IF NOT EXISTS hold_anchor_at TIMESTAMPTZ;
+
+ALTER TABLE promoter_payouts ADD COLUMN IF NOT EXISTS upi_id TEXT;
+ALTER TABLE promoter_payouts ADD COLUMN IF NOT EXISTS paid_on DATE;
+
+CREATE TABLE IF NOT EXISTS creator_fraud_flags (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  promoter_id TEXT NOT NULL REFERENCES promoters(id) ON DELETE CASCADE,
+  commission_id TEXT,
+  booking_id TEXT,
+  kind TEXT NOT NULL,
+  detail TEXT,
+  dedupe_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  cleared_by TEXT,
+  cleared_at TIMESTAMPTZ,
+  clear_note TEXT,
+  UNIQUE (organization_id, dedupe_key)
+);
+CREATE INDEX IF NOT EXISTS idx_creator_fraud_flags_org_status ON creator_fraud_flags (organization_id, status);
+CREATE INDEX IF NOT EXISTS idx_creator_fraud_flags_commission ON creator_fraud_flags (commission_id) WHERE commission_id IS NOT NULL;

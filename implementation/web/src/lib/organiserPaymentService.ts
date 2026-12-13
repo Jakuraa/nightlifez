@@ -996,7 +996,9 @@ export async function verifyOrganiserUpiPaymentDetailed(
           })),
           status: "CONFIRMED",
           paymentStatus: "CONFIRMED",
-          paymentChannel: (row.payment_channel as BookingRecord["paymentChannel"]) ?? "ORGANISER_UPI"
+          paymentChannel: (row.payment_channel as BookingRecord["paymentChannel"]) ?? "ORGANISER_UPI",
+          paymentSubmittedRef: resolvedUtr ?? (row.payment_submitted_ref ? String(row.payment_submitted_ref) : null),
+          paymentRef: row.payment_ref ? String(row.payment_ref) : null
         },
         client
       );

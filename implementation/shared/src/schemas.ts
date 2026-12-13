@@ -224,12 +224,51 @@ export const upsertCampaignSchema = z.object({
   description: z.string().trim().max(500).optional().nullable(),
   eventIds: z.array(z.string().trim().min(1)).min(1).max(50),
   attributionModel: z.enum(["FIRST_CLICK", "LAST_CLICK"]).default("LAST_CLICK"),
-  attributionWindowDays: z.number().int().min(1).max(90).default(14),
+  attributionWindowDays: z.number().int().min(1).max(90).default(30),
   budgetInr: z.number().int().min(0).max(100000000).optional().nullable(),
   salesTargetInr: z.number().int().min(0).max(100000000).optional().nullable(),
   status: z.enum(["ACTIVE", "PAUSED", "ENDED"]).default("ACTIVE"),
   startsAt: z.string().trim().min(1),
-  endsAt: z.string().trim().min(1)
+  endsAt: z.string().trim().min(1),
+  // R2.5 creator terms (all optional; a campaign without commissionMode keeps the legacy
+  // promoter-level rule).
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{2,40}$/).optional().nullable(),
+  commissionMode: z.enum(["FLAT", "PERCENTAGE"]).optional().nullable(),
+  commissionValue: z.number().int().min(0).max(100000).optional().nullable(),
+  discountMode: z.enum(["NONE", "FLAT", "PERCENT"]).default("NONE"),
+  discountValue: z.number().int().min(0).max(100000).default(0),
+  refundHoldHours: z.number().int().min(0).max(24 * 30).default(48),
+  briefText: z.string().trim().max(4000).optional().nullable()
+}).superRefine((v, ctx) => {
+  if (v.commissionMode === "PERCENTAGE" && (v.commissionValue ?? 0) > 100) {
+    ctx.addIssue({ code: "custom", path: ["commissionValue"], message: "Percentage commission cannot exceed 100." });
+  }
+  if (v.commissionMode && (v.commissionValue === null || v.commissionValue === undefined)) {
+    ctx.addIssue({ code: "custom", path: ["commissionValue"], message: "Set a commission value." });
+  }
+  if (v.discountMode === "PERCENT" && v.discountValue > 100) {
+    ctx.addIssue({ code: "custom", path: ["discountValue"], message: "Percentage discount cannot exceed 100." });
+  }
+});
+
+export const creatorInviteSchema = z.object({
+  organizationId: z.string().trim().min(1),
+  campaignId: z.string().trim().min(1),
+  name: z.string().trim().min(2).max(100),
+  phone: z.string().trim().min(10).max(24),
+  handle: z.string().trim().min(3).max(30),
+  commissionMode: z.enum(["FLAT", "PERCENTAGE"]).optional().nullable(),
+  commissionValue: z.number().int().min(0).max(100000).optional().nullable()
+});
+
+export const campaignCreatorSchema = z.object({
+  organizationId: z.string().trim().min(1),
+  campaignId: z.string().trim().min(1),
+  promoterId: z.string().trim().min(1),
+  handle: z.string().trim().min(3).max(30).optional().nullable(),
+  commissionMode: z.enum(["FLAT", "PERCENTAGE"]).optional().nullable(),
+  commissionValue: z.number().int().min(0).max(100000).optional().nullable(),
+  status: z.enum(["ACTIVE", "REMOVED"]).default("ACTIVE")
 });
 
 export const upsertPromoterSchema = z.object({
@@ -284,7 +323,9 @@ export const promoterPayoutSchema = z.object({
   amountInr: z.number().int().min(1).max(100000000),
   paymentRef: z.string().trim().min(3).max(80),
   idempotencyKey: z.string().trim().min(4).max(80).optional().nullable(),
-  note: z.string().trim().max(300).optional().nullable()
+  note: z.string().trim().max(300).optional().nullable(),
+  upiId: z.string().trim().regex(/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z][a-zA-Z0-9.-]{1,64}$/).max(120).optional().nullable(),
+  paidOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable()
 });
 
 export const createReferralLinkSchema = z.object({

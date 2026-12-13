@@ -25,6 +25,38 @@ Production deployment `dpl_BjGM…` = 564664f, region **iad1** only.
 Local gate on 564664f: typecheck 0; shared 39/39; web unit 143 pass / 14 skip (157);
 web suite on throwaway PG, serial: 166 pass / 2 skip / 0 fail (168); build 0.
 
+## Merge state (recorded 2026-12-08, verified via the GitHub API)
+
+| PR | Head | Merge commit | State |
+|---|---|---|---|
+| #19 R0 checkout gate | c8df508e | 897df17 | merged to main 2026-12-07 22:26Z |
+| #20 R1 perf | c6fd502f | 2b7971e | merged 22:27Z |
+| #22 R1b sin1 | db9ba43d | 3f9204f | merged 22:27Z (production now serves from `sin1`) |
+| #23 R2 CRM | a5692b64 | f8c853a | merged 22:30Z |
+| #10 UPI diagnostics | — | — | closed, not merged |
+| #21 feat/ux-overhaul | 9586b911 | 66ce8bf | **owner says "on hold, don't touch". GitHub shows it MERGED 22:36Z; it is main's tip (66ce8bf).** Not touched. Owner to confirm whether a revert is intended; R2.5 branches from 66ce8bf, so it includes #21. |
+
+main = 66ce8bf. Local gate on 66ce8bf (2026-12-08): typecheck 0; web unit 169 (153 pass,
+16 skip, 0 fail); full serial PG suite 200 (198 pass, 2 skip, 0 fail).
+
+**Post-merge production check (2026-12-08, from India).** Anonymous `curl` TTFB, 20 samples per
+path, same method as the R1 baseline (which used 7). No PII read.
+
+| Path | Before: R1 prod baseline (iad1) | After: main (sin1), median / p90 |
+|---|---|---|
+| `/` | 1157 ms | **416 / 496 ms** |
+| `/events` | 794 ms | **407 / 553 ms** |
+| `/api/events` | 817 ms | **365 / 1473 ms** (p90 is a cold-start tail) |
+| event page | 1185 ms (Preview, iad1) | 386 / 456 ms, but **404**: see below |
+
+`/api/ready`: DB 2 ms (`Server-Timing`), `x-vercel-id bom1::sin1`. No regressions and no 5xx.
+
+Two findings (data/config state, not code regressions; the listing code is unchanged since
+564664f apart from the R1 round-trip change):
+- Production `/api/events` returns **0 events**. No live event page exists, so the event-page
+  sample hit the R1 Preview slug and got a 404.
+- `/api/ready` reports `checkoutAvailable:false` and `directUpiConfigured:false`.
+
 ## Migration numbering
 
 Schema is applied by `src/lib/bootstrapDb.ts` (`SCHEMA_VERSION`) plus `db/schema.sql`.
@@ -34,12 +66,13 @@ Reserve the next version here before writing any DDL.
 | (main) | nlz-2026-12-08-promoter-hardening-v1 | PR #18 |
 | R1 | nlz-2026-12-08-r1-perf-indexes-v1 | 11 additive CREATE INDEX IF NOT EXISTS (used) |
 | R2 | nlz-2026-12-09-r2-crm-readmodel-v1 | RESERVED: crm_normalize_phone(), VIEW crm_org_purchases, 5 indexes (spec §12) |
+| R2.5 | nlz-2026-12-10-r25-creator-portal-v1 | USED (2026-12-08): additive columns on promoters, marketing_campaigns, promoter_commissions, promoter_payouts; new tables campaign_creators, creator_fraud_flags; indexes (see R2.5 below) |
 | next | nlz-2026-12-xx-r3-… | reserve before R3 design |
 
 ## Releases
 
 ### R0 Checkout gate: branch `phase2/r0-checkout-gate`, draft PR #19
-Status: **done; blocked on owner device test** (PR #16 yano/applaunch on real Android/iOS).
+Status: **merged 2026-12-07 (897df17).** Owner device test (PR #16 yano/applaunch on real Android/iOS) still outstanding.
 - Head c8df508. CI verify **pass**: full PG suite 166/168 (2 skip, 0 fail); checkout gate
   yano 13 + upi-hardening + applaunch 17 checks.
 - Preview `dpl_EaeMhCrehrXJT3MJDRMXfm3ZkrHG` **preview-verified**:
@@ -54,7 +87,7 @@ Status: **done; blocked on owner device test** (PR #16 yano/applaunch on real An
 - Owner action: run the PR #16 device checklist and report.
 
 ### R1 Performance: branch `phase2/r1-perf-baseline`, draft PR #20 (stacked on #19)
-Status: **done; awaiting owner review and decisions.** Full write-up:
+Status: **merged 2026-12-07 (2b7971e); R1b #22 merged (3f9204f), production is on sin1.** Full write-up:
 `docs/PHASE2_R1_PERFORMANCE.md`.
 
 - **CI (head a531671): verify pass.**
@@ -105,7 +138,7 @@ Status: **done; awaiting owner review and decisions.** Full write-up:
 
 
 ### R2 Organiser CRM (workstream A): branch `phase2/r2-organiser-crm`, stacked on #20 (base c6fd502)
-Status: **built; draft PR #23** (base `phase2/r1-perf-baseline`), commits 1042a26 (S1 fix +
+Status: **merged 2026-12-07 (f8c853a).** Was draft PR #23 (base `phase2/r1-perf-baseline`), commits 1042a26 (S1 fix +
 export audits), 055bd27 (feature), 1b688c7 (docs). Schema `nlz-2026-12-09-r2-crm-readmodel-v1`.
 
 - **Tests (local):** full serial PG suite 194 (192 pass, 2 skip, 0 fail), incl. r2-organiser-crm-pg
@@ -247,7 +280,8 @@ page triggers 0 function renders and 0 DB queries (cache HITs only, plus edge mi
    masked support view.
 2. **PR #16 device test** (R0).
 3. **Merge decision on PR #22 (sin1), and the Neon auto-suspend setting.**
-4. **PR #21 (feat/ux-overhaul, not from this programme).**
+4. **PR #21 (feat/ux-overhaul, not from this programme).** GitHub shows it merged (main 66ce8bf),
+   but the owner said "on hold, don't touch". Owner to confirm whether a revert is intended.
    - It sets `CHECKOUT_HOLD_MINUTES` to 5 but leaves `tests/e2e-linear-checkout.mjs`
      unchanged. Line 271 there asserts a `29:xx`/`30:xx` hold timer.
    - Once #19 puts that suite in CI, #21 needs the assertion to derive from
@@ -255,7 +289,9 @@ page triggers 0 function renders and 0 DB queries (cache HITs only, plus edge mi
    - It also touches PassPicker, TicketPicker and repository.ts. The hunks are disjoint
      from #19/#20 apart from adjacent import lines, so expect trivial conflicts.
 
-5. **perf/zero-cost-browsing (draft PR, stacked on #28):**
+5. **R2.5 launch:** production has 0 published events and checkout unavailable (Step 0). Live
+   WhatsApp sends and the Meta template approval for `creator_approved` are the owner's.
+6. **perf/zero-cost-browsing (draft PR, stacked on #28):**
    - Vercel Firewall: turn on Bot Protection and the AI-bot block (steps in the PR; not changed
      by Claude).
    - Confirm `DATABASE_URL` uses Neon's `-pooler` host (env not read).
@@ -263,6 +299,13 @@ page triggers 0 function renders and 0 DB queries (cache HITs only, plus edge mi
    - Preview HIT ratio once the account is unblocked.
 
 ## Next step
+
+RESUME: R2.5 is built as draft PRs #25 (A) and #26 (B, stacked). Owner: review/merge A then B,
+then run the launch checklist in PR A. After that, R3 (workstream C: event
+tracking, funnel, attribution, abandonment) on `phase2/r3-…` branched from `phase2/r2-organiser-crm`
+unless #19–#23 are merged: discovery → design in ledger → reserve the next schema version. The
+spec's workstream C section is a summary with OPEN items; record any owner-only decisions.
+Optional hardening before R3: S4/S5 from spec §9.9.
 
 RESUME: perf/zero-cost-browsing draft PR is open, stacked on #28. When Vercel is unblocked:
 1. Deploy a Preview.

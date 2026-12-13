@@ -78,6 +78,11 @@ function check(runs: (p: string, host?: string) => boolean) {
       "/organiser/guest-list/e1",
       "/promoter",
       "/promoter/apply",
+      // R2.5 creator portal and creator links (/r/<handle>, /r/<handle>/<event>)
+      "/creator",
+      "/r/meera",
+      "/r/meera/some-event",
+      "/api/creator/portal",
       "/venue-portal",
       "/staff",
       "/api/auth/me",

@@ -230,6 +230,28 @@ export async function listCreatorApplicationsForOrganiser(organizationId: string
   return res.rows.map(mapCreatorAppRow).map(redactUnclaimedApplication);
 }
 
+async function findOrgCreatorForApplicant(
+  organizationId: string,
+  userId: string,
+  phone: string | null
+): Promise<{ id: string; referralCode: string; status: string } | null> {
+  const pool = getPool();
+  if (!pool) {
+    const p = getMemoryStore()
+      .promoters.filter((x) => x.organizationId === organizationId && (x.userId === userId || (!!phone && x.phone === phone)))
+      .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")))[0];
+    return p ? { id: p.id, referralCode: p.referralCode, status: String(p.status ?? "ACTIVE") } : null;
+  }
+  const r = await pool.query(
+    `SELECT id, referral_code, status FROM promoters
+      WHERE organization_id = $1 AND (user_id = $2 OR ($3::text IS NOT NULL AND phone = $3))
+      ORDER BY created_at ASC LIMIT 1`,
+    [organizationId, userId, phone]
+  );
+  if (!r.rowCount) return null;
+  return { id: String(r.rows[0].id), referralCode: String(r.rows[0].referral_code), status: String(r.rows[0].status) };
+}
+
 export async function reviewCreatorApplication(
   rawInput: unknown,
   actor: { id: string; email: string | null; role: string }
@@ -253,8 +275,26 @@ export async function reviewCreatorApplication(
 
   let promoterId = app.promoterId;
   if (input.decision === "APPROVED") {
+    // One creator record per person per organisation: if this person was already invited (or
+    // approved before) here, approve into that record and keep their code instead of creating a
+    // second creator with a second code. Matches the invite path's (organisation, phone) rule.
+    let existingCode: string | null = null;
+    if (!promoterId) {
+      const existing = await findOrgCreatorForApplicant(input.organizationId, app.userId, app.phone);
+      if (existing) {
+        if (existing.status === "SUSPENDED") {
+          throw new Error("This creator is suspended in your organisation. Reactivate them first.");
+        }
+        promoterId = existing.id;
+        existingCode = existing.referralCode;
+      }
+    }
     const cleanBase = app.displayName.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6) || "CRTR";
-    const referralCode = (input.referralCode?.trim() || `${cleanBase}${crypto.randomBytes(2).toString("hex").toUpperCase()}`).toUpperCase();
+    const referralCode = (
+      input.referralCode?.trim() ||
+      existingCode ||
+      `${cleanBase}${crypto.randomBytes(2).toString("hex").toUpperCase()}`
+    ).toUpperCase();
     const promoter = await upsertPromoter(
       {
         id: promoterId ?? undefined,

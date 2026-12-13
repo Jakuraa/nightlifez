@@ -51,7 +51,7 @@ async function runPhase2to11E2E() {
 
     // 4. Creator Public Self-Onboarding (/promoter/apply)
     await page.goto(`${BASE_URL}/promoter/apply`, { waitUntil: "networkidle" });
-    await page.getByText(/Apply as an Affiliate Promoter or Creator/i).waitFor({ timeout: 8000 });
+    await page.getByText(/Apply as a Creator/i).waitFor({ timeout: 8000 });
 
     // 5. Demo Banner, Readiness & Reset Protection Check (when E2E runs with NIGHTLIFEZ_DEMO_MODE=true)
     const demoBannerCount = await page.getByTestId("demo-environment-banner").count();

@@ -21,6 +21,7 @@ Anything that still needs the owner is marked **OPEN (owner)**.
 | R0 | — | Checkout gate: PR #16 flow kept green in CI | — |
 | R1 | H | Performance baseline and quick wins; region change is recommendation-only | — |
 | R2 | A | Organiser customer workspace / CRM (**Part II**) | R1 branch |
+| R2.5 | — | Creator portal launch (inserted by the owner 2026-12-08; scope in the ledger's R2.5 section) | R2 merged |
 | R3 | C | Event tracking, funnel, attribution, abandonment | — |
 | R4 | B | Super-admin command centre | R3 data |
 | R5 | D | WhatsApp engagement and campaigns (dry-run and test-recipient modes only) | R3 data |

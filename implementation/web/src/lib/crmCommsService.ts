@@ -623,7 +623,7 @@ export async function getOrganizerCrmProfiles(params: {
   return { profiles, segmentCounts };
 }
 
-async function deliverViaMetaWhatsApp(params: {
+export async function deliverViaMetaWhatsApp(params: {
   phone: string;
   templateName: string;
   language: string;

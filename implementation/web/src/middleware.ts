@@ -271,7 +271,9 @@ export function middleware(request: NextRequest) {
 //     host/runtime fail-closed guards, noindex).
 //  2. "/" and "/events" on any host: the city-cookie rewrite and old ?city= redirects.
 //  3. Protected, personal and transactional pages: public-host -> partner/admin redirects,
-//     /memberships redirect, and the nlz_si hint restore for people already signed in.
+//     /memberships redirect, and the nlz_si hint restore for people already signed in. This
+//     includes the R2.5 creator portal (/creator) and creator links (/r/<handle>/...), which
+//     set the attribution cookie and redirect: they keep the host/runtime fail-closed guards.
 //  4. /api/* except /api/cron/* and the CDN-cached public catalogue GETs (/api/events,
 //     /api/events/<slug>, /api/locations): the cross-origin mutation check stays on every write.
 // NOT matched on consumer hosts: static files, images, the cached catalogue pages (/c/*,
@@ -288,6 +290,8 @@ export const config = {
     "/admin/:path*",
     "/organiser/:path*",
     "/promoter/:path*",
+    "/creator/:path*",
+    "/r/:path*",
     "/venue-portal/:path*",
     "/staff/:path*",
     "/memberships",

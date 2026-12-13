@@ -98,14 +98,14 @@ export default function PromoterApplyPage() {
 
   return (
     <div className="min-h-screen pb-16">
-      <PartnerHeader surfaceLabel="Creator & Promoter Affiliate Program" />
+      <PartnerHeader surfaceLabel="Creator Program" />
       <main className="mx-auto max-w-3xl space-y-6 px-3 py-6 sm:px-6">
         <section className="rounded-3xl border border-[#e4e6f0] bg-white p-6 shadow-sm">
           <span className="inline-flex rounded-full bg-[#efeafe] px-3 py-1 text-xs font-bold text-[#5b3df5]">
             nightlifez Creator Network · Public Self-Onboarding
           </span>
           <h1 className="mt-2 text-2xl font-extrabold text-[#111322]">
-            Apply as an Affiliate Promoter or Creator
+            Apply as a Creator
           </h1>
           <p className="mt-1 text-sm text-[#5e6473]">
             Verify your phone number, link your Instagram or YouTube profile, and get approved by organisers to promote events with verified referral links and tracked commissions.
@@ -179,7 +179,7 @@ export default function PromoterApplyPage() {
                 href="/promoter"
                 className="inline-block rounded-xl bg-[#5b3df5] px-5 py-2.5 text-sm font-bold text-white"
               >
-                Open Creator &amp; Promoter Workspace →
+                Open your creator dashboard →
               </Link>
             ) : null}
           </section>
