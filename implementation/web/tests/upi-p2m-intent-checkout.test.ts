@@ -442,7 +442,7 @@ test("controlled production rollout: allowlists restrict to owner/org and produc
   assert.equal(parseUpiP2mIntentUri(allowedProd.upiPayUri!).mc, "5813");
 });
 
-test("UPI_ONE_TAP_INTENT_ENABLED emits standard direct UPI intent in Production without inventing MCC or P2M metadata", async () => {
+test("UPI_ONE_TAP_INTENT_ENABLED routes standard Android checkout to manual wizard without constructing upi://pay", async () => {
   assert.equal(isUpiOneTapIntentEnabled({}), false);
   assert.equal(isUpiOneTapIntentEnabled({ UPI_ONE_TAP_INTENT_ENABLED: "true" }), true);
   assert.equal(isAllowedByOneTapAllowlist("org-a", "usr-1", {}), true);
@@ -464,28 +464,15 @@ test("UPI_ONE_TAP_INTENT_ENABLED emits standard direct UPI intent in Production 
   });
 
   assert.equal(res.enabled, true);
-  assert.equal(res.eligible, true);
-  assert.equal(res.intentMode, "STANDARD_UPI");
-  assert.equal(res.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
+  assert.equal(res.eligible, false);
+  assert.equal(res.ineligibleReason, "ANDROID_MANUAL_WIZARD");
+  assert.equal(res.intentMode, null);
+  assert.equal(res.intentVariant, null);
   assert.equal(res.mcc, null);
   assert.equal(res.signed, false);
-  assert.ok(res.upiPayUri);
+  assert.equal(res.upiPayUri, null);
 
-  const parsed = parseUpiPaymentUri(res.upiPayUri!);
-  assert.deepEqual(Object.keys(parsed), ["pa"]);
-  assert.equal(parsed.pa, VPA);
-  for (const forbidden of ["pn", "am", "cu", "tn", "mc", "tr", "mode", "purpose"]) {
-    assert.equal(forbidden in parsed, false, `payee-only intent must not include ${forbidden}`);
-  }
-  assert.doesNotMatch(res.upiPayUri!, /(?:^|[?&])(?:am|tn|tr|mc|mode|purpose)=/i);
-
-  const fb = fallbackUrlFor("https://nightlifez.com/checkout/ticket/bk_1", UPI_APP_UNAVAILABLE_HASH);
-  const androidIntent = buildP2mAndroidIntentUrl(res.upiPayUri!, fb);
-  assert.ok(androidIntent.startsWith("intent://pay?pa="));
-  assert.ok(androidIntent.includes(`S.browser_fallback_url=${encodeURIComponent(fb)};end`));
-  assert.equal(androidIntent.includes("package="), false);
-
-  // Desktop & iOS still get fallback (UNSUPPORTED_DEVICE) when UPI_ONE_TAP_INTENT_ENABLED=true
+  // Desktop & iOS still get UNSUPPORTED_DEVICE when UPI_ONE_TAP_INTENT_ENABLED=true
   const desktopRes = await evaluateOrgP2mIntentCheckout({
     organizationId: ctx.orgId,
     amountInr: booking.totalInr,
@@ -500,8 +487,8 @@ test("UPI_ONE_TAP_INTENT_ENABLED emits standard direct UPI intent in Production 
   assert.equal(desktopRes.ineligibleReason, "UNSUPPORTED_DEVICE");
   assert.equal(desktopRes.upiPayUri, null);
 
-  // If P2M flag is ON without MCC in Production AND one-tap flag is ON, falls back safely to STANDARD_UPI
-  const p2mFallbackToOneTap = await evaluateOrgP2mIntentCheckout({
+  // If P2M flag is ON without MCC in Production AND one-tap flag is ON, still avoids unconfirmed MCC & upi://pay
+  const p2mFallbackToManual = await evaluateOrgP2mIntentCheckout({
     organizationId: ctx.orgId,
     amountInr: booking.totalInr,
     referenceCode: booking.referenceCode,
@@ -511,6 +498,7 @@ test("UPI_ONE_TAP_INTENT_ENABLED emits standard direct UPI intent in Production 
     env: { UPI_P2M_INTENT_CHECKOUT_ENABLED: "true", UPI_ONE_TAP_INTENT_ENABLED: "true" },
     production: true
   });
-  assert.equal(p2mFallbackToOneTap.eligible, true);
-  assert.equal(p2mFallbackToOneTap.intentMode, "STANDARD_UPI");
+  assert.equal(p2mFallbackToManual.eligible, false);
+  assert.equal(p2mFallbackToManual.ineligibleReason, "ANDROID_MANUAL_WIZARD");
+  assert.equal(p2mFallbackToManual.upiPayUri, null);
 });

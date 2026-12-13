@@ -143,11 +143,17 @@ async function runPhase2to11E2E() {
       qty: 1,
       phone: "+919876500001"
     });
-    // Phone: copy-first "Pay to UPI ID"; the QR is folded away for a second phone; no upi:// link.
-    await androidPage.getByTestId("pay-upi-id-copy").waitFor({ timeout: 5000 });
-    await androidPage.getByTestId("pay-amount-row-copy").waitFor({ timeout: 5000 });
+    // Phone: Android uses 5-step Guided Manual UPI Wizard; no upi:// or intent:// links.
+    await androidPage.getByTestId("android-upi-wizard").waitFor({ timeout: 5000 });
     assert.equal(await androidPage.getByTestId("pay-qr").isVisible(), false, "Large QR hidden on mobile");
-    assert.equal(await androidPage.locator('a[href^="upi:"]').count(), 0, "Android checkout must NOT render a upi:// intent link");
+    assert.equal(await androidPage.locator('a[href^="upi:"], a[href^="intent:"]').count(), 0, "Android checkout must NOT render a upi:// or intent:// link");
+    await androidPage.getByTestId("wizard-copy-upi-btn").waitFor({ timeout: 5000 });
+    await androidPage.getByTestId("wizard-continue-btn").click(); // Step 2: Open app
+    await androidPage.getByTestId("wizard-open-app-instructions").waitFor({ timeout: 5000 });
+    await androidPage.getByTestId("wizard-continue-btn").click(); // Step 3: Copy amount
+    await androidPage.getByTestId("wizard-copy-amount-btn").waitFor({ timeout: 5000 });
+    await androidPage.getByTestId("wizard-continue-btn").click(); // Step 4: Verify & pay
+    await androidPage.getByTestId("pay-steps").waitFor({ timeout: 5000 });
     // Leaving for a UPI app and coming back never confirms anything.
     await androidPage.evaluate(() => window.dispatchEvent(new Event("focus")));
     assert.equal((await checkoutView(androidPage, BASE_URL, "ticket", booked.bookingId)).checkout.state, "PAY", "Returning to the page must stay unpaid");

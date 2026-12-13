@@ -66,7 +66,7 @@ async function withFalcorUpi<T>(orgId: string, fn: () => Promise<T>): Promise<T>
   }
 }
 
-test("payee-only Android one-tap UPI URI contains only pa, omits am/tn/tr/mc/mode/purpose, and preserves Android wrapper & QR", async () => {
+test("standard Android checkout never constructs a upi://pay intent URI even with UPI_ONE_TAP_INTENT_ENABLED=true, and preserves QR payload", async () => {
   const orgId = "org-nightlifez-originals";
   await withFalcorUpi(orgId, async () => {
     const referenceCode = "MEM-087E46";
@@ -85,33 +85,26 @@ test("payee-only Android one-tap UPI URI contains only pa, omits am/tn/tr/mc/mod
     });
 
     assert.equal(intent.enabled, true);
-    assert.equal(intent.eligible, true);
-    assert.equal(intent.intentMode, "STANDARD_UPI");
-    assert.equal(intent.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
+    assert.equal(intent.eligible, false);
+    assert.equal(intent.ineligibleReason, "ANDROID_MANUAL_WIZARD");
+    assert.equal(intent.intentMode, null);
+    assert.equal(intent.intentVariant, null);
     assert.equal(intent.mcc, null);
     assert.equal(intent.signed, false);
-    assert.equal(intent.upiPayUri, "upi://pay?pa=biz.falcorco354@fbl");
-    assert.equal(intent.diagnostics?.amPresent, false);
-    assert.equal(intent.diagnostics?.tnPresent, false);
-    assert.equal(intent.diagnostics?.trPresent, false);
-    assert.equal(intent.diagnostics?.mcPresent, false);
+    assert.equal(intent.upiPayUri, null);
 
-    // No prefilled amount, note, merchant, or empty query params
-    assert.doesNotMatch(intent.upiPayUri!, /(?:^|[?&])(?:am|pn|cu|tn|tr|mc|mode|purpose)=/i);
-    assert.doesNotMatch(intent.upiPayUri!, /=&|&$/);
-    assert.doesNotMatch(intent.upiPayUri!, /null/i);
+    // Pure payee-only helper stays strictly pa-only if referenced
+    const payeeOnlyReq = buildUpiPayeeOnlyIntentRequest({
+      upiId: FALCOR_VPA,
+      payeeName: FALCOR_PAYEE,
+      amountInr,
+      referenceCode
+    });
+    assert.equal(payeeOnlyReq.uri, "upi://pay?pa=biz.falcorco354@fbl");
 
-    const parsed = parseUpiPaymentUri(intent.upiPayUri!);
-    assert.deepEqual(Object.keys(parsed), [...UPI_PAYEE_ONLY_ALLOWED_PARAMS]);
-    assert.equal(parsed.pa, FALCOR_VPA);
-
-    // Android intent wrapper preserves pa and browser fallback without adding forbidden params
+    // Android intent wrapper helper stays intact for non-checkout tools
     const fb = fallbackUrlFor("https://nightlifez.com/checkout/pass/mem_1", UPI_APP_UNAVAILABLE_HASH);
-    const wrapped = buildP2mAndroidIntentUrl(intent.upiPayUri!, fb);
-    assert.equal(
-      wrapped,
-      `intent://pay?pa=${FALCOR_VPA}#Intent;scheme=upi;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(fb)};end`
-    );
+    const wrapped = buildP2mAndroidIntentUrl(payeeOnlyReq.uri, fb);
     assert.deepEqual(parseUpiP2mIntentUri(wrapped), { pa: FALCOR_VPA });
     assert.equal(wrapped.includes("package="), false);
 
@@ -145,7 +138,7 @@ test("VPA is server-derived from authorised organiser profile and fails closed w
   assert.equal(disabled.ineligibleReason, "MISSING_VPA");
   assert.equal(disabled.upiPayUri, null);
 
-  // Even when a different VPA exists on another org, checkout uses only the booking's org profile
+  // Even when a valid VPA is configured, standard Android checkout routes to the manual wizard without a upi:// URI
   await withFalcorUpi(orgId, async () => {
     const enabled = await evaluateOrgP2mIntentCheckout({
       organizationId: orgId,
@@ -157,8 +150,9 @@ test("VPA is server-derived from authorised organiser profile and fails closed w
       env: { UPI_ONE_TAP_INTENT_ENABLED: "true" },
       production: true
     });
-    assert.equal(enabled.eligible, true);
-    assert.equal(enabled.upiPayUri, `upi://pay?pa=${FALCOR_VPA}`);
+    assert.equal(enabled.eligible, false);
+    assert.equal(enabled.ineligibleReason, "ANDROID_MANUAL_WIZARD");
+    assert.equal(enabled.upiPayUri, null);
   });
 });
 
@@ -197,8 +191,9 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
     assert.equal(ticketCheckout.view.tickets.length, 0);
     assert.equal(ticketCheckout.view.payee?.upiId, FALCOR_VPA);
     assert.equal(ticketCheckout.view.payee?.payeeName, FALCOR_PAYEE);
-    assert.equal(ticketCheckout.view.p2mIntent?.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
-    assert.equal(ticketCheckout.view.p2mIntent?.upiPayUri, `upi://pay?pa=${FALCOR_VPA}`);
+    assert.equal(ticketCheckout.view.p2mIntent?.eligible, false);
+    assert.equal(ticketCheckout.view.p2mIntent?.ineligibleReason, "ANDROID_MANUAL_WIZARD");
+    assert.equal(ticketCheckout.view.p2mIntent?.upiPayUri, null);
 
     // QR payload unchanged for same booking
     const evtQrParams = parseUpiPaymentUri(ticketCheckout.view.payee!.qrPayload);
@@ -288,8 +283,9 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
     );
     assert.ok(passCheckout);
     assert.equal(passCheckout.view.amountInr, 199);
-    assert.equal(passCheckout.view.p2mIntent?.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
-    assert.equal(passCheckout.view.p2mIntent?.upiPayUri, `upi://pay?pa=${FALCOR_VPA}`);
+    assert.equal(passCheckout.view.p2mIntent?.eligible, false);
+    assert.equal(passCheckout.view.p2mIntent?.ineligibleReason, "ANDROID_MANUAL_WIZARD");
+    assert.equal(passCheckout.view.p2mIntent?.upiPayUri, null);
     assert.equal(parseUpiPaymentUri(passCheckout.view.payee!.qrPayload).am, "199.00");
     assert.equal(parseUpiPaymentUri(passCheckout.view.payee!.qrPayload).tn, `NIGHTLIFEZ ${memReq.membership.referenceCode}`);
 
@@ -349,17 +345,9 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
       env: prodEnv,
       production: true
     });
-    assert.equal(tripIntent.eligible, true);
-    assert.equal(tripIntent.intentVariant, "STANDARD_UPI_PAYEE_ONLY");
-    assert.equal(
-      tripIntent.upiPayUri,
-      buildUpiPayeeOnlyIntentRequest({
-        upiId: FALCOR_VPA,
-        payeeName: FALCOR_PAYEE,
-        amountInr: tripReq.booking.advanceInr,
-        referenceCode: tripReq.booking.referenceCode
-      }).uri
-    );
+    assert.equal(tripIntent.eligible, false);
+    assert.equal(tripIntent.ineligibleReason, "ANDROID_MANUAL_WIZARD");
+    assert.equal(tripIntent.upiPayUri, null);
     assert.equal(parseUpiPaymentUri(tripReq.upiUri!).am, "250.00");
 
     await submitTripAdvanceUpiClaim(tripReq.booking.referenceCode, "712345678903", {
@@ -383,27 +371,27 @@ test("all booking categories (Event, Exclusive Access, Community Trip, Payment O
   });
 });
 
-test("buyer checkout UI displays amount, payee, UPI ID, manual-amount instructions/warning before launch, and keeps QR & manual fallbacks", () => {
+test("buyer checkout UI uses AndroidManualUpiWizard without intent launches and keeps desktop QR & manual fallbacks", () => {
   const checkoutSrc = readFileSync(new URL("../src/components/checkout/CheckoutFlow.tsx", import.meta.url), "utf8");
   const panelSrc = readFileSync(new URL("../src/components/DirectUpiPaymentPanel.tsx", import.meta.url), "utf8");
+  const wizardSrc = readFileSync(new URL("../src/components/checkout/AndroidManualUpiWizard.tsx", import.meta.url), "utf8");
 
-  // CheckoutFlow: visible amount, payee, UPI ID, manual entry instruction & warning before launch + fallbacks
-  assert.match(checkoutSrc, /data-testid="pay-amount"/);
-  assert.match(checkoutSrc, /data-testid="pay-payee"/);
-  assert.match(checkoutSrc, /testId="pay-one-tap-upi-id"/);
-  assert.match(checkoutSrc, /testId="pay-one-tap-amount"/);
-  assert.match(checkoutSrc, /data-testid="pay-payee-only-warning"/);
-  assert.match(checkoutSrc, /Enter \{amount\} manually in your UPI app/);
-  assert.match(checkoutSrc, /pay-p2m-fallback/);
-  assert.match(checkoutSrc, /CopyRow label="UPI ID" value=\{c\.payee\.upiId\}/);
+  assert.match(checkoutSrc, /AndroidManualUpiWizard/);
+  assert.doesNotMatch(checkoutSrc, /buildP2mAndroidIntentUrl|buildIntentLaunchUrl|window\.location\.assign\(intent/);
   assert.match(checkoutSrc, /QrImage payload=\{c\.payee\.qrPayload\}/);
+  assert.match(checkoutSrc, /CopyRow label="UPI ID" value=\{c\.payee\.upiId\}/);
 
-  // DirectUpiPaymentPanel: visible amount, payee, UPI ID, manual-amount warning + fallbacks
-  assert.match(panelSrc, /data-testid=\{t\("p2m-payee-only-warning"\)\}/);
-  assert.match(panelSrc, /Enter \{amount\} manually in your UPI app/);
+  assert.match(panelSrc, /AndroidManualUpiWizard/);
+  assert.doesNotMatch(panelSrc, /buildP2mAndroidIntentUrl|window\.location\.assign\(/);
   assert.match(panelSrc, /primary-copy-btn/);
   assert.match(panelSrc, /copy-vpa-btn/);
   assert.match(panelSrc, /qrPayload/);
+
+  assert.match(wizardSrc, /data-testid="wizard-copy-upi-btn"/);
+  assert.match(wizardSrc, /data-testid="wizard-copy-amount-btn"/);
+  assert.match(wizardSrc, /data-testid="wizard-clipboard-fallback"/);
+  assert.match(wizardSrc, /data-testid="wizard-verify-checklist"/);
+  assert.match(wizardSrc, /data-testid="wizard-return-instruction"/);
 });
 
 test("diagnostic logging schema supports STANDARD_UPI_PAYEE_ONLY safely and rejects PII or forged confirmation", () => {

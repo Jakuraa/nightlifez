@@ -8,13 +8,9 @@ import {
   type DirectUpiPaymentInstructions,
   type DirectUpiPaymentStatus
 } from "@nightlifez/shared";
-import {
-  buildP2mAndroidIntentUrl,
-  fallbackUrlFor,
-  isFirefoxAndroidUserAgent,
-  reportUpiLaunchDiagnostic,
-  UPI_APP_UNAVAILABLE_HASH
-} from "@/lib/upiLaunch";
+import { AndroidManualUpiWizard } from "@/components/checkout/AndroidManualUpiWizard";
+import { copyToClipboardWithFallback } from "@/lib/androidUpiWizard";
+import { isAndroidUserAgent } from "@/lib/upiLaunch";
 import {
   bankLimitHelp,
   canOfferSavedQr,
@@ -60,31 +56,6 @@ const TONE_CLASSES: Record<DirectUpiTone, string> = {
   muted: "border-slate-300 bg-slate-50 text-slate-700"
 };
 
-async function writeClipboard(value: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(value);
-      return true;
-    }
-  } catch {
-    // fall through to the legacy path (some in-app browsers block the async API)
-  }
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = value;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 export function DirectUpiPaymentPanel({
   instructions: i,
   status,
@@ -92,11 +63,12 @@ export function DirectUpiPaymentPanel({
   submittedUtr,
   rejectionReason,
   onSubmitUtr,
-  p2mIntent,
+  p2mIntent: _p2mIntent,
   testIdPrefix = "upi"
 }: DirectUpiPaymentPanelProps) {
   const t = (id: string) => `${testIdPrefix}-${id}`;
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [android, setAndroid] = useState(false);
   const [copyStep, setCopyStep] = useState<PrimaryCopyStep>("UPI_ID");
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -105,95 +77,12 @@ export function DirectUpiPaymentPanel({
   const [utrError, setUtrError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
-  const [p2mLaunching, setP2mLaunching] = useState(false);
-  const [p2mFallbackReason, setP2mFallbackReason] = useState<"NO_APP" | "BLOCKED" | null>(null);
-  const [p2mReturned, setP2mReturned] = useState(false);
-  const p2mLaunchingRef = useRef(false);
-  const sawHiddenRef = useRef(false);
-  const p2mTimerRef = useRef<number | null>(null);
+  const submittingRef = useRef(false);
   const utrInputRef = useRef<HTMLInputElement>(null);
-  const p2mActive = Boolean(
-    status === "PENDING_PAYMENT" && p2mIntent?.enabled && p2mIntent.eligible && p2mIntent.upiPayUri
-  );
 
   useEffect(() => {
-    const checkHash = () => {
-      if (window.location.hash !== `#${UPI_APP_UNAVAILABLE_HASH}`) return;
-      if (p2mTimerRef.current !== null) {
-        window.clearTimeout(p2mTimerRef.current);
-        p2mTimerRef.current = null;
-      }
-      p2mLaunchingRef.current = false;
-      setP2mLaunching(false);
-      setP2mFallbackReason("NO_APP");
-      setP2mReturned(false);
-      reportUpiLaunchDiagnostic(p2mIntent?.diagnostics, "NO_APP");
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    };
-    const onHide = () => {
-      sawHiddenRef.current = true;
-      if (p2mTimerRef.current !== null) {
-        window.clearTimeout(p2mTimerRef.current);
-        p2mTimerRef.current = null;
-      }
-    };
-    const onBack = () => {
-      if (document.visibilityState === "hidden") {
-        onHide();
-        return;
-      }
-      if (document.visibilityState === "visible" && p2mLaunchingRef.current) {
-        if (p2mTimerRef.current !== null) {
-          window.clearTimeout(p2mTimerRef.current);
-          p2mTimerRef.current = null;
-        }
-        p2mLaunchingRef.current = false;
-        setP2mLaunching(false);
-        setP2mReturned(true);
-        reportUpiLaunchDiagnostic(p2mIntent?.diagnostics, "RETURNED_TO_BROWSER");
-        utrInputRef.current?.focus();
-      }
-    };
-    checkHash();
-    window.addEventListener("hashchange", checkHash);
-    document.addEventListener("visibilitychange", onBack);
-    window.addEventListener("pagehide", onHide);
-    return () => {
-      window.removeEventListener("hashchange", checkHash);
-      document.removeEventListener("visibilitychange", onBack);
-      window.removeEventListener("pagehide", onHide);
-      if (p2mTimerRef.current !== null) {
-        window.clearTimeout(p2mTimerRef.current);
-        p2mTimerRef.current = null;
-      }
-    };
-  }, [p2mIntent?.diagnostics]);
-
-  function handleP2mLaunch() {
-    if (!p2mIntent?.upiPayUri || p2mLaunchingRef.current) return;
-    p2mLaunchingRef.current = true;
-    sawHiddenRef.current = false;
-    setP2mLaunching(true);
-    setP2mFallbackReason(null);
-    setP2mReturned(false);
-    if (p2mTimerRef.current !== null) window.clearTimeout(p2mTimerRef.current);
-    p2mTimerRef.current = window.setTimeout(() => {
-      p2mTimerRef.current = null;
-      if (!sawHiddenRef.current && document.visibilityState === "visible") {
-        p2mLaunchingRef.current = false;
-        setP2mLaunching(false);
-        setP2mFallbackReason("BLOCKED");
-        reportUpiLaunchDiagnostic(p2mIntent?.diagnostics, "BLOCKED");
-      }
-    }, 2200);
-    reportUpiLaunchDiagnostic(p2mIntent?.diagnostics, "LAUNCH_ATTEMPTED");
-    const launchTarget = buildP2mAndroidIntentUrl(
-      p2mIntent.upiPayUri,
-      fallbackUrlFor(window.location.href, UPI_APP_UNAVAILABLE_HASH),
-      { includeFallback: !isFirefoxAndroidUserAgent(navigator.userAgent) }
-    );
-    window.location.assign(launchTarget);
-  }
+    setAndroid(isAndroidUserAgent(navigator.userAgent));
+  }, []);
   useEffect(() => {
     let cancelled = false;
     QRCode.toDataURL(i.qrPayload, { width: 560, margin: 2, errorCorrectionLevel: "M" })
@@ -216,7 +105,7 @@ export function DirectUpiPaymentPanel({
   const limitHelp = bankLimitHelp(i);
 
   async function copyField(field: string, value: string, label: string) {
-    const ok = await writeClipboard(value);
+    const ok = await copyToClipboardWithFallback(value);
     setCopiedField(ok ? field : null);
     setAnnouncement(ok ? `${label} copied.` : `Could not copy. Select and copy the ${label} manually.`);
     if (ok) setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 2500);
@@ -227,7 +116,7 @@ export function DirectUpiPaymentPanel({
       setCopyStep(primary.next);
       return;
     }
-    const ok = await writeClipboard(primary.value);
+    const ok = await copyToClipboardWithFallback(primary.value);
     if (ok) {
       setCopyStep(primary.next);
       setAnnouncement(primary.announcement);
@@ -238,11 +127,13 @@ export function DirectUpiPaymentPanel({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting || submittingRef.current) return;
     const checked = checkUtrInput(utr);
     if (!checked.ok) {
       setUtrError(checked.error);
       return;
     }
+    submittingRef.current = true;
     setUtrError(null);
     setSubmitting(true);
     setSubmitMessage(null);
@@ -253,6 +144,7 @@ export function DirectUpiPaymentPanel({
     } catch (err) {
       setUtrError(err instanceof Error ? err.message : "Could not submit the UTR.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -274,6 +166,65 @@ export function DirectUpiPaymentPanel({
       </div>
     );
 
+  const showAndroidWizard = android && status === "PENDING_PAYMENT";
+
+  const renderUtrForm = (wizardMode: boolean) => (
+    <form onSubmit={handleSubmit} className={wizardMode ? "space-y-3" : "mt-4 space-y-2 border-t border-[#eef0f6] pt-3"} noValidate>
+      <label className="block text-xs font-bold text-[#111319]" htmlFor={t("utr-input")}>
+        {status === "AWAITING_ORGANISER_VERIFICATION" ? "Correct your UTR (only if you entered it wrongly)" : "UPI transaction reference (UTR)"}
+      </label>
+      <input
+        ref={utrInputRef}
+        id={t("utr-input")}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={utr}
+        onChange={(e) => setUtr(e.target.value)}
+        placeholder="12-digit UTR, e.g. 412983746512"
+        // The server accepts 6–64 characters; a hard 12-character cap would silently cut a
+        // pasted ID that contains spaces, so length is only a soft hint below.
+        maxLength={64}
+        aria-invalid={Boolean(utrError)}
+        aria-describedby={utrError ? t("utr-error") : undefined}
+        data-testid={t("utr-input")}
+        className="min-h-11 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2.5 font-mono text-sm text-[#111319]"
+      />
+      {utr.trim() && !utrError && !looksLikeUpiTransactionId(utr) ? (
+        <p className="text-[11px] text-[#92400e]" data-testid={t("utr-length-hint")}>
+          UPI transaction IDs are usually 12 digits. Check you copied the UPI transaction ID, not an order ID.
+        </p>
+      ) : null}
+      {utrError ? (
+        <p id={t("utr-error")} role="alert" className="text-xs font-semibold text-red-700" data-testid={t("utr-error")}>
+          {utrError}
+        </p>
+      ) : null}
+      <button
+        type="submit"
+        disabled={submitting}
+        data-primary={wizardMode ? "true" : undefined}
+        data-testid={t("submit-utr-btn")}
+        className={
+          wizardMode
+            ? "min-h-14 w-full rounded-2xl bg-[#5b3df5] px-5 text-base font-extrabold text-white transition hover:bg-[#4328d6] disabled:cursor-not-allowed disabled:bg-[#cbd5e1]"
+            : "min-h-11 w-full rounded-xl bg-[#111319] px-4 py-3 text-sm font-extrabold text-white hover:bg-[#2a2e39] disabled:opacity-60 sm:w-auto"
+        }
+      >
+        {submitting ? "Submitting…" : "I've paid — submit UTR"}
+      </button>
+      {submitMessage ? (
+        <p className="text-xs font-semibold text-emerald-800" data-testid={t("submit-message")}>
+          {submitMessage}
+        </p>
+      ) : null}
+      <p className="text-[11px] text-[#5e6473]">
+        Opening a UPI app, scanning the QR or submitting a UTR does not confirm your booking. Your {productNoun} is
+        issued only after the organiser confirms the money reached their bank account.
+      </p>
+    </form>
+  );
+
   return (
     <section
       className="mt-4 rounded-2xl border border-[#e4e6f0] bg-white p-4 sm:p-5"
@@ -294,9 +245,41 @@ export function DirectUpiPaymentPanel({
         ) : null}
       </div>
 
+      {showAndroidWizard ? (
+        <div className="mt-4 pay-desktop:hidden" data-testid={t("mobile-layout")}>
+          <h3 id={t("payment-heading")} className="sr-only">
+            Pay {amount} directly to {i.payeeName}
+          </h3>
+          <AndroidManualUpiWizard
+            scope="trip"
+            title="Trip advance payment"
+            referenceCode={i.referenceCode}
+            amountInr={i.amountInr}
+            amountCopyText={i.amountText}
+            payeeName={i.payeeName}
+            upiId={i.upiId}
+            qrPayload={i.qrPayload}
+            qrNote={
+              savedQrAllowed
+                ? "Scan this QR from a different phone: a phone can't scan its own screen."
+                : "Scan this QR live from a different phone: UPI apps refuse saved gallery QRs above ₹2,000."
+            }
+            organiserNote={i.organiserInstructions}
+            holdSlot={
+              i.payByIso ? (
+                <p className="text-xs font-bold text-[#92400e]" data-testid={t("pay-by")}>
+                  Submit your UTR by {new Date(i.payByIso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                </p>
+              ) : null
+            }
+            step5Form={renderUtrForm(true)}
+          />
+        </div>
+      ) : null}
+
       {status === "PENDING_PAYMENT" || status === "AWAITING_ORGANISER_VERIFICATION" ? (
-        <>
-          <h3 id={t("payment-heading")} className="mt-4 text-base font-extrabold text-[#111319]">
+        <div className={showAndroidWizard ? "hidden pay-desktop:block" : ""}>
+          <h3 id={showAndroidWizard ? undefined : t("payment-heading")} className="mt-4 text-base font-extrabold text-[#111319]">
             Pay <span data-testid={t("amount-display")}>{amount}</span> directly to the organiser
           </h3>
           <p className="mt-0.5 text-xs text-[#5e6473]">
@@ -375,58 +358,9 @@ export function DirectUpiPaymentPanel({
             ) : null}
           </dl>
 
-          {/* Phone / touch tablet (any orientation): P2M intent when enabled & eligible, else copy-first manual */}
+          {/* Phone / touch tablet (any orientation): copy-first manual for non-Android; Android uses wizard above */}
+          {!showAndroidWizard ? (
           <div className="mt-4 pay-desktop:hidden" data-testid={t("mobile-layout")}>
-            {p2mActive ? (
-              <div className="mb-4 space-y-2" data-testid={t("p2m-intent-section")}>
-                <button
-                  type="button"
-                  disabled={p2mLaunching}
-                  onClick={handleP2mLaunch}
-                  aria-busy={p2mLaunching}
-                  data-testid={t("p2m-intent-btn")}
-                  className="min-h-14 w-full rounded-xl bg-[#5b3df5] px-4 py-3.5 text-base font-extrabold text-white shadow-sm hover:bg-[#4b2fe0] disabled:opacity-60"
-                >
-                  {p2mLaunching ? "Opening your UPI app…" : "Pay with UPI"}
-                </button>
-                {p2mIntent?.intentMode === "P2M_MERCHANT" ? (
-                  <p className="text-center text-[11px] text-[#5e6473]">
-                    Opens your installed UPI app with {amount} to {i.payeeName} prefilled.
-                  </p>
-                ) : (
-                  <div
-                    className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950"
-                    data-testid={t("p2m-payee-only-warning")}
-                  >
-                    <p className="font-bold">Enter {amount} manually in your UPI app</p>
-                    <p className="mt-0.5 text-[11px]">
-                      Opens your UPI app with only {i.upiId} prefilled. Enter exactly <strong>{amount}</strong> and verify payee{" "}
-                      <strong>{i.payeeName}</strong> and amount before authorising payment.
-                    </p>
-                  </div>
-                )}
-                {p2mFallbackReason ? (
-                  <p
-                    className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950"
-                    role="alert"
-                    data-testid={t("p2m-fallback-alert")}
-                  >
-                    {p2mFallbackReason === "NO_APP"
-                      ? `No UPI app was detected on this device. Pay ${amount} manually using the UPI ID below.`
-                      : `Couldn't open a UPI app automatically. Pay ${amount} manually using the UPI ID below.`}
-                  </p>
-                ) : null}
-                {p2mReturned ? (
-                  <p
-                    className="rounded-xl bg-[#efeafe] p-3 text-center text-xs font-bold text-[#5b3df5]"
-                    role="status"
-                    data-testid={t("p2m-return-prompt")}
-                  >
-                    Returned from your UPI app. Payment is not confirmed yet — submit your UTR below if you paid.
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
             <p className="mb-2 text-xs font-extrabold text-[#111319]" data-testid={t("mobile-primary-heading")}>
               Pay from this phone: use &ldquo;Pay to UPI ID&rdquo; in your UPI app
             </p>
@@ -485,6 +419,7 @@ export function DirectUpiPaymentPanel({
               </div>
             ) : null}
           </div>
+          ) : null}
 
           {/* Desktop / laptop (wide screen + mouse or trackpad): large QR to scan with a phone, plus copy controls */}
           <div className="mt-4 hidden gap-5 pay-desktop:flex" data-testid={t("desktop-layout")}>
@@ -523,59 +458,9 @@ export function DirectUpiPaymentPanel({
               {i.organiserInstructions}
             </p>
           ) : null}
-        </>
-      ) : null}
 
-      {claimable ? (
-        <form onSubmit={handleSubmit} className="mt-4 space-y-2 border-t border-[#eef0f6] pt-3" noValidate>
-          <label className="block text-xs font-bold text-[#111319]" htmlFor={t("utr-input")}>
-            {status === "AWAITING_ORGANISER_VERIFICATION" ? "Correct your UTR (only if you entered it wrongly)" : "UPI transaction reference (UTR)"}
-          </label>
-          <input
-            ref={utrInputRef}
-            id={t("utr-input")}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            value={utr}
-            onChange={(e) => setUtr(e.target.value)}
-            placeholder="12-digit UTR, e.g. 412983746512"
-            // The server accepts 6–64 characters; a hard 12-character cap would silently cut a
-            // pasted ID that contains spaces, so length is only a soft hint below.
-            maxLength={64}
-            aria-invalid={Boolean(utrError)}
-            aria-describedby={utrError ? t("utr-error") : undefined}
-            data-testid={t("utr-input")}
-            className="min-h-11 w-full rounded-xl border border-[#e4e6f0] bg-white px-3 py-2.5 font-mono text-sm text-[#111319]"
-          />
-          {utr.trim() && !utrError && !looksLikeUpiTransactionId(utr) ? (
-            <p className="text-[11px] text-[#92400e]" data-testid={t("utr-length-hint")}>
-              UPI transaction IDs are usually 12 digits. Check you copied the UPI transaction ID, not an order ID.
-            </p>
-          ) : null}
-          {utrError ? (
-            <p id={t("utr-error")} role="alert" className="text-xs font-semibold text-red-700" data-testid={t("utr-error")}>
-              {utrError}
-            </p>
-          ) : null}
-          <button
-            type="submit"
-            disabled={submitting}
-            data-testid={t("submit-utr-btn")}
-            className="min-h-11 w-full rounded-xl bg-[#111319] px-4 py-3 text-sm font-extrabold text-white hover:bg-[#2a2e39] disabled:opacity-60 sm:w-auto"
-          >
-            {submitting ? "Submitting…" : "I've paid — submit UTR"}
-          </button>
-          {submitMessage ? (
-            <p className="text-xs font-semibold text-emerald-800" data-testid={t("submit-message")}>
-              {submitMessage}
-            </p>
-          ) : null}
-          <p className="text-[11px] text-[#5e6473]">
-            Opening a UPI app, scanning the QR or submitting a UTR does not confirm your booking. Your {productNoun} is
-            issued only after the organiser confirms the money reached their bank account.
-          </p>
-        </form>
+          {!showAndroidWizard && claimable ? renderUtrForm(false) : null}
+        </div>
       ) : null}
 
       <p className="sr-only" aria-live="polite" data-testid={t("live-region")}>
