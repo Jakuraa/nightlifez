@@ -21,6 +21,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { PartnerHeader } from "@/components/PartnerHeader";
 import { PreferredCitySelector } from "@/components/PreferredCitySelector";
 import { classifyHost, targetHostForSurface, type HostSurface } from "@/lib/hostRouting";
+import { resetClientSession } from "@/lib/clientSession";
 
 type AuthStep = "phone" | "otp" | "onboarding";
 
@@ -202,6 +203,7 @@ export default function AccountPage() {
         setAuthError(json?.error ?? "Invalid verification code.");
         return;
       }
+      resetClientSession(); // signed in: the tab's cached "anonymous" lookup is stale
       const verified = json as OtpVerifyResult;
       if (verified.needsOnboarding) {
         setSession(verified);
@@ -259,6 +261,7 @@ export default function AccountPage() {
   }
 
   async function handleSignOut(allSessions = false) {
+    resetClientSession();
     await fetch("/api/auth/signout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

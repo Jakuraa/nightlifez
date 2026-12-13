@@ -8,6 +8,7 @@ import { EmptyState } from "./EmptyState";
 import { MembershipCard } from "./MembershipCard";
 import { MembershipFilters, type WalletCounts, type WalletFilterTab } from "./MembershipFilters";
 import { normalizeMembershipStatus } from "./MembershipStatus";
+import { getClientSession } from "@/lib/clientSession";
 
 function sortTimestamp(m: MembershipRecord): number {
   const exp = m.expiresAt ? Date.parse(m.expiresAt) : NaN;
@@ -80,8 +81,8 @@ export function MembershipWalletView({
   }, [onCountChange]);
 
   useEffect(() => {
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
+    // No request without the nlz_si hint; one shared lookup per tab otherwise.
+    getClientSession()
       .then((data) => {
         if (data?.user?.phone) {
           setVerifiedUser({

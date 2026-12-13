@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { EventRsvpRecord } from "@nightlifez/shared";
 import QRCode from "qrcode";
 import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "./InlinePhoneOtpGate";
+import { hasSignedInHint } from "@/lib/clientSession";
 
 interface RsvpAvailability {
   rsvpEnabled: boolean;
@@ -64,6 +65,8 @@ export function EventRsvpPanel({
   }, [eventId]);
 
   const loadExistingUserRsvp = useCallback(async () => {
+    // The visitor's own RSVP: nothing to load for an anonymous browser (no nlz_si hint).
+    if (!hasSignedInHint()) return;
     try {
       const res = await fetch("/api/rsvps", { cache: "no-store" });
       if (!res.ok) return;

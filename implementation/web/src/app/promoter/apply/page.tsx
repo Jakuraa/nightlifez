@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { CreatorApplication } from "@nightlifez/shared";
 import { InlinePhoneOtpGate, type VerifiedPhoneUser } from "@/components/InlinePhoneOtpGate";
 import { PartnerHeader } from "@/components/PartnerHeader";
+import { getClientSession } from "@/lib/clientSession";
 
 export default function PromoterApplyPage() {
   const [verifiedUser, setVerifiedUser] = useState<VerifiedPhoneUser | null>(null);
@@ -27,12 +28,11 @@ export default function PromoterApplyPage() {
   const loadExisting = useCallback(async () => {
     setLoading(true);
     try {
-      const [meRes, appRes] = await Promise.all([
-        fetch("/api/auth/me", { cache: "no-store" }),
+      const [me, appRes] = await Promise.all([
+        getClientSession(),
         fetch("/api/promoter/apply", { cache: "no-store" })
       ]);
-      if (meRes.ok) {
-        const me = await meRes.json();
+      {
         if (me?.user?.phone) {
           setVerifiedUser({
             id: me.user.id,

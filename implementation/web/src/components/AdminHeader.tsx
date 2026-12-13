@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { classifyHost, targetHostForSurface } from "@/lib/hostRouting";
+import { resetClientSession } from "@/lib/clientSession";
 
 interface AdminHeaderProps {
   activePath?: string;
@@ -38,6 +39,7 @@ export function AdminHeader({ activePath = "/admin" }: AdminHeaderProps) {
   }
 
   async function handleSignOut() {
+    resetClientSession();
     await fetch("/api/auth/signout", { method: "POST" }).catch(() => {});
     router.push("/account");
   }

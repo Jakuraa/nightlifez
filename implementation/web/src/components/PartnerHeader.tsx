@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BrandMark } from "./BrandMark";
 import { classifyHost, targetHostForSurface } from "@/lib/hostRouting";
+import { resetClientSession } from "@/lib/clientSession";
 
 interface PartnerHeaderProps {
   surfaceLabel?: string;
@@ -50,6 +51,7 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
   }
 
   async function handleSignOut() {
+    resetClientSession();
     await fetch("/api/auth/signout", { method: "POST" }).catch(() => {});
     router.push("/account");
   }

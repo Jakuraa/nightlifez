@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { hasSignedInHint } from "@/lib/clientSession";
 
 export function SaveItemButton({
   itemType,
@@ -13,6 +14,8 @@ export function SaveItemButton({
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    // Saved items are per user: an anonymous browser (no nlz_si hint) has none to load.
+    if (!hasSignedInHint()) return;
     fetch("/api/saved")
       .then((r) => r.json())
       .then((data) => {

@@ -3,6 +3,12 @@ import { CITY_COOKIE, CITY_COOKIE_MAX_AGE_S } from "@/lib/cityRoutes";
 import { decideCityRouting } from "@/lib/cityRouting";
 import { classifyHost, isTrustedMutationOrigin, targetHostForSurface } from "@/lib/hostRouting";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
+import { setSignedInHint, SIGNED_IN_HINT_COOKIE } from "@/lib/signedInHint";
+
+// Same names as SESSION_COOKIE_NAME / DEMO_SESSION_COOKIE_NAME in lib/auth.ts (which imports
+// node:crypto and so cannot load at the edge); tests/session-hint.test.ts keeps them equal.
+const SESSION_COOKIE_NAME = "nlz_session";
+const DEMO_SESSION_COOKIE_NAME = "nlz_demo_session";
 
 const LEGAL_PAGE_PREFIXES = ["/privacy", "/terms", "/data-deletion"];
 
@@ -226,6 +232,15 @@ export function middleware(request: NextRequest) {
   }
 
   const res = NextResponse.next();
+  // A browser signed in before the nlz_si hint existed (or that lost it) gets it back here, from
+  // the session cookie's presence alone (no lookup). Without it the browser would skip its own
+  // session lookup. The hint authorises nothing.
+  if (
+    (request.cookies.has(SESSION_COOKIE_NAME) || request.cookies.has(DEMO_SESSION_COOKIE_NAME)) &&
+    !request.cookies.has(SIGNED_IN_HINT_COOKIE)
+  ) {
+    setSignedInHint(res, request.nextUrl.protocol === "https:");
+  }
   res.headers.set("x-nlz-surface", surface);
   if (demoEnvActive || surface === "demo" || surface === "admin" || surface === "partner") {
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
