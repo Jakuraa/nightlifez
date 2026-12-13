@@ -39,15 +39,17 @@ export function isUpiOneTapIntentEnabled(
 }
 
 /**
- * Server-controlled experiment flag for omitting the prefilled transaction note (`tn`)
+ * Server-controlled switch for omitting the prefilled transaction note (`tn`)
  * from standard direct UPI one-tap app-launch URIs (`pa, pn, am, cu` only).
- * Default is OFF unless explicitly set to "true" / "1".
+ * Default is ON (description-free for all eligible customers).
+ * Set `UPI_ONE_TAP_OMIT_TRANSACTION_NOTE=false` (or `"0"`) to roll back to including `tn`.
  */
 export function isUpiOneTapOmitTransactionNoteEnabled(
   env: Record<string, string | undefined> = process.env
 ): boolean {
   const raw = String(env.UPI_ONE_TAP_OMIT_TRANSACTION_NOTE ?? "").trim().toLowerCase();
-  return raw === "true" || raw === "1";
+  if (raw === "false" || raw === "0") return false;
+  return true;
 }
 
 function parseCsvAllowlist(raw: string | undefined): Set<string> {
@@ -57,63 +59,6 @@ function parseCsvAllowlist(raw: string | undefined): Set<string> {
     if (trimmed) out.add(trimmed);
   }
   return out;
-}
-
-const STRICT_ALLOWLIST_ID_REGEX = /^[A-Za-z0-9._:-]{1,128}$/;
-
-function parseStrictCsvAllowlist(raw: string | undefined): Set<string> {
-  const trimmedRaw = String(raw ?? "").trim();
-  if (!trimmedRaw) return new Set();
-  const out = new Set<string>();
-  for (const item of trimmedRaw.split(",")) {
-    const token = item.trim();
-    if (!token) continue;
-    if (!STRICT_ALLOWLIST_ID_REGEX.test(token)) {
-      // Fail closed on malformed entries (wildcards, whitespace, semicolons, JSON, etc.).
-      return new Set();
-    }
-    out.add(token);
-  }
-  return out;
-}
-
-/**
- * Fail-closed allowlist guard for the description-free UPI experiment (`UPI_ONE_TAP_OMIT_TRANSACTION_NOTE`).
- * - Unauthenticated callers (missing/blank/invalid `viewerUserId`) are NEVER eligible.
- * - Missing, empty, or malformed allowlists fail closed (nobody is eligible).
- * - Only activates when `viewerUserId` matches `UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS`
- *   OR the server-verified `organizationId` matches `UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS`.
- */
-export function isAllowedByOmitTransactionNoteAllowlist(
-  organizationId: string | null | undefined,
-  viewerUserId: string | null | undefined,
-  env: Record<string, string | undefined> = process.env
-): boolean {
-  const cleanUserId = typeof viewerUserId === "string" ? viewerUserId.trim() : "";
-  if (
-    !cleanUserId ||
-    !STRICT_ALLOWLIST_ID_REGEX.test(cleanUserId) ||
-    cleanUserId.toLowerCase() === "null" ||
-    cleanUserId.toLowerCase() === "undefined"
-  ) {
-    return false;
-  }
-
-  const allowedUsers = parseStrictCsvAllowlist(env.UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_USER_IDS);
-  const allowedOrgs = parseStrictCsvAllowlist(env.UPI_ONE_TAP_OMIT_TRANSACTION_NOTE_ALLOWED_ORGS);
-  if (allowedUsers.size === 0 && allowedOrgs.size === 0) {
-    return false;
-  }
-
-  const userMatched = allowedUsers.size > 0 && allowedUsers.has(cleanUserId);
-  const cleanOrgId = typeof organizationId === "string" ? organizationId.trim() : "";
-  const orgMatched = Boolean(
-    cleanOrgId &&
-      STRICT_ALLOWLIST_ID_REGEX.test(cleanOrgId) &&
-      allowedOrgs.size > 0 &&
-      allowedOrgs.has(cleanOrgId)
-  );
-  return userMatched || orgMatched;
 }
 
 function matchesAllowlists(
@@ -357,9 +302,7 @@ export async function evaluateOrgP2mIntentCheckout(
   }
 
   try {
-    const omitTn =
-      isUpiOneTapOmitTransactionNoteEnabled(env) &&
-      isAllowedByOmitTransactionNoteAllowlist(input.organizationId, input.viewerUserId, env);
+    const omitTn = isUpiOneTapOmitTransactionNoteEnabled(env);
     const { intentRequest } = buildCanonicalUpiCheckoutPayloads(
       {
         upiId: profile.upiId,
