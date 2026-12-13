@@ -112,7 +112,11 @@ export function middleware(request: NextRequest) {
   const demoEnvActive = isDemoMode();
   const prodRuntime = isProductionRuntime();
 
-  // Fail closed against cross-environment host/database mismatch
+  // Fail closed against cross-environment host/database mismatch. Runs on every path of the
+  // admin/partner/demo hosts, and on the consumer host for every API, checkout, booking,
+  // account and portal path (see config.matcher): a misconfigured deployment cannot take a
+  // booking or payment. Cached catalogue pages on the consumer host are served from the CDN
+  // without middleware.
   if (surface === "demo" && prodRuntime) {
     return NextResponse.json(
       { error: "Forbidden: demo host cannot serve production runtime." },
@@ -254,10 +258,38 @@ export function middleware(request: NextRequest) {
   return res;
 }
 
-// Static assets never reach middleware (each invocation is billed Active CPU). These are the
-// same paths the early return above passes through untouched, so behaviour is unchanged.
+// Middleware runs only where it has work to do: every middleware run is a billed invocation, and
+// it runs before the CDN cache. Entries are OR'd. tests/middleware-scope.test.ts pins this list.
+//  1. admin./partner./demo. hosts: every path except static files and cron (surface routing,
+//     host/runtime fail-closed guards, noindex).
+//  2. "/" and "/events" on any host: the city-cookie rewrite and old ?city= redirects.
+//  3. Protected, personal and transactional pages: public-host -> partner/admin redirects,
+//     /memberships redirect, and the nlz_si hint restore for people already signed in.
+//  4. /api/* except /api/cron/* and the CDN-cached public catalogue GETs (/api/events,
+//     /api/events/<slug>, /api/locations): the cross-origin mutation check stays on every write.
+// NOT matched on consumer hosts: static files, images, the cached catalogue pages (/c/*,
+// /events/<slug>, /venues/*, /artists/*, /o/*, policies), /api/cron and the cached APIs.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|sw\\.js).*)"
+    {
+      source:
+        "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|sw\\.js|robots\\.txt|api/cron/).*)",
+      has: [{ type: "host", value: "(?:admin|partner|demo)\\..*" }]
+    },
+    "/",
+    "/events",
+    "/admin/:path*",
+    "/organiser/:path*",
+    "/promoter/:path*",
+    "/venue-portal/:path*",
+    "/staff/:path*",
+    "/memberships",
+    "/account/:path*",
+    "/bookings/:path*",
+    "/checkout/:path*",
+    "/events/:slug/book",
+    "/exclusive-access/:path*",
+    "/trips/:path*",
+    "/api/((?!cron/|events$|events/[^/]+$|locations$).*)"
   ]
 };
