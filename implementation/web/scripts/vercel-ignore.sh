@@ -13,6 +13,13 @@ set -u
 build() { echo "vercel-ignore: BUILD ($1)"; exit 1; }
 skip()  { echo "vercel-ignore: SKIP ($1)"; exit 0; }
 
+# district-app-research (demo.nightlifez.com) is linked to the same repo and only
+# duplicated every build, so it never builds from Git. If VERCEL_PROJECT_ID is
+# unset or anything else, fall through to the normal checks below.
+if [ "${VERCEL_PROJECT_ID:-}" = "prj_RZceCJ5Oul0xKXXhkxw5HHht4dPR" ]; then
+  skip "demo project builds disabled"
+fi
+
 git rev-parse --git-dir >/dev/null 2>&1 || build "no git metadata"
 
 # Prefer the last successfully deployed commit for this branch (provided by Vercel
