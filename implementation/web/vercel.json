@@ -3,6 +3,15 @@
   "installCommand": "unset npm_config_cache_dir; cd ../.. && npm ci",
   "buildCommand": "unset npm_config_cache_dir; npm run build",
   "regions": ["sin1"],
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true,
+      "feat/**": true,
+      "fix/**": true
+    }
+  },
+  "ignoreCommand": "bash scripts/vercel-ignore.sh",
   "crons": [{ "path": "/api/cron/expire-holds", "schedule": "*/5 * * * *" }],
   "functions": {
     "src/app/api/organiser/customers/export/route.ts": { "maxDuration": 60 },
