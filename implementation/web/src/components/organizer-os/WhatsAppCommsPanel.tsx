@@ -9,6 +9,7 @@ import {
   type Organization,
   type PulseEvent
 } from "@nightlifez/shared";
+import { WhatsAppOpsChecks, type WhatsAppOpsChecksData } from "./WhatsAppOpsChecks";
 
 export function WhatsAppCommsPanel({
   org,
@@ -23,6 +24,7 @@ export function WhatsAppCommsPanel({
   const [templates, setTemplates] = useState<CommunicationTemplateRecord[]>([]);
   const [consents, setConsents] = useState<CommunicationConsentRecord[]>([]);
   const [outbox, setOutbox] = useState<CommunicationOutboxRecord[]>([]);
+  const [whatsappChecks, setWhatsappChecks] = useState<WhatsAppOpsChecksData | null>(null);
 
   // Consent recording
   const [consentPhone, setConsentPhone] = useState("");
@@ -50,6 +52,8 @@ export function WhatsAppCommsPanel({
       setConsents(data.consents ?? []);
       setOutbox(data.outbox ?? []);
     }
+    const health = await fetch(`/api/organiser/whatsapp-health?organizationId=${encodeURIComponent(org.id)}`);
+    if (health.ok) setWhatsappChecks(await health.json());
   }, [org.id, templateId]);
 
   useEffect(() => {
@@ -228,6 +232,7 @@ export function WhatsAppCommsPanel({
             <button type="button" onClick={() => void handleProcessOutbox(true)} className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 text-xs font-bold text-[#d97706]">Retry Failed</button>
           </div>
         </div>
+        <WhatsAppOpsChecks data={whatsappChecks} />
         <div className="mt-3 space-y-2 text-xs">
           {outbox.length === 0 ? (
             <p className="text-[#5e6473]">No messages queued yet.</p>

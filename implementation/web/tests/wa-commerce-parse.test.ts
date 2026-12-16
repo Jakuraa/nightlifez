@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as copy from "../src/lib/waCommerce/copy.ts";
 import {
+  describeCartProblems,
   detectFaq,
   extractInboundMessages,
   extractUtr,
@@ -14,7 +15,8 @@ import {
   parseAge,
   parseCity,
   parseCommand,
-  parseGender
+  parseGender,
+  validateCartLines
 } from "../src/lib/waCommerce/parse.ts";
 import { commerceAllowlist, isCommerceAutomationEnabled, isCommerceContactAllowed } from "../src/lib/waCommerce/policy.ts";
 
@@ -183,4 +185,82 @@ test("webhook route verifies the signature on the raw body before parsing or sto
   assert.match(post, /status: 401/);
   assert.match(post, /status: 503/, "storage failure asks Meta to retry");
   assert.match(src, /export async function GET/, "GET verification preserved");
+});
+
+test("cart lines: nothing is dropped, nothing is defaulted, every bad line is named", () => {
+  const [m] = extractInboundMessages({
+    entry: [
+      {
+        changes: [
+          {
+            field: "messages",
+            value: {
+              messages: [
+                {
+                  id: "wamid.MIXED",
+                  from: "919800000001",
+                  type: "order",
+                  timestamp: "1",
+                  order: {
+                    catalog_id: "cat1",
+                    product_items: [
+                      { product_retailer_id: "ga", quantity: 2, item_price: 499, currency: "INR" },
+                      { product_retailer_id: "  ", quantity: 1, item_price: 499, currency: "INR" },
+                      { product_retailer_id: "vip", quantity: "2.5", item_price: 1500, currency: "INR" },
+                      { product_retailer_id: "ga", quantity: 1, item_price: "", currency: "INR" },
+                      { product_retailer_id: "ga", quantity: 1, item_price: 499 },
+                      "not-an-object"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  });
+  const items = m!.order!.items;
+  assert.equal(items.length, 6, "malformed lines are kept, not silently discarded");
+  assert.equal(items[1]!.retailerId, "", "blank retailer ID stays blank");
+  assert.ok(Number.isNaN(items[2]!.quantity), "fractional quantity is invalid");
+  assert.equal(items[3]!.itemPrice, null, "blank price is missing, not 0");
+  assert.equal(items[4]!.currency, null, "missing currency is not assumed INR");
+
+  const problems = validateCartLines(items);
+  assert.deepEqual(
+    problems.map((p) => [p.line, p.problem]),
+    [
+      [2, "MISSING_RETAILER_ID"],
+      [3, "INVALID_QUANTITY"],
+      [4, "MISSING_OR_INVALID_PRICE"],
+      [5, "CURRENCY_NOT_INR"],
+      [6, "MISSING_RETAILER_ID"],
+      [6, "INVALID_QUANTITY"],
+      [6, "MISSING_OR_INVALID_PRICE"],
+      [6, "CURRENCY_NOT_INR"]
+    ]
+  );
+  assert.match(describeCartProblems(problems), /line 3 \(vip\): INVALID_QUANTITY/);
+  assert.deepEqual(validateCartLines([items[0]!]), [], "a clean line passes");
+
+  const odd = validateCartLines([
+    { retailerId: "ga", quantity: 0, itemPrice: 499, currency: "INR" },
+    { retailerId: "ga", quantity: 11, itemPrice: 499, currency: "INR" },
+    { retailerId: "ga", quantity: 1, itemPrice: Number.POSITIVE_INFINITY, currency: "INR" },
+    { retailerId: "ga", quantity: 1, itemPrice: 499, currency: "USD" }
+  ]);
+  assert.deepEqual(odd.map((p) => p.problem), ["INVALID_QUANTITY", "INVALID_QUANTITY", "MISSING_OR_INVALID_PRICE", "CURRENCY_NOT_INR"]);
+});
+
+test("delivery outcomes: only an explicit 4xx is a definite rejection", async () => {
+  const { classifyProviderResponse } = await import("../src/lib/outboxRecovery.ts");
+  assert.equal(classifyProviderResponse(200, { messages: [{ id: "wamid.1" }] }), "ACCEPTED");
+  assert.equal(classifyProviderResponse(200, {}), "UNCERTAIN", "2xx without a message ID");
+  assert.equal(classifyProviderResponse(400, { error: { code: 131009 } }), "REJECTED");
+  assert.equal(classifyProviderResponse(429, { error: { code: 130429 } }), "REJECTED");
+  assert.equal(classifyProviderResponse(400, null), "UNCERTAIN", "4xx without Meta's error body");
+  assert.equal(classifyProviderResponse(408, { error: {} }), "UNCERTAIN", "request timeout");
+  assert.equal(classifyProviderResponse(500, { error: { code: 131000 } }), "UNCERTAIN");
+  assert.equal(classifyProviderResponse(null, null), "UNCERTAIN", "no response at all");
 });

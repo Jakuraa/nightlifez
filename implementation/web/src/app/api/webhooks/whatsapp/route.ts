@@ -6,6 +6,18 @@ import {
 } from "@/lib/crmCommsService";
 import { ingestCommerceWebhook, processInboundForContacts } from "@/lib/waCommerce/service";
 
+/**
+ * Run work after the response is sent (Next.js after(): waitUntil on Vercel and Cloudflare).
+ * Outside a Next request scope (tests, scripts) after() throws, so the work runs inline instead.
+ */
+async function runAfterResponse(task: () => Promise<unknown>): Promise<void> {
+  try {
+    after(() => task().then(() => undefined));
+  } catch {
+    await task();
+  }
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get("hub.mode");
@@ -53,7 +65,7 @@ export async function POST(request: Request) {
   if (commerce.contactKeys.length > 0) {
     const keys = commerce.contactKeys;
     // The cron sweep picks these up if this background step does not finish.
-    after(() => processInboundForContacts(keys).then(() => undefined));
+    await runAfterResponse(() => processInboundForContacts(keys));
   }
 
   return NextResponse.json({

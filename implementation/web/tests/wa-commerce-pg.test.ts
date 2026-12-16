@@ -20,6 +20,7 @@ import { processDuePassDeliveries, setPassRendererForTests } from "../src/lib/pa
 import { loadBookingForPasses } from "../src/lib/passPdfService.ts";
 import { decidePaymentClaim } from "../src/lib/paymentInboxService.ts";
 import { upsertCatalogMapping } from "../src/lib/waCommerce/catalogMapping.ts";
+import { getWhatsAppOperationalChecks } from "../src/lib/waCommerce/opsChecks.ts";
 import {
   dispatchSessionMessage,
   ingestCommerceWebhook,
@@ -70,6 +71,7 @@ function installGraphStub() {
   const sent: Sent[] = [];
   let media = 0;
   let failTemplates = false;
+  let failTexts: null | "error500" | "reject" = null;
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -82,6 +84,12 @@ function installGraphStub() {
     if (body.type === "template" && failTemplates) {
       // A definite rejection (4xx): retried safely. Ambiguous outcomes are covered in pass-fulfilment-pg.
       return Response.json({ error: { code: 131009, message: "(#131009) Parameter value is not valid" } }, { status: 400 });
+    }
+    if (body.type === "text" && failTexts === "error500") {
+      return Response.json({ error: { code: 131000, message: "Something went wrong" } }, { status: 500 });
+    }
+    if (body.type === "text" && failTexts === "reject") {
+      return Response.json({ error: { code: 131047, message: "Re-engagement message" } }, { status: 400 });
     }
     sent.push({
       to: body.to ?? null,
@@ -97,6 +105,9 @@ function installGraphStub() {
     mediaCount: () => media,
     setFailTemplates: (v: boolean) => {
       failTemplates = v;
+    },
+    setFailTexts: (v: null | "error500" | "reject") => {
+      failTexts = v;
     },
     restore: () => {
       globalThis.fetch = realFetch;
@@ -715,6 +726,173 @@ test(
         assert.ok(sweep.inboxContacts >= 1);
         assert.equal((await checkoutOf(c)).state, "COLLECTING_AGE");
         assert.equal(graph.sent.length, before + 1);
+      });
+
+      await t.test("a cart with any malformed line is refused whole, naming every bad line", async () => {
+        const c = contact("Malformed");
+        const before = (await pool.query("SELECT remaining_quota FROM ticket_tiers WHERE id = $1", [ga!.id])).rows[0].remaining_quota;
+        const { replies } = await say(c, {
+          type: "order",
+          order: {
+            catalog_id: CATALOG,
+            product_items: [
+              { product_retailer_id: "ga", quantity: 1, item_price: 499, currency: "INR" },
+              { product_retailer_id: "", quantity: 1, item_price: 499, currency: "INR" },
+              { product_retailer_id: "vip", quantity: 1, item_price: "", currency: "INR" },
+              { product_retailer_id: "ga", quantity: "1.5", item_price: 499, currency: "INR" }
+            ]
+          }
+        });
+        const row = await checkoutOf(c);
+        assert.equal(row.state, "CANCELLED");
+        assert.match(row.close_reason, /^MALFORMED_CART: Cart refused, 3 problem\(s\)/);
+        assert.match(row.close_reason, /line 2: MISSING_RETAILER_ID/);
+        assert.match(row.close_reason, /line 3 \(vip\): MISSING_OR_INVALID_PRICE/);
+        assert.match(row.close_reason, /line 4 \(ga\): INVALID_QUANTITY/);
+        assert.equal(row.booking_id, null, "the valid line was not booked on its own");
+        assert.equal((row.items_json as unknown[]).length, 4, "every submitted line is kept on record");
+        assert.match(replies.join("\n"), /none of it was booked/);
+        const after = (await pool.query("SELECT remaining_quota FROM ticket_tiers WHERE id = $1", [ga!.id])).rows[0].remaining_quota;
+        assert.equal(after, before, "no stock held");
+      });
+
+      await t.test("a cart line without an explicit currency is refused (never assumed INR)", async () => {
+        const c = contact("NoCurrency");
+        await say(c, {
+          type: "order",
+          order: {
+            catalog_id: CATALOG,
+            product_items: [
+              { product_retailer_id: "ga", quantity: 1, item_price: 499, currency: "INR" },
+              { product_retailer_id: "ga", quantity: 1, item_price: 499 }
+            ]
+          }
+        });
+        const row = await checkoutOf(c);
+        assert.equal(row.state, "CANCELLED");
+        assert.match(row.close_reason, /^CURRENCY: .*line 2 \(ga\): CURRENCY_NOT_INR/);
+        assert.equal(row.booking_id, null);
+      });
+
+      await t.test("an ambiguous reply send is UNCERTAIN and never resent; a rejected one is retried", async () => {
+        const c = contact("ReplyAmbiguous");
+        graph.setFailTexts("error500");
+        try {
+          await say(c, order([["ga", 1, 499]]));
+        } finally {
+          graph.setFailTexts(null);
+        }
+        const [row] = (await pool.query("SELECT * FROM communication_outbox WHERE recipient_user_id = $1 AND message_kind = 'SESSION_TEXT'", [c.userId])).rows;
+        assert.equal(row.status, "UNCERTAIN");
+        assert.ok(row.provider_attempted_at, "attempt recorded before calling Meta");
+        await pool.query("UPDATE communication_outbox SET created_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [row.id]);
+        const before = graph.sent.length;
+        await runCommerceSweep();
+        assert.equal(graph.sent.length, before, "no automatic resend of a reply Meta may have delivered");
+        assert.equal((await dispatchSessionMessage(String(row.id))).status, "SKIPPED");
+
+        const r = contact("ReplyRejected");
+        graph.setFailTexts("reject");
+        try {
+          await say(r, order([["ga", 1, 499]]));
+        } finally {
+          graph.setFailTexts(null);
+        }
+        const [rej] = (await pool.query("SELECT * FROM communication_outbox WHERE recipient_user_id = $1 AND message_kind = 'SESSION_TEXT'", [r.userId])).rows;
+        assert.equal(rej.status, "FAILED");
+        assert.match(String(rej.failure_reason), /Meta HTTP 400/);
+        await pool.query("UPDATE communication_outbox SET created_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [rej.id]);
+        await runCommerceSweep();
+        const [retried] = (await pool.query("SELECT status FROM communication_outbox WHERE id = $1", [rej.id])).rows;
+        assert.equal(retried.status, "SENT");
+      });
+
+      await t.test("kill switch: turning automation off stops queued replies, new processing and sweep sends", async () => {
+        const c = contact("KillSwitch");
+        await say(c, text("hi"));
+        // A reply that was queued but not yet sent when the switch went off.
+        await pool.query(
+          `INSERT INTO communication_outbox (id, organization_id, recipient_phone, recipient_user_id, recipient_name, purpose, rendered_body,
+             variables_json, idempotency_key, status, provider, message_kind)
+           VALUES ($1,$2,$3,$4,'x','TRANSACTIONAL','queued reply','{}'::jsonb,$5,'QUEUED','whatsapp','SESSION_TEXT'),
+                  ($6,$2,$3,$4,'x','TRANSACTIONAL','queued reply 2','{}'::jsonb,$7,'QUEUED','whatsapp','SESSION_TEXT')`,
+          [`out_k1${RUN}`, ORG_ID, c.phone, c.userId, `test-kill-1-${RUN}`, `out_k2${RUN}`, `test-kill-2-${RUN}`]
+        );
+        const before = graph.sent.length;
+        process.env.WHATSAPP_COMMERCE_AUTOMATION_ENABLED = "false";
+        try {
+          const r = await dispatchSessionMessage(`out_k1${RUN}`);
+          assert.equal(r.status, "SUPPRESSED");
+          assert.match(String(r.reason), /automation is switched off/);
+
+          // Stored before the switch went off, processed after: nothing happens.
+          await pool.query(
+            `INSERT INTO whatsapp_inbound_messages (wa_message_id, contact_key, from_user_id, from_phone, message_type, wa_timestamp, message_json)
+             VALUES ($1,$2,$2,$3,'order',NOW(),$4::jsonb)`,
+            [`wamid.KILL${RUN}`, c.userId, c.phone, JSON.stringify({ type: "order", text: null, order: { catalogId: CATALOG, text: null, items: [{ retailerId: "ga", quantity: 1, itemPrice: 499, currency: "INR" }] } })]
+          );
+          const processed = await processInboundForContacts([c.userId]);
+          assert.equal(processed.processed, 0);
+          assert.equal(await checkoutOf(c), undefined, "no checkout created while off");
+
+          const sweep = await runCommerceSweep();
+          assert.ok(sweep.suppressed >= 1);
+          const [k2] = (await pool.query("SELECT status, failure_reason FROM communication_outbox WHERE id = $1", [`out_k2${RUN}`])).rows;
+          assert.equal(k2.status, "SUPPRESSED");
+          assert.equal(graph.sent.length, before, "nothing sent while off");
+        } finally {
+          process.env.WHATSAPP_COMMERCE_AUTOMATION_ENABLED = "true";
+        }
+        // Turned back on an hour later: the old message is not answered late; it is flagged for a person.
+        await pool.query("UPDATE whatsapp_inbound_messages SET received_at = NOW() - INTERVAL '2 hours' WHERE wa_message_id = $1", [`wamid.KILL${RUN}`]);
+        const resumed = await runCommerceSweep();
+        assert.ok(resumed.stale >= 1);
+        const [stale] = (await pool.query("SELECT status, needs_human FROM whatsapp_inbound_messages WHERE wa_message_id = $1", [`wamid.KILL${RUN}`])).rows;
+        assert.deepEqual([stale.status, stale.needs_human], ["STALE", true]);
+        assert.equal(graph.sent.length, before);
+      });
+
+      await t.test("operational checks surface unmapped products, refused carts, backlog and delivery problems", async () => {
+        const all = await getWhatsAppOperationalChecks(null);
+        const by = Object.fromEntries(all.checks.map((c) => [c.key, c]));
+        assert.deepEqual(Object.keys(by).sort(), [
+          "DOCUMENT_TEMPLATE",
+          "FAILED_DOCUMENT_DELIVERY",
+          "INBOUND_BACKLOG",
+          "PAYMENT_VERIFICATION",
+          "STUCK_PDF_DELIVERY",
+          "UNMAPPED_PRODUCT"
+        ]);
+        assert.equal(by.UNMAPPED_PRODUCT!.status, "CRITICAL");
+        assert.ok(by.UNMAPPED_PRODUCT!.samples.some((x) => x.includes(`nope-${RUN}`)), "names the missing retailer ID");
+        assert.equal(by.INBOUND_BACKLOG!.status, "CRITICAL", "the STALE message is visible");
+        assert.equal(by.DOCUMENT_TEMPLATE!.status, "OK");
+        assert.equal(by.FAILED_DOCUMENT_DELIVERY!.status, "CRITICAL", "the STOP customer's suppressed pass is visible");
+        assert.equal(all.status, "CRITICAL");
+
+        // A pass stuck in flight shows up as stuck delivery for that organisation.
+        const stuck = await pool.query(
+          `UPDATE communication_outbox SET status = 'UNCERTAIN' WHERE id = (
+             SELECT id FROM communication_outbox WHERE organization_id = $1 AND message_kind = 'PASS_DOCUMENT' AND status = 'SENT' LIMIT 1)
+           RETURNING id`,
+          [ORG_ID]
+        );
+        const mine = await getWhatsAppOperationalChecks(ORG_ID);
+        const stuckCheck = mine.checks.find((c) => c.key === "STUCK_PDF_DELIVERY")!;
+        assert.equal(stuckCheck.status, "CRITICAL");
+        assert.ok(stuckCheck.samples.includes(`UNCERTAIN ${stuck.rows[0].id}`));
+        assert.equal(mine.checks.find((c) => c.key === "UNMAPPED_PRODUCT")!.status, "CRITICAL", "the organisation maps products in that catalog");
+        const other = await getWhatsAppOperationalChecks("org-unrelated-to-this-catalog");
+        assert.equal(other.checks.find((c) => c.key === "UNMAPPED_PRODUCT")!.status, "OK", "other organisations don't see it");
+        assert.equal(other.checks.find((c) => c.key === "STUCK_PDF_DELIVERY")!.status, "OK");
+
+        delete process.env.WHATSAPP_PASS_TEMPLATE_NAME;
+        try {
+          const noTemplate = await getWhatsAppOperationalChecks(ORG_ID);
+          assert.equal(noTemplate.checks.find((c) => c.key === "DOCUMENT_TEMPLATE")!.status, "CRITICAL");
+        } finally {
+          process.env.WHATSAPP_PASS_TEMPLATE_NAME = "pass_delivery_test";
+        }
       });
 
       await t.test("only the backend changes payment state: no customer message can confirm a booking", async () => {

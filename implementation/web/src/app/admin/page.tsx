@@ -23,6 +23,7 @@ import {
   type Venue
 } from "@nightlifez/shared";
 import { AdminHeader } from "@/components/AdminHeader";
+import { WhatsAppOpsChecks, type WhatsAppOpsChecksData } from "@/components/organizer-os/WhatsAppOpsChecks";
 
 interface AdminOverview {
   kpis: {
@@ -65,6 +66,7 @@ interface OpsSnapshot {
   pendingUpiCount: number;
   suspiciousCommissionsCount: number;
   recentEvents: { id: string; category: string; severity: string; message: string; createdAt: string }[];
+  whatsapp?: WhatsAppOpsChecksData;
 }
 
 export default function AdminConsolePage() {
@@ -330,6 +332,7 @@ export default function AdminConsolePage() {
                         </div>
                       ))}
                     </div>
+                    <WhatsAppOpsChecks data={ops.whatsapp ?? null} />
                     {ops.recentEvents && ops.recentEvents.length > 0 ? (
                       <div className="mt-3 space-y-1.5 text-xs">
                         {ops.recentEvents.slice(0, 6).map((a) => (
