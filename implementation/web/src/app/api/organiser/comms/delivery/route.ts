@@ -3,6 +3,7 @@ import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { listDeliveryIssues, resolveUncertainDelivery } from "@/lib/outboxRecovery";
 import { PASS_DELIVERY_MAX_ATTEMPTS } from "@/lib/passDeliveryService";
+import { onPassDeliveryOutcome } from "@/lib/waCommerce/checkoutSync";
 
 /** GET /api/organiser/comms/delivery?organizationId=… — WhatsApp deliveries that need attention. */
 export async function GET(request: Request) {
@@ -36,6 +37,9 @@ export async function POST(request: Request) {
       { id: session.user!.id, email: session.user!.email },
       PASS_DELIVERY_MAX_ATTEMPTS
     );
+    if (resolution === "MARK_DELIVERED" && resolved.messageKind === "PASS_DOCUMENT" && resolved.bookingId) {
+      await onPassDeliveryOutcome(resolved.bookingId, resolved.id, "SENT");
+    }
     return NextResponse.json({ resolved });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Could not resolve the delivery" }, { status: 400 });

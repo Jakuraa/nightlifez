@@ -18,6 +18,7 @@ export interface CatalogMapping {
 }
 
 const ID = /^[A-Za-z0-9._:-]{1,100}$/;
+const META_ID = /^[^\p{C}]{1,100}$/u;
 
 function toMapping(r: Record<string, unknown>): CatalogMapping {
   return {
@@ -59,7 +60,12 @@ export async function upsertCatalogMapping(
     tierId: s("tierId"),
     active: b.active === undefined ? true : b.active === true
   };
-  for (const k of ["catalogId", "productRetailerId", "eventId", "tierId"] as const) {
+  // Catalog and retailer IDs come from Meta Commerce Manager (content IDs may contain spaces and
+  // punctuation); they are matched exactly as Meta sends them. Event and tier IDs are our own.
+  for (const k of ["catalogId", "productRetailerId"] as const) {
+    if (!META_ID.test(input[k])) throw new Error(`${k} is required (up to 100 visible characters, exactly as in Commerce Manager).`);
+  }
+  for (const k of ["eventId", "tierId"] as const) {
     if (!ID.test(input[k])) throw new Error(`${k} is required (letters, digits, . _ : - only).`);
   }
   const event = (await pool.query("SELECT id, organization_id FROM events WHERE id = $1", [input.eventId])).rows[0];

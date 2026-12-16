@@ -55,6 +55,47 @@ function messageText(m: Obj, type: string): string | null {
 }
 
 /** Customer messages from a signed `messages` webhook payload. Status updates are ignored here. */
+/** Whole positive numbers only (number or digit string); anything else is NaN (invalid). */
+function strictQuantity(v: unknown): number {
+  if (typeof v === "number") return Number.isInteger(v) ? v : Number.NaN;
+  if (typeof v === "string" && /^\s*\d{1,6}\s*$/.test(v)) return Number(v);
+  return Number.NaN;
+}
+
+/** A finite, non-negative amount (number or decimal string); missing or blank is null. */
+function strictPrice(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+  if (typeof v === "string" && /^\s*\d{1,9}(\.\d{1,2})?\s*$/.test(v)) return Number(v);
+  return null;
+}
+
+export interface CartLineProblem {
+  /** 1-based position in the submitted cart. */
+  line: number;
+  retailerId: string;
+  problem: "MISSING_RETAILER_ID" | "INVALID_QUANTITY" | "MISSING_OR_INVALID_PRICE" | "CURRENCY_NOT_INR";
+}
+
+/**
+ * Structural checks on every submitted line. Any problem rejects the whole cart: nothing is
+ * dropped, guessed or defaulted (a missing currency is not assumed to be INR).
+ */
+export function validateCartLines(items: CartLine[]): CartLineProblem[] {
+  const problems: CartLineProblem[] = [];
+  items.forEach((it, i) => {
+    const base = { line: i + 1, retailerId: it.retailerId };
+    if (!it.retailerId) problems.push({ ...base, problem: "MISSING_RETAILER_ID" });
+    if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > 10) problems.push({ ...base, problem: "INVALID_QUANTITY" });
+    if (it.itemPrice === null || !Number.isFinite(it.itemPrice)) problems.push({ ...base, problem: "MISSING_OR_INVALID_PRICE" });
+    if (it.currency !== "INR") problems.push({ ...base, problem: "CURRENCY_NOT_INR" });
+  });
+  return problems;
+}
+
+export function describeCartProblems(problems: CartLineProblem[]): string {
+  return problems.map((p) => `line ${p.line}${p.retailerId ? ` (${p.retailerId})` : ""}: ${p.problem}`).join("; ");
+}
+
 export function extractInboundMessages(payload: unknown): InboundWaMessage[] {
   const out: InboundWaMessage[] = [];
   for (const entry of (asObj(payload)?.entry as unknown[]) ?? []) {
@@ -84,13 +125,15 @@ export function extractInboundMessages(payload: unknown): InboundWaMessage[] {
           order = {
             catalogId: asStr(o?.catalog_id),
             text: asStr(o?.text),
-            items: (((o?.product_items as unknown[]) ?? []).map(asObj).filter(Boolean) as Obj[]).map((it) => {
-              const price = Number(it.item_price);
+            // Every submitted line is kept, malformed or not: validateCartLines refuses the whole
+            // cart rather than silently dropping a line the customer thinks they ordered.
+            items: (Array.isArray(o?.product_items) ? (o!.product_items as unknown[]) : []).map((raw) => {
+              const it = asObj(raw) ?? {};
               return {
-                retailerId: asStr(it.product_retailer_id) ?? "",
-                quantity: Number(it.quantity),
-                itemPrice: Number.isFinite(price) ? price : null,
-                currency: asStr(it.currency)?.toUpperCase() ?? null
+                retailerId: (asStr(it.product_retailer_id) ?? "").trim(),
+                quantity: strictQuantity(it.quantity),
+                itemPrice: strictPrice(it.item_price),
+                currency: asStr(it.currency)?.trim().toUpperCase() || null
               };
             })
           };

@@ -34,12 +34,14 @@ import { getWhatsAppMessagingConfig } from "../crmCommsService.ts";
 import { getPool } from "../db.ts";
 import { recordOpsEvent } from "../opsService.ts";
 import { createUpiClaimToken, getPublicOrganiserPaymentInfo, submitAttendeeUpiClaim } from "../organiserPaymentService.ts";
+import { classifyProviderResponse, markProviderAttempt, outboxCallbackData, UNCERTAIN_REASON } from "../outboxRecovery.ts";
 import { loadBookingForPasses } from "../passPdfService.ts";
 import { formatPassDateTime } from "../pdf/passDocument.ts";
 import { cancelDemoBooking, createDemoBooking, getEventDetail } from "../repository.ts";
 import { isProductionRuntime } from "../runtimeEnv.ts";
 import * as copy from "./copy.ts";
 import {
+  describeCartProblems,
   detectFaq,
   extractInboundMessages,
   extractUtr,
@@ -50,6 +52,7 @@ import {
   parseCity,
   parseCommand,
   parseGender,
+  validateCartLines,
   type CartLine,
   type FaqIntent,
   type InboundWaMessage
@@ -208,7 +211,8 @@ export async function processInboundForContacts(contactKeys: string[]): Promise<
 
 export async function processContactInbox(contactKey: string): Promise<{ processed: number; failed: number }> {
   const pool = getPool();
-  if (!pool) return { processed: 0, failed: 0 };
+  // Switched off mid-flight: stored messages stay PENDING (the sweep marks them STALE after an hour).
+  if (!pool || !isCommerceAutomationEnabled()) return { processed: 0, failed: 0 };
   await ensureSchemaBootstrapped(pool);
   const client = await pool.connect();
   const toDispatch: string[] = [];
@@ -448,7 +452,7 @@ interface CartOk {
 }
 interface CartRejected {
   ok: false;
-  code: "MAPPING_MISSING" | "EVENT_UNAVAILABLE" | "TIER_UNAVAILABLE" | "PRICE_MISMATCH" | "MIXED_EVENTS" | "QUANTITY" | "SOLD_OUT" | "CURRENCY" | "EMPTY_CART" | "PAYMENT_UNAVAILABLE";
+  code: "MALFORMED_CART" | "MAPPING_MISSING" | "EVENT_UNAVAILABLE" | "TIER_UNAVAILABLE" | "PRICE_MISMATCH" | "MIXED_EVENTS" | "QUANTITY" | "SOLD_OUT" | "CURRENCY" | "EMPTY_CART" | "PAYMENT_UNAVAILABLE";
   /** Exact, staff-facing explanation (ops events, checkout close_reason). */
   detail: string;
   customer: Parameters<typeof copy.cartRejected>[0];
@@ -476,10 +480,19 @@ export async function validateCart(order: NonNullable<InboundWaMessage["order"]>
     customerDetail?: string
   ): CartRejected => ({ ok: false, code, detail, customer, needsHuman, customerDetail });
 
-  const items = order.items.filter((i) => i.retailerId);
+  const items = order.items;
   if (items.length === 0) return reject("EMPTY_CART", "Cart has no products.", "UNAVAILABLE", false);
-  const badCurrency = items.find((i) => i.currency && i.currency !== "INR");
-  if (badCurrency) return reject("CURRENCY", `Cart currency ${badCurrency.currency} for ${badCurrency.retailerId}; only INR is supported.`, "CURRENCY", true);
+  // Every line must be well formed, or the whole cart is refused: no line is dropped or defaulted.
+  const problems = validateCartLines(items);
+  if (problems.length > 0) {
+    const onlyCurrency = problems.every((p) => p.problem === "CURRENCY_NOT_INR");
+    return reject(
+      onlyCurrency ? "CURRENCY" : "MALFORMED_CART",
+      `Cart refused, ${problems.length} problem(s): ${describeCartProblems(problems)}. Only explicit INR prices are accepted.`,
+      onlyCurrency ? "CURRENCY" : "MALFORMED",
+      true
+    );
+  }
   if (!order.catalogId) return reject("MAPPING_MISSING", "Cart has no catalog_id.", "UNAVAILABLE", true);
 
   const pool = getPool()!;
@@ -519,9 +532,6 @@ export async function validateCart(order: NonNullable<InboundWaMessage["order"]>
   const qtyByTier = new Map<string, { quantity: number; retailerIds: string[]; lines: CartLine[] }>();
   for (const item of items) {
     const tierId = String(byRetailer.get(item.retailerId)!.tier_id);
-    if (!Number.isInteger(item.quantity) || item.quantity < 1) {
-      return reject("QUANTITY", `Invalid quantity ${item.quantity} for ${item.retailerId}.`, "QUANTITY", false);
-    }
     const agg = qtyByTier.get(tierId) ?? { quantity: 0, retailerIds: [], lines: [] };
     agg.quantity += item.quantity;
     agg.retailerIds.push(item.retailerId);
@@ -1109,7 +1119,7 @@ function metaErrorSummary(status: number, body: unknown): string {
 }
 
 export interface SessionDispatchResult {
-  status: "SENT" | "SIMULATED_SANDBOX" | "FAILED" | "SUPPRESSED" | "SKIPPED";
+  status: "SENT" | "SIMULATED_SANDBOX" | "FAILED" | "SUPPRESSED" | "SKIPPED" | "UNCERTAIN";
   reason: string | null;
 }
 
@@ -1123,7 +1133,8 @@ export async function dispatchSessionMessage(outboxId: string): Promise<SessionD
   const claimed = (
     await pool.query(
       `UPDATE communication_outbox
-          SET status = 'SENDING', attempt_count = attempt_count + 1, failure_reason = NULL
+          SET status = 'SENDING', attempt_count = attempt_count + 1, failure_reason = NULL,
+              send_started_at = NOW(), provider_attempted_at = NULL
         WHERE id = $1 AND message_kind = $2
           AND (status = 'QUEUED' OR (status = 'FAILED' AND attempt_count < $3))
         RETURNING id, recipient_phone, recipient_user_id, rendered_body, attempt_count`,
@@ -1143,6 +1154,10 @@ export async function dispatchSessionMessage(outboxId: string): Promise<SessionD
     return { status, reason };
   };
 
+  // The master switch is checked again at send time: turning it off stops queued replies too.
+  if (!isCommerceAutomationEnabled()) {
+    return finish("SUPPRESSED", "Not sent: WhatsApp checkout automation is switched off (WHATSAPP_COMMERCE_AUTOMATION_ENABLED).");
+  }
   const phone = claimed.recipient_phone ? String(claimed.recipient_phone) : null;
   const userId = claimed.recipient_user_id ? String(claimed.recipient_user_id) : null;
   if (!isCommerceContactAllowed({ userId, phone })) {
@@ -1164,6 +1179,17 @@ export async function dispatchSessionMessage(outboxId: string): Promise<SessionD
     if (isProductionRuntime()) return finish("FAILED", "WhatsApp Cloud API is not configured.");
     return finish("SIMULATED_SANDBOX", null, `mock_wa_${crypto.randomUUID().slice(0, 10)}`, "sandbox_mock");
   }
+
+  // From here Meta may deliver the reply: record the attempt first, or don't send.
+  try {
+    await markProviderAttempt(outboxId);
+  } catch (err) {
+    return finish("FAILED", `Not sent: could not record the send attempt (${err instanceof Error ? err.message.slice(0, 120) : "unknown"}).`).catch(
+      () => ({ status: "FAILED" as const, reason: "Not sent: database unavailable." })
+    );
+  }
+  let httpStatus: number | null = null;
+  let body: unknown = null;
   try {
     const res = await fetch(`https://graph.facebook.com/${cfg.apiVersion}/${cfg.phoneNumberId}/messages`, {
       method: "POST",
@@ -1173,15 +1199,36 @@ export async function dispatchSessionMessage(outboxId: string): Promise<SessionD
         recipient_type: "individual",
         ...(phone ? { to: phone.replace(/^\+/, "") } : { recipient: userId }),
         type: "text",
+        biz_opaque_callback_data: outboxCallbackData(outboxId),
         text: { preview_url: false, body: String(claimed.rendered_body).slice(0, 4096) }
       })
     });
-    const body = (await res.json().catch(() => null)) as { messages?: Array<{ id?: string }> } | null;
-    const id = body?.messages?.[0]?.id;
-    if (!res.ok || !id) return finish("FAILED", `Text send failed (${metaErrorSummary(res.status, body)})`);
-    return finish("SENT", null, id);
+    httpStatus = res.status;
+    body = await res.json().catch(() => null);
   } catch (err) {
-    return finish("FAILED", `Text send error: ${err instanceof Error ? err.message.slice(0, 140) : "unknown"}`);
+    return finishUncertain(`No answer from WhatsApp (${err instanceof Error ? err.message.slice(0, 120) : "unknown"}). ${UNCERTAIN_REASON}`);
+  }
+  const outcome = classifyProviderResponse(httpStatus, body);
+  if (outcome === "REJECTED") return finish("FAILED", `Text send failed (${metaErrorSummary(httpStatus ?? 0, body)})`);
+  if (outcome === "UNCERTAIN") return finishUncertain(`Text send outcome unknown (${metaErrorSummary(httpStatus ?? 0, body)}). ${UNCERTAIN_REASON}`);
+  const id = String((body as { messages: Array<{ id: string }> }).messages[0]!.id);
+  try {
+    return await finish("SENT", null, id);
+  } catch (err) {
+    // Accepted but not recorded: never FAILED (that would resend). The stale sweep makes it UNCERTAIN and
+    // Meta's status webhook settles it via the callback data.
+    console.error(`[wa-checkout] reply accepted by WhatsApp but not recorded: outbox=${outboxId} message=${id}`);
+    return { status: "UNCERTAIN", reason: `Accepted by WhatsApp (${id}) but not recorded: ${err instanceof Error ? err.message.slice(0, 120) : "unknown"}` };
+  }
+
+  async function finishUncertain(reason: string): Promise<SessionDispatchResult> {
+    await recordOpsEvent({
+      category: "WEBHOOK_BACKLOG",
+      severity: "WARN",
+      message: "WhatsApp checkout reply outcome unknown; not resent",
+      metadata: { outboxId }
+    }).catch(() => {});
+    return finish("UNCERTAIN", reason);
   }
 }
 
@@ -1189,11 +1236,28 @@ export async function dispatchSessionMessage(outboxId: string): Promise<SessionD
 // 4. Cron safety net
 // ---------------------------------------------------------------------------
 
-export async function runCommerceSweep(): Promise<{ inboxContacts: number; replies: number; expired: number }> {
-  if (!isCommerceAutomationEnabled()) return { inboxContacts: 0, replies: 0, expired: 0 };
+export async function runCommerceSweep(): Promise<{ inboxContacts: number; replies: number; expired: number; suppressed: number; stale: number }> {
   const pool = getPool();
-  if (!pool) return { inboxContacts: 0, replies: 0, expired: 0 };
+  if (!pool) return { inboxContacts: 0, replies: 0, expired: 0, suppressed: 0, stale: 0 };
   await ensureSchemaBootstrapped(pool);
+  if (!isCommerceAutomationEnabled()) {
+    // Switched off: queued checkout replies are suppressed (visible), never sent later by surprise.
+    const off = await pool.query(
+      `UPDATE communication_outbox
+          SET status = 'SUPPRESSED', next_retry_at = NULL,
+              failure_reason = 'Not sent: WhatsApp checkout automation is switched off (WHATSAPP_COMMERCE_AUTOMATION_ENABLED).'
+        WHERE message_kind = $1 AND status IN ('QUEUED','FAILED')`,
+      [SESSION_TEXT_KIND]
+    );
+    return { inboxContacts: 0, replies: 0, expired: 0, suppressed: off.rowCount ?? 0, stale: 0 };
+  }
+  // Messages that waited over an hour (automation was off, or processing kept failing) are not
+  // answered late: they are marked STALE for a person to follow up.
+  const stale = await pool.query(
+    `UPDATE whatsapp_inbound_messages SET status = 'STALE', needs_human = TRUE,
+            outcome = COALESCE(outcome, 'Not processed within an hour; not answered automatically.')
+      WHERE status = 'PENDING' AND received_at < NOW() - INTERVAL '1 hour'`
+  );
   const contacts = (
     await pool.query(
       `SELECT DISTINCT contact_key FROM whatsapp_inbound_messages
@@ -1220,7 +1284,7 @@ export async function runCommerceSweep(): Promise<{ inboxContacts: number; repli
         AND (state IN ('CART_RECEIVED','COLLECTING_AGE','COLLECTING_GENDER','COLLECTING_CITY','READY_FOR_PAYMENT')
              OR (state = 'AWAITING_PAYMENT' AND payment_claimed_at IS NULL))`
   );
-  return { inboxContacts: contacts.length, replies: replyIds.length, expired: expired.rowCount ?? 0 };
+  return { inboxContacts: contacts.length, replies: replyIds.length, expired: expired.rowCount ?? 0, suppressed: 0, stale: stale.rowCount ?? 0 };
 }
 
 /** For staff tooling and tests: the checkout state of a WhatsApp customer. */

@@ -133,7 +133,7 @@ export function resumed(): string {
   return "You'll get order updates here again.";
 }
 
-export function cartRejected(reason: "UNAVAILABLE" | "PRICE_CHANGED" | "MIXED_EVENTS" | "QUANTITY" | "SOLD_OUT" | "CURRENCY" | "PAYMENT_UNAVAILABLE", detail?: string): string {
+export function cartRejected(reason: "MALFORMED" | "UNAVAILABLE" | "PRICE_CHANGED" | "MIXED_EVENTS" | "QUANTITY" | "SOLD_OUT" | "CURRENCY" | "PAYMENT_UNAVAILABLE", detail?: string): string {
   switch (reason) {
     case "PRICE_CHANGED":
       return "The price of an item in your cart has changed, so we can't book it as sent. A team member will update the catalog and reply here.";
@@ -143,6 +143,8 @@ export function cartRejected(reason: "UNAVAILABLE" | "PRICE_CHANGED" | "MIXED_EV
       return `That quantity isn't allowed for this pass${detail ? ` (${detail})` : ""}. Please send the cart again with fewer passes.`;
     case "SOLD_OUT":
       return `Sorry, not enough passes are left${detail ? ` for ${detail}` : ""}. Please send the cart again with a smaller quantity or another pass.`;
+    case "MALFORMED":
+      return "We couldn't read every item in this cart, so none of it was booked. Please send the cart again from the catalog; a team member has been told.";
     case "CURRENCY":
       return "This cart can't be booked as sent. A team member will check the catalog and reply here.";
     case "PAYMENT_UNAVAILABLE":
