@@ -7,6 +7,14 @@ import { getMemoryStore } from "./memoryStore.ts";
 import { recordOpsEvent } from "./opsService.ts";
 import { loadBookingForPasses, passPdfFileName, renderBookingPassesPdf } from "./passPdfService.ts";
 import { isProductionRuntime } from "./runtimeEnv.ts";
+import { checkoutRecipientForBooking, onPassDeliveryOutcome } from "./waCommerce/checkoutSync.ts";
+import { isCommerceContactAllowed } from "./waCommerce/policy.ts";
+
+/** Test seam: replace the PDF renderer (e.g. to simulate a rendering failure). Null restores it. */
+let renderPasses: typeof renderBookingPassesPdf = renderBookingPassesPdf;
+export function setPassRendererForTests(fn: typeof renderBookingPassesPdf | null): void {
+  renderPasses = fn ?? renderBookingPassesPdf;
+}
 
 /**
  * WhatsApp delivery of the PDF pass, as a row in the existing
@@ -79,12 +87,19 @@ export async function enqueuePassDelivery(booking: BookingRecord): Promise<PassD
   if (!booking.organizationId) {
     return { outboxId: null, status: "SKIPPED", reason: "Booking has no organisation; pass delivery is organisation-scoped." };
   }
-  let phone: string;
+  // Catalog checkouts may only know the customer's business-scoped user ID (WhatsApp username users).
+  const checkoutRecipient = await checkoutRecipientForBooking(booking.id);
+  let phone: string | null = null;
   try {
-    phone = normalizePhoneNumber(booking.attendeePhone ?? "");
+    phone = normalizePhoneNumber(booking.attendeePhone || checkoutRecipient?.phone || "");
   } catch {
+    phone = null;
+  }
+  const recipientUserId = checkoutRecipient?.userId ?? null;
+  if (!phone && !recipientUserId) {
     return { outboxId: null, status: "SKIPPED", reason: "Booking has no valid WhatsApp number." };
   }
+  const contactKeys = [phone, recipientUserId].filter(Boolean) as string[];
 
   const idempotencyKey = passDeliveryIdempotencyKey(booking.id);
   const pool = getPool();
@@ -93,13 +108,20 @@ export async function enqueuePassDelivery(booking: BookingRecord): Promise<PassD
   const optedOut = pool
     ? ((
         await pool.query(
-          "SELECT 1 FROM communication_consents WHERE organization_id = $1 AND phone = $2 AND purpose = 'TRANSACTIONAL' AND status = 'OPTED_OUT' LIMIT 1",
-          [booking.organizationId, phone]
+          "SELECT 1 FROM communication_consents WHERE organization_id = $1 AND phone = ANY($2::text[]) AND purpose = 'TRANSACTIONAL' AND status = 'OPTED_OUT' LIMIT 1",
+          [booking.organizationId, contactKeys]
         )
       ).rowCount ?? 0) > 0
     : getMemoryStore().communicationConsents.some(
-        (c) => c.organizationId === booking.organizationId && c.phone === phone && c.purpose === "TRANSACTIONAL" && c.status === "OPTED_OUT"
+        (c) => c.organizationId === booking.organizationId && contactKeys.includes(c.phone) && c.purpose === "TRANSACTIONAL" && c.status === "OPTED_OUT"
       );
+  // Preview/test runs of the catalog checkout never message anyone off the allowlist.
+  const allowlistBlocked = Boolean(checkoutRecipient) && !isCommerceContactAllowed({ userId: recipientUserId, phone });
+  const suppressedReason = optedOut
+    ? "Suppressed: recipient opted out of transactional WhatsApp messages."
+    : allowlistBlocked
+      ? "Suppressed: recipient is not on WHATSAPP_COMMERCE_TEST_ALLOWLIST."
+      : null;
 
   const item: CommunicationOutboxRecord = {
     id: `out_${crypto.randomUUID().slice(0, 10)}`,
@@ -107,7 +129,8 @@ export async function enqueuePassDelivery(booking: BookingRecord): Promise<PassD
     eventId: booking.eventId,
     campaignId: null,
     templateId: null,
-    recipientPhone: phone,
+    recipientPhone: phone ?? "",
+    recipientUserId,
     recipientName: booking.attendeeName,
     purpose: "TRANSACTIONAL",
     renderedBody: `PDF pass for booking ${booking.referenceCode}`,
@@ -117,14 +140,14 @@ export async function enqueuePassDelivery(booking: BookingRecord): Promise<PassD
       "3": booking.referenceCode
     },
     idempotencyKey,
-    status: optedOut ? "SUPPRESSED" : "QUEUED",
+    status: suppressedReason ? "SUPPRESSED" : "QUEUED",
     provider: getWhatsAppMessagingConfig().configured ? "whatsapp" : "sandbox_mock",
     providerMessageId: null,
     attemptCount: 0,
     nextRetryAt: null,
     scheduledFor: null,
     timezone: "Asia/Kolkata",
-    failureReason: optedOut ? "Suppressed: recipient opted out of transactional WhatsApp messages." : null,
+    failureReason: suppressedReason,
     sentAt: null,
     deliveredAt: null,
     createdBy: "system:pass-delivery",
@@ -145,8 +168,8 @@ export async function enqueuePassDelivery(booking: BookingRecord): Promise<PassD
   const inserted = await pool.query(
     `INSERT INTO communication_outbox
        (id, organization_id, event_id, recipient_phone, recipient_name, purpose, rendered_body, variables_json,
-        idempotency_key, status, provider, timezone, failure_reason, created_by, created_at, booking_id, message_kind)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+        idempotency_key, status, provider, timezone, failure_reason, created_by, created_at, booking_id, message_kind, recipient_user_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
      ON CONFLICT (idempotency_key) DO NOTHING
      RETURNING id, status, failure_reason`,
     [
@@ -166,7 +189,8 @@ export async function enqueuePassDelivery(booking: BookingRecord): Promise<PassD
       item.createdBy,
       item.createdAt,
       item.bookingId,
-      PASS_DOCUMENT_KIND
+      PASS_DOCUMENT_KIND,
+      recipientUserId
     ]
   );
   const row =
@@ -184,6 +208,7 @@ interface ClaimedRow {
   id: string;
   bookingId: string;
   recipientPhone: string;
+  recipientUserId: string | null;
   variables: Record<string, string>;
   attemptCount: number;
 }
@@ -197,7 +222,14 @@ async function claimForSend(outboxId: string): Promise<ClaimedRow | null> {
     if (!(m.status === "QUEUED" || (m.status === "FAILED" && m.attemptCount < PASS_DELIVERY_MAX_ATTEMPTS))) return null;
     m.status = "SENDING";
     m.attemptCount += 1;
-    return { id: m.id, bookingId: m.bookingId, recipientPhone: m.recipientPhone, variables: m.variables, attemptCount: m.attemptCount };
+    return {
+      id: m.id,
+      bookingId: m.bookingId,
+      recipientPhone: m.recipientPhone,
+      recipientUserId: m.recipientUserId ?? null,
+      variables: m.variables,
+      attemptCount: m.attemptCount
+    };
   }
   const res = await pool.query(
     `UPDATE communication_outbox
@@ -206,7 +238,7 @@ async function claimForSend(outboxId: string): Promise<ClaimedRow | null> {
         AND message_kind = 'PASS_DOCUMENT'
         AND booking_id IS NOT NULL
         AND (status = 'QUEUED' OR (status = 'FAILED' AND attempt_count < $2))
-      RETURNING id, booking_id, recipient_phone, variables_json, attempt_count`,
+      RETURNING id, booking_id, recipient_phone, recipient_user_id, variables_json, attempt_count`,
     [outboxId, PASS_DELIVERY_MAX_ATTEMPTS]
   );
   const r = res.rows[0];
@@ -214,7 +246,8 @@ async function claimForSend(outboxId: string): Promise<ClaimedRow | null> {
   return {
     id: String(r.id),
     bookingId: String(r.booking_id),
-    recipientPhone: String(r.recipient_phone),
+    recipientPhone: String(r.recipient_phone ?? ""),
+    recipientUserId: r.recipient_user_id ? String(r.recipient_user_id) : null,
     variables: (r.variables_json as Record<string, string>) ?? {},
     attemptCount: Number(r.attempt_count)
   };
@@ -278,7 +311,9 @@ async function sendPassDocument(
     body: JSON.stringify({
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to: claimed.recipientPhone.replace(/^\+/, ""),
+      ...(claimed.recipientPhone
+        ? { to: claimed.recipientPhone.replace(/^\+/, "") }
+        : { recipient: claimed.recipientUserId }),
       type: "template",
       template: {
         name: template.name,
@@ -305,9 +340,14 @@ async function sendPassDocument(
 export async function dispatchPassDelivery(outboxId: string): Promise<PassDeliveryResult> {
   const claimed = await claimForSend(outboxId);
   if (!claimed) return { outboxId, status: "SKIPPED", reason: "Not claimable (already sent, in flight, suppressed or out of attempts)." };
+  const result = await dispatchClaimed(outboxId, claimed);
+  await onPassDeliveryOutcome(claimed.bookingId, outboxId, result.status);
+  return result;
+}
 
+async function dispatchClaimed(outboxId: string, claimed: ClaimedRow): Promise<PassDeliveryResult> {
   try {
-    const rendered = await renderBookingPassesPdf(claimed.bookingId);
+    const rendered = await renderPasses(claimed.bookingId);
     if (!rendered.ok) {
       const reason =
         rendered.reason === "GONE"
@@ -374,6 +414,7 @@ export async function onBookingPaymentVerified(bookingId: string): Promise<PassD
     const booking = await loadBookingForPasses(bookingId);
     if (!booking) return null;
     const queued = await enqueuePassDelivery(booking);
+    await onPassDeliveryOutcome(bookingId, queued.outboxId, queued.status);
     if (!queued.outboxId || queued.status !== "QUEUED") return queued;
     return await dispatchPassDelivery(queued.outboxId);
   } catch (err) {

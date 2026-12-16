@@ -15,6 +15,7 @@ import {
 import { recordAuditLog } from "./authStore.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
+import { onPassDeliveryOutcome } from "./waCommerce/checkoutSync.ts";
 import { isEligibleRealPaidBooking } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { isProductionRuntime } from "./smsProvider.ts";
@@ -366,7 +367,9 @@ function mapOutboxRow(r: Record<string, unknown>): CommunicationOutboxRecord {
     createdBy: r.created_by ? String(r.created_by) : null,
     createdAt: new Date(String(r.created_at)).toISOString(),
     bookingId: r.booking_id ? String(r.booking_id) : null,
-    messageKind: r.message_kind === "PASS_DOCUMENT" ? "PASS_DOCUMENT" : "TEMPLATE_TEXT"
+    messageKind:
+      r.message_kind === "PASS_DOCUMENT" || r.message_kind === "SESSION_TEXT" ? r.message_kind : "TEMPLATE_TEXT",
+    recipientUserId: r.recipient_user_id ? String(r.recipient_user_id) : null
   };
 }
 
@@ -847,7 +850,9 @@ export async function processDueCommsOutbox(
   const passDispatch = items.some((m) => m.messageKind === "PASS_DOCUMENT")
     ? await (await import("./passDeliveryService.ts")).processDuePassDeliveries(organizationId)
     : { processed: 0, sent: 0, failed: 0 };
-  items = items.filter((m) => m.messageKind !== "PASS_DOCUMENT");
+  // Pass documents have their own dispatcher; checkout replies (SESSION_TEXT) are sent by the
+  // WhatsApp checkout itself, inside the customer service window. Only templates are sent here.
+  items = items.filter((m) => (m.messageKind ?? "TEMPLATE_TEXT") === "TEMPLATE_TEXT");
   items = items.filter((m) => {
     if (m.status === "QUEUED") return true;
     if (m.status === "SCHEDULED" && (!m.scheduledFor || new Date(m.scheduledFor).getTime() <= nowMs)) return true;
@@ -962,10 +967,16 @@ export async function processWhatsAppWebhookPayload(payload: {
              SET status = $2,
                  delivered_at = CASE WHEN $2 IN ('DELIVERED','READ') THEN NOW() ELSE delivered_at END,
                  failure_reason = COALESCE($3, failure_reason)
-             WHERE provider_message_id = $1`,
+             WHERE provider_message_id = $1
+             RETURNING id, booking_id, message_kind`,
             [st.id, nextStatus, errTitle]
           );
           updatedStatuses += res.rowCount ?? 0;
+          for (const row of res.rows) {
+            if (row.message_kind === "PASS_DOCUMENT" && row.booking_id) {
+              await onPassDeliveryOutcome(String(row.booking_id), String(row.id), nextStatus, { fromStatusWebhook: true });
+            }
+          }
         }
       }
 

@@ -831,6 +831,85 @@ ALTER TABLE communication_outbox ADD COLUMN IF NOT EXISTS message_kind TEXT NOT 
 CREATE INDEX IF NOT EXISTS idx_comms_outbox_booking
   ON communication_outbox (booking_id) WHERE booking_id IS NOT NULL;
 
+-- WhatsApp Catalog checkout (WHATSAPP_COMMERCE_AUTOMATION_ENABLED). Outbound customer
+-- messages reuse communication_outbox; these tables hold the inbound inbox and the checkout.
+ALTER TABLE communication_outbox ADD COLUMN IF NOT EXISTS recipient_user_id TEXT;
+
+-- Catalog product (Commerce Manager content ID / retailer ID) -> one ticket tier.
+CREATE TABLE IF NOT EXISTS whatsapp_catalog_products (
+  catalog_id TEXT NOT NULL,
+  product_retailer_id TEXT NOT NULL,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL,
+  tier_id TEXT NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (catalog_id, product_retailer_id)
+);
+
+-- Inbound messages, deduplicated by WhatsApp message ID (Meta retries webhooks).
+CREATE TABLE IF NOT EXISTS whatsapp_inbound_messages (
+  wa_message_id TEXT PRIMARY KEY,
+  contact_key TEXT NOT NULL,
+  from_user_id TEXT,
+  from_phone TEXT,
+  profile_name TEXT,
+  phone_number_id TEXT,
+  message_type TEXT NOT NULL,
+  wa_timestamp TIMESTAMPTZ NOT NULL,
+  message_json JSONB NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  checkout_id TEXT,
+  outcome TEXT,
+  needs_human BOOLEAN NOT NULL DEFAULT FALSE,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  processed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_wa_inbound_pending
+  ON whatsapp_inbound_messages (contact_key, wa_timestamp) WHERE status = 'PENDING';
+CREATE INDEX IF NOT EXISTS idx_wa_inbound_contact_time
+  ON whatsapp_inbound_messages (contact_key, wa_timestamp DESC);
+
+CREATE TABLE IF NOT EXISTS whatsapp_checkouts (
+  id TEXT PRIMARY KEY,
+  contact_key TEXT NOT NULL,
+  wa_user_id TEXT,
+  wa_phone TEXT,
+  profile_name TEXT,
+  organization_id TEXT,
+  event_id TEXT,
+  booking_id TEXT UNIQUE,
+  cart_message_id TEXT UNIQUE NOT NULL,
+  catalog_id TEXT,
+  items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  subtotal_inr INTEGER NOT NULL DEFAULT 0,
+  total_inr INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'INR',
+  state TEXT NOT NULL,
+  age INTEGER,
+  gender TEXT,
+  city TEXT,
+  consent_notice_version TEXT,
+  consent_at TIMESTAMPTZ,
+  last_completed_stage TEXT,
+  close_reason TEXT,
+  pending_cart_message_id TEXT,
+  payment_claimed_at TIMESTAMPTZ,
+  pass_outbox_id TEXT,
+  last_inbound_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- At most one open checkout per customer: a new message never silently replaces it.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_checkout_open_per_contact
+  ON whatsapp_checkouts (contact_key)
+  WHERE state IN ('CART_RECEIVED','COLLECTING_AGE','COLLECTING_GENDER','COLLECTING_CITY','READY_FOR_PAYMENT','AWAITING_PAYMENT');
+CREATE INDEX IF NOT EXISTS idx_wa_checkout_contact_updated
+  ON whatsapp_checkouts (contact_key, updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS trips (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -1362,7 +1441,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-16-pass-pdf-delivery-v1";
+export const SCHEMA_VERSION = "nlz-2026-12-16-wa-catalog-checkout-v1";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;

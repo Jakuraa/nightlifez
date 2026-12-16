@@ -633,6 +633,13 @@ function assertExpectedUtr(expected: string | undefined, stored: string): void {
  */
 async function deliverPassesAfterVerifiedPayment(bookingId: string): Promise<void> {
   try {
+    // A WhatsApp catalog checkout for this booking moves to PAYMENT_VERIFIED (no-op otherwise).
+    const { markCheckoutPaymentVerified } = await import("./waCommerce/checkoutSync.ts");
+    await markCheckoutPaymentVerified(bookingId);
+  } catch (err) {
+    console.error("[wa-checkout] payment-verified sync failed", err instanceof Error ? err.message : err);
+  }
+  try {
     const { onBookingPaymentVerified } = await import("./passDeliveryService.ts");
     await onBookingPaymentVerified(bookingId);
   } catch {
