@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cronAuth";
 import { runHoldExpirySweep } from "@/lib/holdExpiry";
+import { runCommerceSweep } from "@/lib/waCommerce/service";
 import { runPassDeliverySweep } from "@/lib/passDeliveryService";
 
 export const dynamic = "force-dynamic";
@@ -19,12 +20,17 @@ export async function GET(request: Request) {
   }
   const started = performance.now();
   const released = await runHoldExpirySweep();
+  // WhatsApp checkout safety net (no-op while WHATSAPP_COMMERCE_AUTOMATION_ENABLED is off).
+  const whatsappCheckout = await runCommerceSweep().catch((err) => {
+    console.error("[wa-checkout] sweep failed", err instanceof Error ? err.message : err);
+    return null;
+  });
   // Abandoned WhatsApp sends are settled and due PDF passes retried, so none waits forever.
   const passDelivery = await runPassDeliverySweep().catch((err) => {
     console.error("[pass-delivery] sweep failed", err instanceof Error ? err.message : err);
     return null;
   });
   const ms = Math.round(performance.now() - started);
-  console.info(JSON.stringify({ event: "cron.expire_holds", ...released, passDelivery, ms }));
-  return NextResponse.json({ ok: true, released, passDelivery, ms }, { headers: { ...NO_STORE, "Server-Timing": `sweep;dur=${ms}` } });
+  console.info(JSON.stringify({ event: "cron.expire_holds", ...released, passDelivery, whatsappCheckout, ms }));
+  return NextResponse.json({ ok: true, released, passDelivery, whatsappCheckout, ms }, { headers: { ...NO_STORE, "Server-Timing": `sweep;dur=${ms}` } });
 }

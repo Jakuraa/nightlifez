@@ -15,6 +15,7 @@ import {
 import { recordAuditLog } from "./authStore.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
+import { onPassDeliveryOutcome } from "./waCommerce/checkoutSync.ts";
 import { reconcileFromStatusWebhook } from "./outboxRecovery.ts";
 import { isEligibleRealPaidBooking } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
@@ -367,7 +368,9 @@ function mapOutboxRow(r: Record<string, unknown>): CommunicationOutboxRecord {
     createdBy: r.created_by ? String(r.created_by) : null,
     createdAt: new Date(String(r.created_at)).toISOString(),
     bookingId: r.booking_id ? String(r.booking_id) : null,
-    messageKind: r.message_kind === "PASS_DOCUMENT" ? "PASS_DOCUMENT" : "TEMPLATE_TEXT"
+    messageKind:
+      r.message_kind === "PASS_DOCUMENT" || r.message_kind === "SESSION_TEXT" ? r.message_kind : "TEMPLATE_TEXT",
+    recipientUserId: r.recipient_user_id ? String(r.recipient_user_id) : null
   };
 }
 
@@ -848,7 +851,9 @@ export async function processDueCommsOutbox(
   const passDispatch = items.some((m) => m.messageKind === "PASS_DOCUMENT")
     ? await (await import("./passDeliveryService.ts")).processDuePassDeliveries(organizationId)
     : { processed: 0, sent: 0, failed: 0 };
-  items = items.filter((m) => m.messageKind !== "PASS_DOCUMENT");
+  // Pass documents have their own dispatcher; checkout replies (SESSION_TEXT) are sent by the
+  // WhatsApp checkout itself, inside the customer service window. Only templates are sent here.
+  items = items.filter((m) => (m.messageKind ?? "TEMPLATE_TEXT") === "TEMPLATE_TEXT");
   items = items.filter((m) => {
     if (m.status === "QUEUED") return true;
     if (m.status === "SCHEDULED" && (!m.scheduledFor || new Date(m.scheduledFor).getTime() <= nowMs)) return true;
@@ -972,14 +977,28 @@ export async function processWhatsAppWebhookPayload(payload: {
                AND (($2 = 'FAILED' AND status NOT IN ('DELIVERED','READ'))
                  OR ($2 <> 'FAILED' AND
                      (CASE status WHEN 'READ' THEN 3 WHEN 'DELIVERED' THEN 2 WHEN 'SENT' THEN 1 ELSE 0 END)
-                   < (CASE $2 WHEN 'READ' THEN 3 WHEN 'DELIVERED' THEN 2 WHEN 'SENT' THEN 1 ELSE 0 END)))`,
+                   < (CASE $2 WHEN 'READ' THEN 3 WHEN 'DELIVERED' THEN 2 WHEN 'SENT' THEN 1 ELSE 0 END)))
+             RETURNING id, booking_id, message_kind`,
             [st.id, nextStatus, errTitle]
           );
           updatedStatuses += res.rowCount ?? 0;
+          const touched: Array<{ id: string; bookingId: string | null; messageKind: string }> = res.rows.map((r) => ({
+            id: String(r.id),
+            bookingId: r.booking_id ? String(r.booking_id) : null,
+            messageKind: String(r.message_kind)
+          }));
           if ((res.rowCount ?? 0) === 0 && st.biz_opaque_callback_data) {
             // A message whose acceptance was never recorded (crash or ambiguous response): settle it now.
             const settled = await reconcileFromStatusWebhook(st.biz_opaque_callback_data, st.id, nextStatus, errTitle);
-            if (settled) updatedStatuses += 1;
+            if (settled) {
+              updatedStatuses += 1;
+              touched.push(settled);
+            }
+          }
+          for (const row of touched) {
+            if (row.messageKind === "PASS_DOCUMENT" && row.bookingId) {
+              await onPassDeliveryOutcome(row.bookingId, row.id, nextStatus, { fromStatusWebhook: true });
+            }
           }
         }
       }

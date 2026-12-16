@@ -570,7 +570,9 @@ export interface CommunicationOutboxRecord {
   /** Set for PDF pass deliveries. */
   bookingId?: string | null;
   /** TEMPLATE_TEXT (default): body-only template. PASS_DOCUMENT: template with the PDF pass as DOCUMENT header. */
-  messageKind?: "TEMPLATE_TEXT" | "PASS_DOCUMENT";
+  messageKind?: "TEMPLATE_TEXT" | "PASS_DOCUMENT" | "SESSION_TEXT";
+  /** WhatsApp business-scoped user ID, for customers whose phone number is not shared. */
+  recipientUserId?: string | null;
 }
 
 export type AttendeeSegmentKey =

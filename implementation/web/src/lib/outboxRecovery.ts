@@ -146,7 +146,7 @@ export async function resolveUncertainDelivery(
   resolution: DeliveryResolution,
   actor: { id: string; email?: string | null },
   maxAttempts: number
-): Promise<{ id: string; status: string }> {
+): Promise<{ id: string; status: string; bookingId: string | null; messageKind: string }> {
   const pool = getPool();
   if (!pool) throw new Error("Delivery reconciliation needs the database.");
   const res =
@@ -156,7 +156,7 @@ export async function resolveUncertainDelivery(
               SET status = 'SENT', sent_at = COALESCE(sent_at, NOW()), next_retry_at = NULL,
                   failure_reason = $3
             WHERE id = $1 AND organization_id = $2 AND status IN ('UNCERTAIN','FAILED')
-            RETURNING id, status`,
+            RETURNING id, status, booking_id, message_kind`,
           [outboxId, organizationId, `Marked delivered by ${actor.email ?? actor.id} after checking with the recipient.`]
         )
       : await pool.query(
@@ -165,18 +165,26 @@ export async function resolveUncertainDelivery(
                   attempt_count = LEAST(attempt_count, $4 - 1),
                   failure_reason = $3
             WHERE id = $1 AND organization_id = $2 AND status IN ('UNCERTAIN','FAILED')
-            RETURNING id, status`,
+              -- Only PDF passes are resent: a late chat reply would confuse; reply to the customer instead.
+              AND message_kind = 'PASS_DOCUMENT'
+            RETURNING id, status, booking_id, message_kind`,
           [outboxId, organizationId, `Resend approved by ${actor.email ?? actor.id}.`, maxAttempts]
         );
   const r = res.rows[0];
-  if (!r) throw new Error("Only an uncertain or failed delivery of this organisation can be resolved.");
+  if (!r) {
+    throw new Error(
+      resolution === "RESEND"
+        ? "Only an uncertain or failed PDF pass of this organisation can be resent (reply to chat messages directly)."
+        : "Only an uncertain or failed delivery of this organisation can be resolved."
+    );
+  }
   await recordOpsEvent({
     category: "WEBHOOK_BACKLOG",
     severity: "INFO",
     message: `WhatsApp delivery resolved: ${resolution}`,
     metadata: { outboxId, organizationId, actorId: actor.id }
   }).catch(() => {});
-  return { id: String(r.id), status: String(r.status) };
+  return { id: String(r.id), status: String(r.status), bookingId: r.booking_id ? String(r.booking_id) : null, messageKind: String(r.message_kind) };
 }
 
 export interface DeliveryIssue {
