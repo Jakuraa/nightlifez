@@ -28,6 +28,11 @@ test("the pool is a module-level singleton created once per instance", () => {
   const db = fs.readFileSync(new URL("../src/lib/db.ts", import.meta.url), "utf8");
   assert.match(db, /if \(!globalThis\.__nightlifezPool\) \{/);
   assert.match(db, /max: poolMax\(\),/);
-  assert.equal((db.match(/new Pool\(/g) ?? []).length, 1, "one Pool constructor");
+  // One process-wide Pool (Node/Vercel) plus one inside requestScopedPool, which runs only on
+  // Cloudflare Workers, where sockets can't outlive their request (tests/cloudflare-runtime.test.ts).
+  assert.equal((db.match(/new Pool\(/g) ?? []).length, 2, "one process-wide and one Workers request-scoped Pool constructor");
+  const workersFn = db.slice(db.indexOf("function requestScopedPool("), db.indexOf("export function getPool("));
+  assert.equal((workersFn.match(/new Pool\(/g) ?? []).length, 1, "the extra Pool is only built in the Workers path");
+  assert.match(db, /if \(workersScope\) return requestScopedPool\(workersScope, url\);/);
   assert.doesNotMatch(db, /console\.\w+\([^)]*url/, "the URL is never logged");
 });
