@@ -546,12 +546,16 @@ export interface CommunicationOutboxRecord {
   status:
     | "SCHEDULED"
     | "QUEUED"
+    /** Claimed by one dispatcher; a send is in flight (PDF pass delivery). */
+    | "SENDING"
     | "SENT"
     | "DELIVERED"
     | "READ"
     | "FAILED"
     | "SUPPRESSED"
-    | "SIMULATED_SANDBOX";
+    | "SIMULATED_SANDBOX"
+    /** Meta may have accepted it, but that was not recorded. Never auto-resent; reconciled by the status webhook or an organiser. */
+    | "UNCERTAIN";
   provider: string;
   providerMessageId: string | null;
   attemptCount: number;
@@ -563,6 +567,10 @@ export interface CommunicationOutboxRecord {
   deliveredAt: string | null;
   createdBy: string | null;
   createdAt: string;
+  /** Set for PDF pass deliveries. */
+  bookingId?: string | null;
+  /** TEMPLATE_TEXT (default): body-only template. PASS_DOCUMENT: template with the PDF pass as DOCUMENT header. */
+  messageKind?: "TEMPLATE_TEXT" | "PASS_DOCUMENT";
 }
 
 export type AttendeeSegmentKey =

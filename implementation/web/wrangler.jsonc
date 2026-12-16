@@ -1,0 +1,43 @@
+// Cloudflare Workers config for the OpenNext build of the web app (preview first; Vercel stays
+// production until a Cloudflare preview has passed the checks in the PR description).
+//
+// Secrets are NOT set here and never go in source control: set each one with
+//   npx wrangler secret put <NAME>
+// (or in the dashboard). Vercel's environment variables do not carry over; see the PR's env
+// var table for the full list.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nightlifez-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  // nodejs_compat: pg (via pg-cloudflare sockets), node:crypto HMAC/scrypt, Buffer.
+  // global_fetch_strictly_public: Worker fetches can't reach the zone's own origin by mistake.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Lets the worker call itself (OpenNext's cache revalidation).
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "nightlifez-web"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  // Non-secret flags only. Everything here is visible in the repo.
+  "vars": {
+    "NIGHTLIFEZ_ENV": "preview",
+    "PASS_PDF_ENABLED": "false",
+    "WHATSAPP_PASS_DELIVERY_ENABLED": "false",
+    "WHATSAPP_PASS_TEMPLATE_LANGUAGE": "en"
+  }
+  // Recommended before production traffic: a Hyperdrive config in front of PostgreSQL. db.ts
+  // uses it automatically when this binding exists (per-request clients, pooled by Hyperdrive):
+  //   npx wrangler hyperdrive create nightlifez-pg --connection-string="<pooled DATABASE_URL>"
+  // then add:
+  //   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id printed by the command>" }]
+  // DATABASE_URL must still be set (as a secret): the app's guards read it.
+}

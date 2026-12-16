@@ -15,6 +15,7 @@ import {
 import { recordAuditLog } from "./authStore.ts";
 import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
+import { reconcileFromStatusWebhook } from "./outboxRecovery.ts";
 import { isEligibleRealPaidBooking } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { isProductionRuntime } from "./smsProvider.ts";
@@ -364,7 +365,9 @@ function mapOutboxRow(r: Record<string, unknown>): CommunicationOutboxRecord {
     sentAt: r.sent_at ? new Date(String(r.sent_at)).toISOString() : null,
     deliveredAt: r.delivered_at ? new Date(String(r.delivered_at)).toISOString() : null,
     createdBy: r.created_by ? String(r.created_by) : null,
-    createdAt: new Date(String(r.created_at)).toISOString()
+    createdAt: new Date(String(r.created_at)).toISOString(),
+    bookingId: r.booking_id ? String(r.booking_id) : null,
+    messageKind: r.message_kind === "PASS_DOCUMENT" ? "PASS_DOCUMENT" : "TEMPLATE_TEXT"
   };
 }
 
@@ -841,6 +844,11 @@ export async function processDueCommsOutbox(
   const nowMs = Date.now();
   const pool = getPool();
   let items = await listCommunicationOutbox(organizationId);
+  // PDF pass deliveries need a claimed, document-header send; they have their own dispatcher.
+  const passDispatch = items.some((m) => m.messageKind === "PASS_DOCUMENT")
+    ? await (await import("./passDeliveryService.ts")).processDuePassDeliveries(organizationId)
+    : { processed: 0, sent: 0, failed: 0 };
+  items = items.filter((m) => m.messageKind !== "PASS_DOCUMENT");
   items = items.filter((m) => {
     if (m.status === "QUEUED") return true;
     if (m.status === "SCHEDULED" && (!m.scheduledFor || new Date(m.scheduledFor).getTime() <= nowMs)) return true;
@@ -902,14 +910,19 @@ export async function processDueCommsOutbox(
     }
   }
 
-  return { processed: items.length, sent, simulatedSandbox, failed };
+  return {
+    processed: items.length + passDispatch.processed,
+    sent: sent + passDispatch.sent,
+    simulatedSandbox,
+    failed: failed + passDispatch.failed
+  };
 }
 
 export async function processWhatsAppWebhookPayload(payload: {
   entry?: Array<{
     changes?: Array<{
       value?: {
-        statuses?: Array<{ id?: string; status?: string; errors?: Array<{ title?: string }> }>;
+        statuses?: Array<{ id?: string; status?: string; biz_opaque_callback_data?: string; errors?: Array<{ title?: string }> }>;
         messages?: Array<{ from?: string; text?: { body?: string } }>;
       };
     }>;
@@ -938,22 +951,36 @@ export async function processWhatsAppWebhookPayload(payload: {
 
         if (!pool) {
           const item = getMemoryStore().communicationOutbox.find((m) => m.providerMessageId === st.id);
-          if (item) {
+          const rank = (x: string) => (x === "READ" ? 3 : x === "DELIVERED" ? 2 : x === "SENT" ? 1 : 0);
+          const forward =
+            item && (nextStatus === "FAILED" ? !["DELIVERED", "READ"].includes(item.status) : rank(item.status) < rank(nextStatus));
+          if (item && forward) {
             item.status = nextStatus;
             if (nextStatus === "DELIVERED" || nextStatus === "READ") item.deliveredAt = new Date().toISOString();
             if (errTitle) item.failureReason = errTitle;
             updatedStatuses += 1;
           }
         } else {
+          // Statuses only move forward (Meta can deliver them out of order); "failed" never
+          // overrides a delivered or read message.
           const res = await pool.query(
             `UPDATE communication_outbox
              SET status = $2,
-                 delivered_at = CASE WHEN $2 IN ('DELIVERED','READ') THEN NOW() ELSE delivered_at END,
+                 delivered_at = CASE WHEN $2 IN ('DELIVERED','READ') THEN COALESCE(delivered_at, NOW()) ELSE delivered_at END,
                  failure_reason = COALESCE($3, failure_reason)
-             WHERE provider_message_id = $1`,
+             WHERE provider_message_id = $1
+               AND (($2 = 'FAILED' AND status NOT IN ('DELIVERED','READ'))
+                 OR ($2 <> 'FAILED' AND
+                     (CASE status WHEN 'READ' THEN 3 WHEN 'DELIVERED' THEN 2 WHEN 'SENT' THEN 1 ELSE 0 END)
+                   < (CASE $2 WHEN 'READ' THEN 3 WHEN 'DELIVERED' THEN 2 WHEN 'SENT' THEN 1 ELSE 0 END)))`,
             [st.id, nextStatus, errTitle]
           );
           updatedStatuses += res.rowCount ?? 0;
+          if ((res.rowCount ?? 0) === 0 && st.biz_opaque_callback_data) {
+            // A message whose acceptance was never recorded (crash or ambiguous response): settle it now.
+            const settled = await reconcileFromStatusWebhook(st.biz_opaque_callback_data, st.id, nextStatus, errTitle);
+            if (settled) updatedStatuses += 1;
+          }
         }
       }
 

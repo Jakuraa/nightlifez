@@ -11,9 +11,18 @@ export function isDemoMode(): boolean {
   return process.env.NIGHTLIFEZ_DEMO_MODE?.trim().toLowerCase() === "true";
 }
 
+/**
+ * True inside the Cloudflare Workers runtime (OpenNext build). Workers sets this user agent;
+ * Node reports "Node.js/<version>", so Vercel, `next start` and tests are unaffected.
+ */
+export function isCloudflareWorkersRuntime(): boolean {
+  return typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
+}
+
 export function isHostedDeployment(): boolean {
   return (
     process.env.VERCEL === "1" ||
+    isCloudflareWorkersRuntime() ||
     Boolean(process.env.VERCEL_ENV?.trim()) ||
     process.env.NIGHTLIFEZ_REQUIRE_PERSISTENT_DEMO_DB?.trim().toLowerCase() === "true"
   );

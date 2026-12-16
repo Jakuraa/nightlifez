@@ -13,11 +13,16 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "db:migrate": "node db/migrate-and-seed.mjs"
+    "db:migrate": "node db/migrate-and-seed.mjs",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf:upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
+    "cf:typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
   },
   "dependencies": {
     "@nightlifez/shared": "*",
     "next": "^15.5.14",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.13.3",
     "qrcode": "^1.5.4",
     "react": "19.0.0",
@@ -25,6 +30,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "1.21.0",
     "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
@@ -36,6 +42,7 @@
     "playwright": "^1.50.0",
     "pngjs": "^5.0.0",
     "tailwindcss": "^4.0.0",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "wrangler": "4.173.1"
   }
 }

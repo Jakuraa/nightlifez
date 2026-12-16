@@ -15,6 +15,7 @@ import {
 } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 import { MembershipWalletView } from "@/components/ui/MembershipWalletView";
+import { PassPdfDownloadLink } from "@/components/ui/PassPdfDownloadLink";
 
 function TicketQrGraphic({ code, token, eventTitle }: { code: string; token?: string; eventTitle?: string }) {
   const payload = token || code;
@@ -616,6 +617,7 @@ export default function BookingsPage() {
                           Open Digital Ticket
                         </Link>
                       ) : null}
+                      {isConfirmed ? <PassPdfDownloadLink bookingId={b.id} referenceCode={b.referenceCode} /> : null}
                       <button
                         type="button"
                         onClick={() => downloadBookingReceipt(b)}

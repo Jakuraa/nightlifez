@@ -1,5 +1,5 @@
 import { Pool, type PoolClient } from "pg";
-import { assertDemoDatabaseIsolation, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+import { assertDemoDatabaseIsolation, isCloudflareWorkersRuntime, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
 export const SUPER_ADMIN_MUTATION_LOCK_KEY = "nightlifez:super-admin:mutation-lock";
 
@@ -64,10 +64,65 @@ export function isUnpooledNeonUrl(url: string): boolean {
   }
 }
 
+/**
+ * Cloudflare Workers (OpenNext): sockets belong to the request that opened them, so a pool
+ * shared across requests fails with "Cannot perform I/O on behalf of a different request".
+ * OpenNext exposes the current request's { env, ctx } through this global getter (its
+ * AsyncLocalStorage store); outside Workers it is undefined and nothing below changes.
+ */
+const CLOUDFLARE_CONTEXT = Symbol.for("__cloudflare-context__");
+const requestScopedPools = new WeakMap<object, Pool>();
+
+/** Pool size per Workers request: payment approval takes a second client inside its transaction. */
+export const WORKERS_REQUEST_POOL_MAX = 3;
+
+function cloudflareRequestScope(): { ctx: object; env: Record<string, unknown> } | null {
+  try {
+    const store = (globalThis as unknown as Record<symbol, { ctx?: unknown; env?: unknown } | undefined>)[CLOUDFLARE_CONTEXT];
+    if (!store || typeof store.ctx !== "object" || store.ctx === null) return null;
+    return { ctx: store.ctx, env: (store.env as Record<string, unknown>) ?? {} };
+  } catch {
+    return null;
+  }
+}
+
+function hyperdriveConnectionString(env: Record<string, unknown>): string | null {
+  const binding = env.HYPERDRIVE as { connectionString?: unknown } | undefined;
+  return typeof binding?.connectionString === "string" && binding.connectionString ? binding.connectionString : null;
+}
+
+function requestScopedPool(scope: { ctx: object; env: Record<string, unknown> }, url: string): Pool {
+  const existing = requestScopedPools.get(scope.ctx);
+  if (existing) return existing;
+  // Prefer the Hyperdrive binding: it pools origin connections across requests, so opening
+  // per-request connections is cheap. Its local endpoint is not TLS; the origin hop is.
+  const hyperdrive = hyperdriveConnectionString(scope.env);
+  const isLocal = isLocalDatabaseUrl(url);
+  const pool = new Pool(
+    hyperdrive
+      ? { connectionString: hyperdrive, max: WORKERS_REQUEST_POOL_MAX, connectionTimeoutMillis: 8_000 }
+      : {
+          connectionString: isLocal ? url : withoutSslModeParam(url),
+          max: WORKERS_REQUEST_POOL_MAX,
+          connectionTimeoutMillis: 8_000,
+          ssl: isLocal ? false : { rejectUnauthorized: true }
+        }
+  );
+  // The runtime closes this request's sockets when it ends; never let that crash the isolate.
+  pool.on("error", () => {});
+  requestScopedPools.set(scope.ctx, pool);
+  return pool;
+}
+
 export function getPool(): Pool | null {
   assertDemoDatabaseIsolation();
   const url = process.env.DATABASE_URL?.trim();
   if (!url) {
+    // Workers isolates don't share memory, so the in-memory fallback store would silently
+    // split data across isolates: a Workers deployment without a database fails closed.
+    if (isCloudflareWorkersRuntime()) {
+      throw new Error("DATABASE_URL is required on Cloudflare Workers.");
+    }
     if (isProductionRuntime() || isDemoMode()) {
       if (isProductionRuntime()) {
         throw new Error("DATABASE_URL is required in the Production environment.");
@@ -76,6 +131,9 @@ export function getPool(): Pool | null {
     }
     return null;
   }
+
+  const workersScope = cloudflareRequestScope();
+  if (workersScope) return requestScopedPool(workersScope, url);
 
   if (!globalThis.__nightlifezPool) {
     const isLocal = isLocalDatabaseUrl(url);

@@ -825,6 +825,15 @@ CREATE INDEX IF NOT EXISTS idx_comms_outbox_org_status
   ON communication_outbox (organization_id, status, scheduled_for);
 CREATE INDEX IF NOT EXISTS idx_comms_outbox_provider_msg
   ON communication_outbox (provider_message_id) WHERE provider_message_id IS NOT NULL;
+-- PDF pass delivery: one outbox row per booking (idempotency_key 'pass-delivery:<booking id>').
+ALTER TABLE communication_outbox ADD COLUMN IF NOT EXISTS booking_id TEXT;
+ALTER TABLE communication_outbox ADD COLUMN IF NOT EXISTS message_kind TEXT NOT NULL DEFAULT 'TEMPLATE_TEXT';
+ALTER TABLE communication_outbox ADD COLUMN IF NOT EXISTS send_started_at TIMESTAMPTZ;
+ALTER TABLE communication_outbox ADD COLUMN IF NOT EXISTS provider_attempted_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_comms_outbox_inflight
+  ON communication_outbox (status, send_started_at) WHERE status IN ('SENDING','UNCERTAIN');
+CREATE INDEX IF NOT EXISTS idx_comms_outbox_booking
+  ON communication_outbox (booking_id) WHERE booking_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS trips (
   id TEXT PRIMARY KEY,
@@ -1357,7 +1366,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-10-r25-creator-portal-v1";
+export const SCHEMA_VERSION = "nlz-2026-12-16-pass-pdf-delivery-v2-recovery";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
