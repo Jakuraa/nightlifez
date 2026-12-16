@@ -364,7 +364,9 @@ function mapOutboxRow(r: Record<string, unknown>): CommunicationOutboxRecord {
     sentAt: r.sent_at ? new Date(String(r.sent_at)).toISOString() : null,
     deliveredAt: r.delivered_at ? new Date(String(r.delivered_at)).toISOString() : null,
     createdBy: r.created_by ? String(r.created_by) : null,
-    createdAt: new Date(String(r.created_at)).toISOString()
+    createdAt: new Date(String(r.created_at)).toISOString(),
+    bookingId: r.booking_id ? String(r.booking_id) : null,
+    messageKind: r.message_kind === "PASS_DOCUMENT" ? "PASS_DOCUMENT" : "TEMPLATE_TEXT"
   };
 }
 
@@ -841,6 +843,11 @@ export async function processDueCommsOutbox(
   const nowMs = Date.now();
   const pool = getPool();
   let items = await listCommunicationOutbox(organizationId);
+  // PDF pass deliveries need a claimed, document-header send; they have their own dispatcher.
+  const passDispatch = items.some((m) => m.messageKind === "PASS_DOCUMENT")
+    ? await (await import("./passDeliveryService.ts")).processDuePassDeliveries(organizationId)
+    : { processed: 0, sent: 0, failed: 0 };
+  items = items.filter((m) => m.messageKind !== "PASS_DOCUMENT");
   items = items.filter((m) => {
     if (m.status === "QUEUED") return true;
     if (m.status === "SCHEDULED" && (!m.scheduledFor || new Date(m.scheduledFor).getTime() <= nowMs)) return true;
@@ -902,7 +909,12 @@ export async function processDueCommsOutbox(
     }
   }
 
-  return { processed: items.length, sent, simulatedSandbox, failed };
+  return {
+    processed: items.length + passDispatch.processed,
+    sent: sent + passDispatch.sent,
+    simulatedSandbox,
+    failed: failed + passDispatch.failed
+  };
 }
 
 export async function processWhatsAppWebhookPayload(payload: {

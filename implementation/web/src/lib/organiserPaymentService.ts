@@ -625,6 +625,20 @@ function assertExpectedUtr(expected: string | undefined, stored: string): void {
   }
 }
 
+/**
+ * WhatsApp PDF pass delivery after a committed approval. Loaded lazily to keep
+ * the payment module free of a static import cycle; never throws, so delivery
+ * can't affect the verified payment.
+ */
+async function deliverPassesAfterVerifiedPayment(bookingId: string): Promise<void> {
+  try {
+    const { onBookingPaymentVerified } = await import("./passDeliveryService.ts");
+    await onBookingPaymentVerified(bookingId);
+  } catch {
+    // onBookingPaymentVerified already records ops events; a failed import must not undo the payment.
+  }
+}
+
 export async function verifyOrganiserUpiPayment(
   bookingId: string,
   rawInput: unknown,
@@ -802,6 +816,7 @@ export async function verifyOrganiserUpiPaymentDetailed(
         }
       });
 
+      await deliverPassesAfterVerifiedPayment(booking.id);
       return { booking: { ...booking, attendees, tickets }, outcome: "APPROVED" };
     }
 
@@ -1059,6 +1074,9 @@ export async function verifyOrganiserUpiPaymentDetailed(
         reason: input.reason ?? null
       }
     });
+
+    // Only a fresh, committed organiser approval issues and delivers the pass.
+    if (input.decision === "APPROVE") await deliverPassesAfterVerifiedPayment(bookingId);
 
     const all = await listBookings({ eventId: String(row.event_id) });
     return {

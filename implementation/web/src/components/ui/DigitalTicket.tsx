@@ -8,6 +8,7 @@ import { EventMetadata } from "./EventMetadata";
 import { MobileActionBar } from "./MobileActionBar";
 import { OrganiserIdentity } from "./OrganiserIdentity";
 import { PriceDisplay } from "./PriceDisplay";
+import { PassPdfDownloadLink, isPassPdfUiEnabled } from "./PassPdfDownloadLink";
 import { TicketQRCode } from "./TicketQRCode";
 
 function downloadCalendarInvite(c: CheckoutView) {
@@ -355,6 +356,13 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
               >
                 {shareNote ?? "Share ticket"}
               </button>
+              {isTicket && tickets.length > 0 && isPassPdfUiEnabled() ? (
+                <PassPdfDownloadLink
+                  bookingId={c.id}
+                  referenceCode={c.referenceCode}
+                  className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5]"
+                />
+              ) : null}
             </div>
 
             <div className="mt-4 hidden md:block">
