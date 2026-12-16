@@ -56,6 +56,22 @@ export function WhatsAppCommsPanel({
     void load();
   }, [load]);
 
+  /** Settle a delivery WhatsApp may or may not have accepted, after checking with the recipient. */
+  async function handleResolveDelivery(outboxId: string, resolution: "MARK_DELIVERED" | "RESEND") {
+    setError(null);
+    const res = await fetch("/api/organiser/comms/delivery", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ organizationId: org.id, outboxId, resolution })
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(data?.error ?? "Could not resolve the delivery.");
+      return;
+    }
+    await load();
+  }
+
   async function handleSaveConsent(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -222,10 +238,21 @@ export function WhatsAppCommsPanel({
                   <span className="font-bold text-[#111319]">{m.recipientName}</span> · <span className="text-[#5e6473]">{m.purpose} · {m.provider}</span>
                   <div className="text-[#5e6473]">{m.renderedBody}</div>
                   {m.failureReason ? <div className="text-[#dc2626]">{m.failureReason}</div> : null}
+                  {m.status === "UNCERTAIN" ? (
+                    <div className="mt-1 flex gap-2">
+                      <button type="button" onClick={() => void handleResolveDelivery(m.id, "MARK_DELIVERED")} className="rounded-lg border border-[#e4e6f0] px-2 py-1 text-[10px] font-bold text-[#16a34a]">
+                        Customer has it
+                      </button>
+                      <button type="button" onClick={() => void handleResolveDelivery(m.id, "RESEND")} className="rounded-lg border border-[#e4e6f0] px-2 py-1 text-[10px] font-bold text-[#d97706]">
+                        Not received: resend
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
                 <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                   m.status === "DELIVERED" || m.status === "READ" ? "bg-[#dcfce7] text-[#16a34a]" :
                   m.status === "SUPPRESSED" || m.status === "FAILED" ? "bg-[#fee2e2] text-[#dc2626]" :
+                  m.status === "UNCERTAIN" || m.status === "SENDING" ? "bg-[#fef3c7] text-[#b45309]" :
                   "bg-[#efeafe] text-[#5b3df5]"
                 }`}>
                   {m.status}

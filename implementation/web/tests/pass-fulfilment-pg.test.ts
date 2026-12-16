@@ -20,11 +20,14 @@ import {
   submitAttendeeUpiClaim,
   upsertOrganiserPaymentProfile
 } from "../src/lib/organiserPaymentService.ts";
+import { listDeliveryIssues, outboxCallbackData, resolveUncertainDelivery } from "../src/lib/outboxRecovery.ts";
 import {
+  PASS_DELIVERY_MAX_ATTEMPTS,
   PASS_TEMPLATE_MISSING_REASON,
   dispatchPassDelivery,
   passDeliveryIdempotencyKey,
-  processDuePassDeliveries
+  processDuePassDeliveries,
+  runPassDeliverySweep
 } from "../src/lib/passDeliveryService.ts";
 import {
   loadBookingForPasses,
@@ -72,7 +75,7 @@ interface GraphCall {
 /** Stub for graph.facebook.com: records calls, answers like Meta, can be told to fail. */
 function installGraphStub() {
   const calls: GraphCall[] = [];
-  let failSends = false;
+  let failMode: null | "reject" | "error500" | "throw" = null;
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -86,14 +89,16 @@ function installGraphStub() {
     }
     const body = JSON.parse(String(init?.body));
     calls.push({ url, kind: "messages", body });
-    if (failSends) return Response.json({ error: { code: 131000, message: "Something went wrong" } }, { status: 500 });
+    if (failMode === "throw") throw new TypeError("fetch failed: socket hang up");
+    if (failMode === "error500") return Response.json({ error: { code: 131000, message: "Something went wrong" } }, { status: 500 });
+    if (failMode === "reject") return Response.json({ error: { code: 131009, message: "(#131009) Parameter value is not valid" } }, { status: 400 });
     return Response.json({ messages: [{ id: `wamid.TEST${calls.length}` }] });
   }) as typeof fetch;
   return {
     calls,
-    sends: () => calls.filter((c) => c.kind === "messages" && !failSends).length,
-    setFailSends: (v: boolean) => {
-      failSends = v;
+    sends: () => calls.filter((c) => c.kind === "messages").length,
+    setFailMode: (v: null | "reject" | "error500" | "throw") => {
+      failMode = v;
     },
     restore: () => {
       globalThis.fetch = realFetch;
@@ -372,26 +377,153 @@ test(
         }
       });
 
-      await t.test("a failed WhatsApp send is visible on the outbox row and retryable once fixed", async () => {
-        const b = await book("usr-passpg-retry");
-        const u = utr("PASSRETRY");
-        await submitAttendeeUpiClaim(b.id, { claimedPaid: true, transactionRef: u }, "usr-passpg-retry");
-        graph.setFailSends(true);
-        await decidePaymentClaim(ORG_ID, "EVENT_TICKET", b.id, approve(b, u), OWNER);
-        graph.setFailSends(false);
-        const [failed] = await outboxFor(b.id);
-        assert.equal(failed!.status, "FAILED");
-        assert.match(String(failed!.failure_reason), /Template send failed \(Meta HTTP 500: code 131000/);
-        assert.doesNotMatch(String(failed!.failure_reason), /test-access-token/);
-        assert.equal(Number(failed!.attempt_count), 1);
-        assert.ok(failed!.next_retry_at, "retry scheduled");
+      /** Approve a fresh claimed booking with Meta behaving as told; returns the booking and its pass row. */
+      const approveWith = async (who: string, mode: null | "reject" | "error500" | "throw") => {
+        const b = await book(who);
+        const u = utr("PASSREC");
+        await submitAttendeeUpiClaim(b.id, { claimedPaid: true, transactionRef: u }, who);
+        graph.setFailMode(mode);
+        try {
+          const res = await decidePaymentClaim(ORG_ID, "EVENT_TICKET", b.id, approve(b, u), OWNER);
+          assert.equal(res.outcome, "APPROVED", "payment approval never depends on delivery");
+        } finally {
+          graph.setFailMode(null);
+        }
+        const [row] = await outboxFor(b.id);
+        return { b, row: row! };
+      };
+      const templateSends = () => graph.calls.filter((c) => c.kind === "messages" && (c.body as { type?: string }).type === "template").length;
+      const statusWebhook = (id: string, status: string, opaque?: string) =>
+        processWhatsAppWebhookPayload({
+          entry: [{ changes: [{ value: { statuses: [{ id, status, ...(opaque ? { biz_opaque_callback_data: opaque } : {}) }] } }] }]
+        } as never);
+      const age = (id: string, col: "send_started_at" | "provider_attempted_at") =>
+        pool.query(`UPDATE communication_outbox SET ${col} = NOW() - INTERVAL '20 minutes' WHERE id = $1`, [id]);
 
-        const retried = await dispatchPassDelivery(String(failed!.id));
+      await t.test("provider rejection (4xx) is a definite failure: visible, then retried and sent once", async () => {
+        const { row } = await approveWith("usr-passpg-reject", "reject");
+        assert.equal(row.status, "FAILED");
+        assert.match(String(row.failure_reason), /Template send failed \(Meta HTTP 400: code 131009/);
+        assert.doesNotMatch(String(row.failure_reason), /test-access-token/);
+        assert.equal(Number(row.attempt_count), 1);
+        assert.ok(row.next_retry_at, "retry scheduled");
+        const sends = graph.calls.filter((c) => c.kind === "messages");
+        assert.equal((sends.at(-1)!.body as { biz_opaque_callback_data?: string }).biz_opaque_callback_data, outboxCallbackData(String(row.id)));
+
+        const retried = await dispatchPassDelivery(String(row.id));
         assert.equal(retried.status, "SENT");
-        const [sent] = await outboxFor(b.id);
+        const [sent] = await outboxFor(row.booking_id);
         assert.equal(sent!.status, "SENT");
         assert.equal(Number(sent!.attempt_count), 2);
         assert.equal(await dispatchPassDelivery(String(sent!.id)).then((r) => r.status), "SKIPPED");
+      });
+
+      await t.test("an ambiguous provider response (5xx) is UNCERTAIN: never resent automatically; the status webhook settles it", async () => {
+        const { row } = await approveWith("usr-passpg-500", "error500");
+        assert.equal(row.status, "UNCERTAIN");
+        assert.match(String(row.failure_reason), /outcome unknown \(Meta HTTP 500/);
+        assert.ok(row.provider_attempted_at);
+        const before = templateSends();
+        assert.equal((await dispatchPassDelivery(String(row.id))).status, "SKIPPED");
+        await processDuePassDeliveries(ORG_ID);
+        await runPassDeliverySweep();
+        assert.equal(templateSends(), before, "no automatic resend of a possibly delivered pass");
+        const issues = await listDeliveryIssues(ORG_ID, PASS_DELIVERY_MAX_ATTEMPTS);
+        assert.equal(issues.find((i) => i.id === row.id)?.action, "RESOLVE", "visible to the organiser");
+
+        // Meta did accept it: its status webhook (matched by biz_opaque_callback_data) records the delivery.
+        await statusWebhook("wamid.LATE500", "delivered", outboxCallbackData(String(row.id)));
+        const [settled] = await outboxFor(row.booking_id);
+        assert.equal(settled!.status, "DELIVERED");
+        assert.equal(settled!.provider_message_id, "wamid.LATE500");
+        assert.equal(templateSends(), before);
+      });
+
+      await t.test("no answer at all (network error) is UNCERTAIN; an organiser can approve one resend or mark it delivered", async () => {
+        const { row } = await approveWith("usr-passpg-throw", "throw");
+        assert.equal(row.status, "UNCERTAIN");
+        assert.match(String(row.failure_reason), /No answer from WhatsApp/);
+        const before = templateSends();
+        await assert.rejects(resolveUncertainDelivery("org-someone-else", String(row.id), "RESEND", OWNER, PASS_DELIVERY_MAX_ATTEMPTS));
+        await resolveUncertainDelivery(ORG_ID, String(row.id), "RESEND", OWNER, PASS_DELIVERY_MAX_ATTEMPTS);
+        await processDuePassDeliveries(ORG_ID);
+        await processDuePassDeliveries(ORG_ID);
+        const [resent] = await outboxFor(row.booking_id);
+        assert.equal(resent!.status, "SENT");
+        assert.equal(templateSends(), before + 1, "exactly one approved resend");
+
+        const other = await approveWith("usr-passpg-throw2", "throw");
+        await resolveUncertainDelivery(ORG_ID, String(other.row.id), "MARK_DELIVERED", OWNER, PASS_DELIVERY_MAX_ATTEMPTS);
+        const [closed] = await outboxFor(other.b.id);
+        assert.equal(closed!.status, "SENT");
+        assert.match(String(closed!.failure_reason), /Marked delivered by/);
+      });
+
+      await t.test("a dispatcher that crashed before contacting WhatsApp is requeued by the sweep and sent once", async () => {
+        const { row } = await approveWith("usr-passpg-crash-before", "reject");
+        // Simulate: a dispatcher claimed the row and died before calling Meta.
+        await pool.query(
+          "UPDATE communication_outbox SET status = 'SENDING', provider_attempted_at = NULL, send_started_at = NOW() - INTERVAL '20 minutes' WHERE id = $1",
+          [row.id]
+        );
+        const before = templateSends();
+        const sweep = await runPassDeliverySweep();
+        assert.ok(sweep.requeued >= 1);
+        const [after] = await outboxFor(row.booking_id);
+        assert.equal(after!.status, "SENT", "requeued and delivered by the same sweep");
+        assert.equal(templateSends(), before + 1);
+      });
+
+      await t.test("a dispatcher that crashed after calling WhatsApp becomes UNCERTAIN, never resent", async () => {
+        const { row } = await approveWith("usr-passpg-crash-after", "reject");
+        await pool.query(
+          "UPDATE communication_outbox SET status = 'SENDING', send_started_at = NOW() - INTERVAL '21 minutes', provider_attempted_at = NOW() - INTERVAL '20 minutes' WHERE id = $1",
+          [row.id]
+        );
+        const before = templateSends();
+        await runPassDeliverySweep();
+        const [after] = await outboxFor(row.booking_id);
+        assert.equal(after!.status, "UNCERTAIN");
+        assert.equal(templateSends(), before);
+      });
+
+      await t.test("database failure after WhatsApp accepted the pass: no resend, reconciled by the status webhook", async () => {
+        const b = await book("usr-passpg-dbfail");
+        const u = utr("PASSDBF");
+        await submitAttendeeUpiClaim(b.id, { claimedPaid: true, transactionRef: u }, "usr-passpg-dbfail");
+        // The database refuses to record SENT for this booking's pass (simulated outage after acceptance).
+        await pool.query(`CREATE OR REPLACE FUNCTION nlz_test_block_sent() RETURNS trigger AS $$
+          BEGIN IF NEW.status = 'SENT' AND NEW.booking_id = '${b.id}' THEN RAISE EXCEPTION 'simulated database outage'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+        await pool.query("CREATE TRIGGER nlz_test_block_sent BEFORE UPDATE ON communication_outbox FOR EACH ROW EXECUTE FUNCTION nlz_test_block_sent()");
+        const before = templateSends();
+        try {
+          const res = await decidePaymentClaim(ORG_ID, "EVENT_TICKET", b.id, approve(b, u), OWNER);
+          assert.equal(res.outcome, "APPROVED");
+        } finally {
+          await pool.query("DROP TRIGGER IF EXISTS nlz_test_block_sent ON communication_outbox");
+          await pool.query("DROP FUNCTION IF EXISTS nlz_test_block_sent()");
+        }
+        assert.equal(templateSends(), before + 1, "WhatsApp accepted it once");
+        const wamid = `wamid.TEST${graph.calls.length}`;
+        let [row] = await outboxFor(b.id);
+        assert.equal(row!.status, "SENDING", "not FAILED: a FAILED row would be resent");
+        assert.equal(row!.provider_message_id, null);
+        assert.equal((await loadBookingForPasses(b.id))!.status, "CONFIRMED", "the verified payment stands");
+
+        await age(String(row!.id), "provider_attempted_at");
+        await runPassDeliverySweep();
+        [row] = await outboxFor(b.id);
+        assert.equal(row!.status, "UNCERTAIN");
+        assert.equal(templateSends(), before + 1, "never resent");
+
+        await statusWebhook(wamid, "sent", outboxCallbackData(String(row!.id)));
+        await statusWebhook(wamid, "read");
+        await statusWebhook(wamid, "delivered");
+        await statusWebhook(wamid, "sent");
+        [row] = await outboxFor(b.id);
+        assert.equal(row!.provider_message_id, wamid);
+        assert.equal(row!.status, "READ", "statuses only move forward");
+        assert.equal(templateSends(), before + 1);
       });
 
       await t.test("a missing approved template is reported as a launch blocker, not as success", async () => {

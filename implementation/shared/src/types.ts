@@ -553,7 +553,9 @@ export interface CommunicationOutboxRecord {
     | "READ"
     | "FAILED"
     | "SUPPRESSED"
-    | "SIMULATED_SANDBOX";
+    | "SIMULATED_SANDBOX"
+    /** Meta may have accepted it, but that was not recorded. Never auto-resent; reconciled by the status webhook or an organiser. */
+    | "UNCERTAIN";
   provider: string;
   providerMessageId: string | null;
   attemptCount: number;

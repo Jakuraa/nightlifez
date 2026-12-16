@@ -80,7 +80,8 @@ function installGraphStub() {
     }
     const body = JSON.parse(String(init?.body));
     if (body.type === "template" && failTemplates) {
-      return Response.json({ error: { code: 131000, message: "Something went wrong" } }, { status: 500 });
+      // A definite rejection (4xx): retried safely. Ambiguous outcomes are covered in pass-fulfilment-pg.
+      return Response.json({ error: { code: 131009, message: "(#131009) Parameter value is not valid" } }, { status: 400 });
     }
     sent.push({
       to: body.to ?? null,
@@ -604,7 +605,7 @@ test(
         }
         let [row] = await passRows(id);
         assert.equal(row.status, "FAILED");
-        assert.match(String(row.failure_reason), /Meta HTTP 500/);
+        assert.match(String(row.failure_reason), /Meta HTTP 400/);
         assert.equal((await checkoutOf(c)).state, "DELIVERY_FAILED");
         const before = graph.sent.filter((s) => s.type === "template").length;
         await allowRetryNow(row.id);
