@@ -1,0 +1,41 @@
+// ISOLATED Cloudflare preview of the web app, for owner-controlled WhatsApp phone testing.
+// Deployed only to nightlifez-web-preview.<account subdomain>.workers.dev:
+//   - no routes, no custom domain, no DNS: nightlifez.com / www / admin / partner are untouched;
+//   - its own Worker name, so the default wrangler.jsonc ("nightlifez-web") is never overwritten;
+//   - a staging database only (see docs/cloudflare-preview.md); never production PostgreSQL.
+//
+// Build + deploy:  npm run cf:preview:deploy   (opennextjs-cloudflare build, then deploy -c this file)
+// Secrets:         npx wrangler secret put <NAME> -c wrangler.preview.jsonc   (never in this file)
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nightlifez-web-preview",
+  // Custom entry: the OpenNext fetch handler plus a scheduled() handler for the 5-minute sweep.
+  "main": "cloudflare/preview-worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "nightlifez-web-preview" }],
+  // Same cadence as Vercel Cron (vercel.json): releases holds, WhatsApp checkout sweep,
+  // stale-send recovery and PDF pass retries.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true },
+  // Non-secret settings. Every automation switch is OFF here, so any plain redeploy turns them
+  // back off. Turn one on for a test with --var on the deploy command (docs/cloudflare-preview.md).
+  "vars": {
+    "NIGHTLIFEZ_ENV": "preview",
+    // /api/health fails (503) unless the connected database has exactly this name.
+    "NIGHTLIFEZ_EXPECTED_DATABASE": "nightlifez_preview",
+    "PASS_PDF_ENABLED": "false",
+    "WHATSAPP_PASS_DELIVERY_ENABLED": "false",
+    "WHATSAPP_COMMERCE_AUTOMATION_ENABLED": "false",
+    "WHATSAPP_PASS_TEMPLATE_LANGUAGE": "en",
+    "NIGHTLIFEZ_ALLOW_REAL_SMS_IN_PREVIEW": "false"
+  }
+  // After creating the staging database's Hyperdrive config (docs/cloudflare-preview.md):
+  //   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id>" }]
+}

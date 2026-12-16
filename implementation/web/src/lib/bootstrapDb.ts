@@ -11,7 +11,7 @@ import {
   SYNTHETIC_QA_IDENTITIES
 } from "@nightlifez/shared";
 import { hashPassword } from "./auth.ts";
-import { isProductionRuntime } from "./runtimeEnv.ts";
+import { isCloudflareWorkersRuntime, isProductionRuntime } from "./runtimeEnv.ts";
 
 declare global {
   var __nightlifezSchemaBootstrapped: Promise<void> | undefined;
@@ -1572,8 +1572,12 @@ async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities =
         [seedVenueSlugs]
       );
     } else {
-      const demoPass = process.env.NIGHTLIFEZ_SANDBOX_DEMO_PASSWORD || "NightlifezDemo#2026";
-      const hashedDemoPass = hashPassword(demoPass);
+      // The default password is public (it is in this repository). A Cloudflare Workers
+      // deployment is reachable from the internet, so there the synthetic accounts get no
+      // password at all unless NIGHTLIFEZ_SANDBOX_DEMO_PASSWORD is set.
+      const demoPass =
+        process.env.NIGHTLIFEZ_SANDBOX_DEMO_PASSWORD || (isCloudflareWorkersRuntime() ? null : "NightlifezDemo#2026");
+      const hashedDemoPass = demoPass ? hashPassword(demoPass) : null;
       for (const u of SYNTHETIC_QA_IDENTITIES) {
         await client.query(
           `INSERT INTO users (id, email, password_hash, full_name, phone, phone_verified_at, preferred_city_slug, favorite_categories_json, status)
