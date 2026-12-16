@@ -6,6 +6,14 @@ import { getPool } from "./db.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { recordOpsEvent } from "./opsService.ts";
 import { loadBookingForPasses, passPdfFileName, renderBookingPassesPdf } from "./passPdfService.ts";
+import {
+  classifyProviderResponse,
+  markProviderAttempt,
+  outboxCallbackData,
+  recoverStaleOutboxSends,
+  UNCERTAIN_REASON,
+  type StaleRecoveryResult
+} from "./outboxRecovery.ts";
 import { isProductionRuntime } from "./runtimeEnv.ts";
 
 /**
@@ -19,8 +27,10 @@ import { isProductionRuntime } from "./runtimeEnv.ts";
  *   UNIQUE, so repeated approvals, webhooks or retries cannot queue a second send.
  * - A dispatcher must claim the row (QUEUED/FAILED -> SENDING) in one guarded
  *   UPDATE before calling Meta, so two workers can never send the same pass.
- *   A crash after Meta accepted the message leaves the row in SENDING, which is
- *   never retried automatically: visible, at most once.
+ *   provider_attempted_at is written before the request to Meta. A definite
+ *   rejection (4xx) is FAILED and retried; anything that may have been accepted
+ *   (timeout, 5xx, crash after the call) is UNCERTAIN and never resent
+ *   automatically (outboxRecovery.ts): at most once, and always visible.
  * - Always an approved UTILITY template with a DOCUMENT header. Never a
  *   free-form document, which Meta rejects outside the 24-hour window.
  */
@@ -201,7 +211,8 @@ async function claimForSend(outboxId: string): Promise<ClaimedRow | null> {
   }
   const res = await pool.query(
     `UPDATE communication_outbox
-        SET status = 'SENDING', attempt_count = attempt_count + 1, failure_reason = NULL
+        SET status = 'SENDING', attempt_count = attempt_count + 1, failure_reason = NULL,
+            send_started_at = NOW(), provider_attempted_at = NULL
       WHERE id = $1
         AND message_kind = 'PASS_DOCUMENT'
         AND booking_id IS NOT NULL
@@ -239,63 +250,98 @@ async function finish(
     if (sentAt) m.sentAt = sentAt;
     return;
   }
-  await pool.query(
-    `UPDATE communication_outbox
-        SET status = $2, provider = $3, provider_message_id = $4, failure_reason = $5,
-            next_retry_at = $6, sent_at = COALESCE($7, sent_at)
-      WHERE id = $1 AND status = 'SENDING'`,
-    [claimed.id, outcome.status, outcome.provider, outcome.providerMessageId, outcome.reason, nextRetryAt, sentAt]
-  );
+  // A provider-accepted send must be recorded: retry the write a few times before giving up
+  // (the row then stays SENDING and becomes UNCERTAIN, reconciled by Meta's status webhook).
+  const attempts = outcome.status === "SENT" ? 3 : 1;
+  for (let i = 1; ; i++) {
+    try {
+      await pool.query(
+        `UPDATE communication_outbox
+            SET status = $2, provider = $3, provider_message_id = $4, failure_reason = $5,
+                next_retry_at = $6, sent_at = COALESCE($7, sent_at)
+          WHERE id = $1 AND status = 'SENDING'`,
+        [claimed.id, outcome.status, outcome.provider, outcome.providerMessageId, outcome.reason, nextRetryAt, sentAt]
+      );
+      return;
+    } catch (err) {
+      if (i >= attempts) throw err;
+      await new Promise((r) => setTimeout(r, 100 * i));
+    }
+  }
 }
+
+type SendOutcome =
+  | { outcome: "ACCEPTED"; providerMessageId: string }
+  | { outcome: "REJECTED" | "UNCERTAIN"; reason: string; providerCalled: boolean };
 
 async function sendPassDocument(
   claimed: ClaimedRow,
   pdf: Uint8Array,
   fileName: string,
   template: { name: string; language: string }
-): Promise<{ ok: true; providerMessageId: string } | { ok: false; reason: string }> {
+): Promise<SendOutcome> {
   const cfg = getWhatsAppMessagingConfig();
   const graph = `https://graph.facebook.com/${cfg.apiVersion}/${cfg.phoneNumberId}`;
 
+  // Uploading media sends nothing to the customer, so any failure here is safe to retry.
   const form = new FormData();
   form.append("messaging_product", "whatsapp");
   form.append("type", "application/pdf");
   form.append("file", new Blob([new Uint8Array(pdf)], { type: "application/pdf" }), fileName);
-  const upload = await fetch(`${graph}/media`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${cfg.accessToken}` },
-    body: form
-  });
-  const uploaded = (await upload.json().catch(() => null)) as { id?: string } | null;
-  if (!upload.ok || !uploaded?.id) {
-    return { ok: false, reason: `Media upload failed (${metaErrorSummary(upload.status, uploaded)})` };
+  let mediaId: string | undefined;
+  try {
+    const upload = await fetch(`${graph}/media`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${cfg.accessToken}` },
+      body: form
+    });
+    const uploaded = (await upload.json().catch(() => null)) as { id?: string } | null;
+    mediaId = uploaded?.id;
+    if (!upload.ok || !mediaId) {
+      return { outcome: "REJECTED", providerCalled: false, reason: `Media upload failed (${metaErrorSummary(upload.status, uploaded)})` };
+    }
+  } catch (err) {
+    return { outcome: "REJECTED", providerCalled: false, reason: `Media upload error: ${err instanceof Error ? err.message.slice(0, 120) : "unknown"}` };
   }
 
+  // From here on Meta may deliver the message: record the attempt first, or don't send at all.
+  await markProviderAttempt(claimed.id);
   const bodyParams = ["1", "2", "3"].map((k) => ({ type: "text", text: claimed.variables[k] ?? "" }));
-  const send = await fetch(`${graph}/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${cfg.accessToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      recipient_type: "individual",
-      to: claimed.recipientPhone.replace(/^\+/, ""),
-      type: "template",
-      template: {
-        name: template.name,
-        language: { code: template.language },
-        components: [
-          { type: "header", parameters: [{ type: "document", document: { id: uploaded.id, filename: fileName } }] },
-          { type: "body", parameters: bodyParams }
-        ]
-      }
-    })
-  });
-  const sent = (await send.json().catch(() => null)) as { messages?: Array<{ id?: string }> } | null;
-  const messageId = sent?.messages?.[0]?.id;
-  if (!send.ok || !messageId) {
-    return { ok: false, reason: `Template send failed (${metaErrorSummary(send.status, sent)})` };
+  let httpStatus: number | null = null;
+  let sent: unknown = null;
+  try {
+    const send = await fetch(`${graph}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${cfg.accessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: claimed.recipientPhone.replace(/^\+/, ""),
+        type: "template",
+        biz_opaque_callback_data: outboxCallbackData(claimed.id),
+        template: {
+          name: template.name,
+          language: { code: template.language },
+          components: [
+            { type: "header", parameters: [{ type: "document", document: { id: mediaId, filename: fileName } }] },
+            { type: "body", parameters: bodyParams }
+          ]
+        }
+      })
+    });
+    httpStatus = send.status;
+    sent = await send.json().catch(() => null);
+  } catch (err) {
+    return { outcome: "UNCERTAIN", providerCalled: true, reason: `No answer from WhatsApp (${err instanceof Error ? err.message.slice(0, 120) : "unknown"}). ${UNCERTAIN_REASON}` };
   }
-  return { ok: true, providerMessageId: messageId };
+  const outcome = classifyProviderResponse(httpStatus, sent);
+  if (outcome === "ACCEPTED") {
+    return { outcome, providerMessageId: String((sent as { messages: Array<{ id: string }> }).messages[0]!.id) };
+  }
+  const summary = metaErrorSummary(httpStatus ?? 0, sent);
+  return outcome === "REJECTED"
+    ? { outcome, providerCalled: true, reason: `Template send failed (${summary})` }
+    : { outcome, providerCalled: true, reason: `Template send outcome unknown (${summary}). ${UNCERTAIN_REASON}` };
 }
 
 /**
@@ -306,6 +352,7 @@ export async function dispatchPassDelivery(outboxId: string): Promise<PassDelive
   const claimed = await claimForSend(outboxId);
   if (!claimed) return { outboxId, status: "SKIPPED", reason: "Not claimable (already sent, in flight, suppressed or out of attempts)." };
 
+  let providerAccepted: string | null = null;
   try {
     const rendered = await renderBookingPassesPdf(claimed.bookingId);
     if (!rendered.ok) {
@@ -344,20 +391,36 @@ export async function dispatchPassDelivery(outboxId: string): Promise<PassDelive
       passPdfFileName(rendered.booking),
       { name: template.name, language: template.language }
     );
-    if (!result.ok) {
-      await finish(claimed, { status: "FAILED", provider: "whatsapp", providerMessageId: null, reason: result.reason });
+    if (result.outcome !== "ACCEPTED") {
+      const status = result.outcome === "UNCERTAIN" ? "UNCERTAIN" : "FAILED";
+      await finish(claimed, { status, provider: "whatsapp", providerMessageId: null, reason: result.reason });
       await recordOpsEvent({
         category: "WEBHOOK_BACKLOG",
-        severity: "WARN",
-        message: "WhatsApp PDF pass delivery failed",
+        severity: status === "UNCERTAIN" ? "ERROR" : "WARN",
+        message: status === "UNCERTAIN" ? "WhatsApp PDF pass delivery outcome unknown; needs reconciliation" : "WhatsApp PDF pass delivery failed",
         metadata: { outboxId, attempt: claimed.attemptCount, reason: result.reason }
-      });
-      return { outboxId, status: "FAILED", reason: result.reason };
+      }).catch(() => {});
+      return { outboxId, status, reason: result.reason };
     }
+    providerAccepted = result.providerMessageId;
     await finish(claimed, { status: "SENT", provider: "whatsapp", providerMessageId: result.providerMessageId, reason: null });
     return { outboxId, status: "SENT", reason: null };
   } catch (err) {
-    const reason = `Delivery error: ${err instanceof Error ? err.message.slice(0, 160) : "unknown"}`;
+    const detail = err instanceof Error ? err.message.slice(0, 160) : "unknown";
+    if (providerAccepted) {
+      // Meta accepted the pass but recording it failed. Not FAILED (that would resend): the row stays
+      // SENDING, becomes UNCERTAIN in the sweep, and the status webhook settles it via the callback data.
+      console.error(`[pass-delivery] accepted by WhatsApp but not recorded: outbox=${outboxId} message=${providerAccepted}: ${detail}`);
+      await recordOpsEvent({
+        category: "WEBHOOK_BACKLOG",
+        severity: "ERROR",
+        message: "WhatsApp accepted a PDF pass but the database did not record it",
+        metadata: { outboxId, providerMessageId: providerAccepted, error: detail }
+      }).catch(() => {});
+      return { outboxId, status: "UNCERTAIN", reason: `Accepted by WhatsApp (${providerAccepted}) but not recorded: ${detail}` };
+    }
+    // Thrown before Meta was called (render, media, or the attempt marker): definitely not sent.
+    const reason = `Delivery error before sending: ${detail}`;
     await finish(claimed, { status: "FAILED", provider: "whatsapp", providerMessageId: null, reason }).catch(() => {});
     return { outboxId, status: "FAILED", reason };
   }
@@ -417,4 +480,31 @@ export async function processDuePassDeliveries(organizationId: string): Promise<
     else if (r.status === "FAILED") failed += 1;
   }
   return { processed: ids.length, sent, failed };
+}
+
+/**
+ * Cron safety net (every 5 minutes): settle abandoned sends, then retry due pass deliveries for
+ * every organisation, so a paid customer's pass never waits for someone to press "dispatch".
+ */
+export async function runPassDeliverySweep(): Promise<StaleRecoveryResult & { retried: number; sent: number }> {
+  const pool = getPool();
+  if (!pool) return { requeued: 0, uncertain: 0, retried: 0, sent: 0 };
+  await ensureSchemaBootstrapped(pool);
+  const recovered = await recoverStaleOutboxSends();
+  let retried = 0;
+  let sent = 0;
+  if (isPassDeliveryEnabled()) {
+    const orgs = await pool.query(
+      `SELECT DISTINCT organization_id FROM communication_outbox
+        WHERE message_kind = 'PASS_DOCUMENT'
+          AND (status = 'QUEUED' OR (status = 'FAILED' AND attempt_count < $1 AND (next_retry_at IS NULL OR next_retry_at <= NOW())))`,
+      [PASS_DELIVERY_MAX_ATTEMPTS]
+    );
+    for (const r of orgs.rows) {
+      const done = await processDuePassDeliveries(String(r.organization_id));
+      retried += done.processed;
+      sent += done.sent;
+    }
+  }
+  return { ...recovered, retried, sent };
 }
