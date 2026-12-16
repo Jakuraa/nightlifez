@@ -3,6 +3,7 @@ import { ensureSchemaBootstrapped } from "./bootstrapDb.ts";
 import { getPool } from "./db.ts";
 import { getClaimTokenSecret } from "./organiserPaymentService.ts";
 import { listBookings } from "./repository.ts";
+import { isCloudflareWorkersRuntime } from "./runtimeEnv.ts";
 
 const RECOVERY_TTL_MS = 10 * 60 * 1000;
 const MAX_RECOVERY_ATTEMPTS = 5;
@@ -66,7 +67,7 @@ function hashRecoveryCode(code: string, challengeId: string): string {
 }
 
 function isDeployedEnvironment(): boolean {
-  return process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+  return process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV) || isCloudflareWorkersRuntime();
 }
 
 export async function requestWalletRecoveryChallenge(params: {

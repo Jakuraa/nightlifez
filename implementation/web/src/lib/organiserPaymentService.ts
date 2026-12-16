@@ -25,7 +25,7 @@ import { getPool } from "./db.ts";
 import { evaluateCommissionForBookingTx, reverseCommissionForBookingTx } from "./growthEngineService.ts";
 import { getMemoryStore } from "./memoryStore.ts";
 import { listBookings } from "./repository.ts";
-import { getDemoAuthSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+import { getDemoAuthSecret, isCloudflareWorkersRuntime, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 import { DUPLICATE_UTR_MESSAGE, findActiveUtrClaim, findActiveUtrClaimInMemory, lockUtrForOrg } from "./utrRegistry.ts";
 
 export async function getOrganiserPaymentProfile(organizationId: string): Promise<OrganiserPaymentProfile> {
@@ -299,6 +299,7 @@ export function getClaimTokenSecret(): string {
   const isDeployedOrProd =
     process.env.VERCEL === "1" ||
     Boolean(process.env.VERCEL_ENV) ||
+    isCloudflareWorkersRuntime() ||
     isProductionRuntime();
   if (configured) {
     if (Buffer.byteLength(configured, "utf8") < 32) {
