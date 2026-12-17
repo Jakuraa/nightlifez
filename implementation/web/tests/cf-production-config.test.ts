@@ -75,3 +75,16 @@ test("release scripts redact secrets and never log a raw secret", async () => {
     }
   }
 });
+
+test("deploy.mjs asks for explicit owner approval of the migration before building", () => {
+  const src = readFileSync(new URL("../scripts/cf-prod/deploy.mjs", import.meta.url), "utf8");
+  const gate = src.indexOf("APPROVE MIGRATION");
+  const build = src.indexOf('"opennextjs-cloudflare", "build"');
+  assert.ok(gate > 0 && build > gate, "approval gate must come before the production build");
+  assert.match(src, /if \(typed !== expected\) fail\(/);
+});
+
+test("both Workers are pinned to the nightlifez.com account", () => {
+  assert.equal(readJsonc("../wrangler.preview.jsonc").account_id, "56bbee1ae042d8a991d6d8b5eddad865");
+  assert.equal(readJsonc("../wrangler.production.jsonc").account_id, "56bbee1ae042d8a991d6d8b5eddad865");
+});

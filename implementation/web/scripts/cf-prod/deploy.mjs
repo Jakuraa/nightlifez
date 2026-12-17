@@ -21,6 +21,7 @@ import {
   WORKER_NAME,
   fail,
   integritySnapshot,
+  promptVisible,
   readJson,
   readOnlyClient,
   readSecrets,
@@ -48,6 +49,22 @@ const dirty = execFileSync("git", ["status", "--porcelain", "--", ".", ":!wrangl
 if (dirty) fail(`Working tree has uncommitted changes:\n${dirty}`);
 const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: WEB, encoding: "utf8" }).trim();
 console.log(`✓ Gates passed — commit ${commit}, database "${snap.database}", snapshot ${snap.snapshotBranch?.name}`);
+
+// ── Owner approval of the production migration ──────────────────────────────
+// The build (and the Worker's first request) applies the schema bootstrap to production.
+console.log(`
+Production migration to be applied to "${snap.database}" (schema nlz-2026-12-16-wa-catalog-checkout-v2):
+  + communication_outbox: booking_id, message_kind (default 'TEMPLATE_TEXT'), send_started_at,
+    provider_attempted_at, recipient_user_id — all nullable or defaulted
+  + new tables whatsapp_catalog_products, whatsapp_inbound_messages, whatsapp_checkouts (+ indexes)
+  - nothing dropped, renamed, truncated or deleted; existing rows untouched
+  Production cleanup unchanged from the live release (QA accounts suspended, seed events private).
+  Backup: Neon branch ${snap.snapshotBranch?.name} (verified identical row counts at ${snap.at}).
+  Rollback: Neon Console → production branch → Restore → from ${snap.snapshotBranch?.name}.`);
+const expected = `APPROVE MIGRATION ${snap.snapshotBranch?.name}`;
+const typed = process.env.NIGHTLIFEZ_MIGRATION_APPROVAL ?? (await promptVisible(`\nType exactly "${expected}" to approve, anything else stops: `));
+if (typed !== expected) fail("Migration not approved. Nothing was built or deployed.");
+console.log("✓ Migration approved by the owner");
 
 // ── Run a command with redacted output ──────────────────────────────────────
 const log = createWriteStream(join(PROD_DIR, `deploy-${Date.now()}.log`), { mode: 0o600 });

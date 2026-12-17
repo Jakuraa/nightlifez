@@ -83,6 +83,7 @@ Cloudflare API, with the password in the request body only, and writes its ID in
 Gates: verified secrets, a verified snapshot under 12 hours old, Hyperdrive bound, wrangler on
 `56bbee…`, and a clean tree.
 
+0. **Owner approval.** The script shows the migration review, the backup branch and the restore path, then asks you to type `APPROVE MIGRATION <snapshot branch>`. Anything else stops it before the build.
 1. **Build.** Production mode against the production DB. Public pages prerender from it. Output is redacted.
 2. **Migration.** The app applies its schema at startup (`ensureSchemaBootstrapped`, version `nlz-2026-12-16-wa-catalog-checkout-v2`). The migration is **additive only**:
    - 5 nullable or defaulted columns on `communication_outbox`;
