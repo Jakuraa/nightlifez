@@ -1,0 +1,46 @@
+// PRODUCTION Cloudflare Worker for NIGHTLIFEZ (docs/cloudflare-production.md).
+//
+// - Account: the one that owns the nightlifez.com zone (56bbee1ae042d8a991d6d8b5eddad865), on
+//   Workers Paid. The Free plan's 10 ms CPU limit cannot run organiser sign-in (scrypt).
+// - Database: production Neon PostgreSQL only, through Hyperdrive. NEVER nightlifez_preview.
+// - NIGHTLIFEZ_ENV=production is load-bearing: without it the schema bootstrap takes the
+//   non-production path and seeds QA/demo data. tests/cf-production-config.test.ts guards it.
+// - No routes or custom domain yet: first deploy is workers.dev only. Routing nightlifez.com to
+//   this Worker is a separate, owner-approved cutover step (docs/cloudflare-production.md §7).
+// - Secrets are never in this file. scripts/cf-prod/deploy.sh uploads them with --secrets-file
+//   from the owner's 0600 file; NIGHTLIFEZ_EXPECTED_DATABASE is passed with --var from the
+//   verified database identity.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nightlifez-web",
+  "account_id": "56bbee1ae042d8a991d6d8b5eddad865",
+  // OpenNext fetch handler + scheduled() for the 5-minute recovery sweep.
+  "main": "cloudflare/production-worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "nightlifez-web" }],
+  // Same cadence as Vercel Cron: hold expiry, WhatsApp checkout sweep, stale-send recovery,
+  // PDF pass retries. Authenticated with this Worker's CRON_SECRET.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // Workers Paid allows up to 5 minutes; keep a tight ceiling so a runaway request fails fast.
+  "limits": { "cpu_ms": 30000 },
+  "observability": { "enabled": true },
+  // scripts/cf-prod/hyperdrive.mjs replaces the placeholder with the created config's ID.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "HYPERDRIVE_ID_PLACEHOLDER" }],
+  // Non-secret settings. Every customer-facing automation switch is OFF here, so a plain
+  // redeploy always turns them back off; turning one on is an owner-approved --var.
+  "vars": {
+    "NIGHTLIFEZ_ENV": "production",
+    "PASS_PDF_ENABLED": "false",
+    "WHATSAPP_PASS_DELIVERY_ENABLED": "false",
+    "WHATSAPP_COMMERCE_AUTOMATION_ENABLED": "false",
+    "WHATSAPP_PASS_TEMPLATE_NAME": "nightlifez_pass_delivery",
+    "WHATSAPP_PASS_TEMPLATE_LANGUAGE": "en"
+  }
+}

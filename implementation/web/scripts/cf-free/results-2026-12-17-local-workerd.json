@@ -1,0 +1,210 @@
+{
+  "base": "http://127.0.0.1:8799",
+  "pids": [
+    21784,
+    21791
+  ],
+  "results": [
+    {
+      "route": "GET /",
+      "first_request_ms": 704.6,
+      "warm_ms_per_request": 92.9,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /events",
+      "first_request_ms": 54.8,
+      "warm_ms_per_request": 45.8,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /events/cpu-assessment-night-mxrfkc0n-08b8",
+      "first_request_ms": 79.7,
+      "warm_ms_per_request": 44.9,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /events/cpu-assessment-night-mxrfkc0n-08b8/book",
+      "first_request_ms": 57.3,
+      "warm_ms_per_request": 39.7,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/health",
+      "first_request_ms": 16.9,
+      "warm_ms_per_request": 14.3,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/events",
+      "first_request_ms": 28.2,
+      "warm_ms_per_request": 23.6,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/locations",
+      "first_request_ms": 126.8,
+      "warm_ms_per_request": 19.6,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "POST /api/auth/signin (organiser, scrypt verify)",
+      "first_request_ms": 81.6,
+      "warm_ms_per_request": 64.0,
+      "n": 6,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/auth/me (session check)",
+      "first_request_ms": 22.3,
+      "warm_ms_per_request": 14.9,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /organiser (page)",
+      "first_request_ms": 49.1,
+      "warm_ms_per_request": 25.9,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /organiser/payments page",
+      "first_request_ms": 28.8,
+      "warm_ms_per_request": 22.8,
+      "n": 8,
+      "statuses": [
+        404
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/organiser/payment-inbox",
+      "first_request_ms": 36.8,
+      "warm_ms_per_request": 21.2,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /admin (page)",
+      "first_request_ms": 30.3,
+      "warm_ms_per_request": 27.3,
+      "n": 8,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/admin/overview",
+      "first_request_ms": 46.4,
+      "warm_ms_per_request": 42.3,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "POST /api/staff/scan (first scan, VALID)",
+      "samples_ms": [
+        31.9,
+        25.5
+      ],
+      "results": [
+        "VALID",
+        "VALID"
+      ]
+    },
+    {
+      "route": "POST /api/staff/scan (duplicate, ALREADY_USED)",
+      "first_request_ms": 28.3,
+      "warm_ms_per_request": 25.3,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/bookings/:id/passes/pdf (2-ticket PDF)",
+      "first_request_ms": 511.3,
+      "warm_ms_per_request": 58.6,
+      "n": 8,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/webhooks/whatsapp (challenge)",
+      "first_request_ms": 21.7,
+      "warm_ms_per_request": 13.6,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "POST /api/webhooks/whatsapp (signed inbound message)",
+      "first_request_ms": 13.2,
+      "warm_ms_per_request": 12.5,
+      "n": 15,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    },
+    {
+      "route": "GET /api/cron/expire-holds (authorised sweep)",
+      "first_request_ms": 29.1,
+      "warm_ms_per_request": 18.8,
+      "n": 8,
+      "statuses": [
+        200
+      ],
+      "over_10ms": true
+    }
+  ]
+}
