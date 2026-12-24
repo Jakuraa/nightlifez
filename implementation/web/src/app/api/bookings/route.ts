@@ -11,6 +11,7 @@ import {
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
 import { presentLapsedHold } from "@/lib/holdExpiry";
 import { createDemoBooking, listBookings } from "@/lib/repository";
+import { isMarketplaceMode } from "@/lib/marketplace/config";
 import { isProductionRuntime } from "@/lib/runtimeEnv";
 
 const WALLET_COOKIE_NAME = "nlz_wallet";
@@ -72,6 +73,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (isMarketplaceMode()) return NextResponse.json({ error: "Please book from the event page. Payment is on WhatsApp." }, { status: 410, headers: SECURITY_HEADERS });
   const ip = getTrustedClientIp(request);
   const allowed = await checkSharedRateLimit(`booking:${ip}`, 25, 60_000);
   if (!allowed) {

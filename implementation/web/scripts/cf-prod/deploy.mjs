@@ -53,7 +53,7 @@ console.log(`✓ Gates passed — commit ${commit}, database "${snap.database}",
 // ── Owner approval of the production migration ──────────────────────────────
 // The build (and the Worker's first request) applies the schema bootstrap to production.
 console.log(`
-Production migration to be applied to "${snap.database}" (schema nlz-2026-12-16-wa-catalog-checkout-v2):
+Production migration to be applied to "${snap.database}" (schema nlz-2026-12-25-organiser-marketplace-v1):
   + communication_outbox: booking_id, message_kind (default 'TEMPLATE_TEXT'), send_started_at,
     provider_attempted_at, recipient_user_id — all nullable or defaulted
   + new tables whatsapp_catalog_products, whatsapp_inbound_messages, whatsapp_checkouts (+ indexes)
@@ -119,7 +119,7 @@ if (changed.length) fail(`Protected row counts changed during the build: ${chang
 console.log("✓ Users, bookings, payments, tickets and the other protected tables are unchanged");
 
 // ── Deploy (workers.dev only) ───────────────────────────────────────────────
-console.log("\n▶ Deploying Worker nightlifez-web (workers.dev only; no routes, no custom domain)…");
+console.log("\n▶ Deploying Worker nightlifez-portal (workers.dev only; no routes, no custom domain)…");
 await run(
   "npx",
   ["wrangler", "deploy", "-c", "wrangler.production.jsonc", "--secrets-file", SECRETS_FILE, "--var", `NIGHTLIFEZ_EXPECTED_DATABASE:${snap.database}`],

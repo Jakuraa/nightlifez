@@ -13,14 +13,16 @@ function readJsonc(path: string): Record<string, any> {
 
 test("production Wrangler config: production runtime, nightlifez.com account, automation off, no domain yet", () => {
   const prod = readJsonc("../wrangler.production.jsonc");
-  assert.equal(prod.name, "nightlifez-web");
+  assert.equal(prod.name, "nightlifez-portal");
   assert.equal(prod.account_id, "56bbee1ae042d8a991d6d8b5eddad865");
   assert.equal(prod.main, "cloudflare/production-worker.ts");
   // Load-bearing: anything else makes the schema bootstrap seed QA/demo data into production.
   assert.equal(prod.vars.NIGHTLIFEZ_ENV, "production");
-  assert.deepEqual(prod.triggers.crons, ["*/5 * * * *"]);
+  assert.deepEqual(prod.triggers.crons, ["7 * * * *"]); // hourly: every 5 minutes would keep the database awake all month
+  assert.equal(prod.vars.NIGHTLIFEZ_MARKETPLACE_MODE, "true");
+  assert.equal(prod.durable_objects.bindings[0].script_name, "nightlifez-wa-ai");
   assert.ok(prod.compatibility_flags.includes("nodejs_compat"));
-  assert.equal(prod.services[0].service, "nightlifez-web");
+  assert.equal(prod.services[0].service, "nightlifez-portal");
   assert.equal(prod.hyperdrive[0].binding, "HYPERDRIVE");
   // Cutover to nightlifez.com is a separate owner-approved step.
   assert.equal(prod.routes, undefined);

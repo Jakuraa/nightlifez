@@ -349,6 +349,7 @@ function isEventPubliclyVisible(e: PulseEvent, includeNonPublished = false, nowM
 export const PUBLIC_EVENT_LIST_LIMIT = 500;
 const PUBLIC_EVENTS_SQL = `SELECT * FROM events
   WHERE lifecycle_status = 'PUBLISHED' AND visibility = 'PUBLIC' AND (publish_at IS NULL OR publish_at <= NOW())
+    AND NOT EXISTS (SELECT 1 FROM organizations g WHERE g.id = events.organization_id AND g.approval_status <> 'APPROVED')
   ORDER BY is_featured DESC, starts_at ASC
   LIMIT $1`;
 
@@ -465,6 +466,10 @@ export async function getEventDetail(
     offerRes.rows.map((r) => mapOfferRow(r))
   );
   if (!isEventPubliclyVisible(event, includeNonPublished)) return null;
+  if (!includeNonPublished && isProductionRuntime() && evtRow.organization_id) {
+    const g = await pool.query("SELECT approval_status FROM organizations WHERE id = $1", [evtRow.organization_id]);
+    if (g.rowCount && g.rows[0].approval_status !== "APPROVED") return null;
+  }
 
   let venue: Venue | null = null;
   if ((venueRes.rowCount ?? 0) > 0) {

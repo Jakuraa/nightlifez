@@ -1,0 +1,128 @@
+import crypto from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
+import { recordAuditLog } from "../authStore.ts";
+import { ensureSchemaBootstrapped } from "../bootstrapDb.ts";
+import { getPool } from "../db.ts";
+import { HOUSE_ORG_ID, TERMS_VERSION } from "./config.ts";
+import { openBytes, openJson, sealBytes, sealJson } from "./seal.ts";
+
+export interface Actor { id: string; email: string | null; role: string }
+export async function db(): Promise<Pool> {
+  const pool = getPool();
+  if (!pool) throw new Error("The database is not connected.");
+  await ensureSchemaBootstrapped(pool);
+  return pool;
+}
+export async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  const c = await (await db()).connect();
+  try {
+    await c.query("BEGIN");
+    const r = await fn(c);
+    await c.query("COMMIT");
+    return r;
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export const verificationSchema = z.object({
+  contactName: z.string().trim().min(3, "Please type your full name.").max(80),
+  contactPhone: z.string().trim().transform((s) => s.replace(/[\s-]/g, "").replace(/^(\+?91|0)(?=\d{10}$)/, "")).pipe(z.string().regex(/^[6-9]\d{9}$/, "Please type a 10-digit mobile number.")),
+  address: z.string().trim().min(15, "Please type the full address with pincode.").max(300),
+  socialLink: z.string().trim().max(200).optional().default(""),
+  gstin: z.string().trim().toUpperCase().regex(/^(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])?$/, "This GST number does not look right.").optional().default(""),
+  pan: z.string().trim().toUpperCase().regex(/^[A-Z]{5}\d{4}[A-Z]$/, "This PAN does not look right."),
+  bankHolder: z.string().trim().min(3, "Please type the account holder name.").max(100),
+  bankAccount: z.string().trim().transform((s) => s.replace(/\s/g, "")).pipe(z.string().regex(/^\d{9,18}$/, "Please check the bank account number.")),
+  bankAccountAgain: z.string().trim().transform((s) => s.replace(/\s/g, "")),
+  ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "This IFSC does not look right."),
+  idDocumentId: z.string().trim().min(5, "Please add a photo of your ID."),
+  agree: z.literal(true, { message: "Please accept the organiser terms." })
+}).refine((v) => v.bankAccount === v.bankAccountAgain, { message: "The two account numbers are not the same.", path: ["bankAccountAgain"] })
+  .refine((v) => !v.gstin || v.gstin.slice(2, 12) === v.pan, { message: "The GST number and the PAN do not match.", path: ["gstin"] });
+
+interface Sealed { pan: string; bankHolder: string; bankAccount: string; ifsc: string }
+
+export async function submitVerification(orgId: string, raw: unknown, actor: Actor) {
+  const parsed = verificationSchema.safeParse(raw);
+  if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
+  const v = parsed.data;
+  return tx(async (c) => {
+    const org = (await c.query("SELECT approval_status FROM organizations WHERE id = $1 FOR UPDATE", [orgId])).rows[0];
+    if (!org) throw new Error("Organiser not found.");
+    if (org.approval_status === "SUSPENDED") throw new Error("This organiser account is suspended.");
+    const doc = await c.query("SELECT 1 FROM media_files WHERE id = $1 AND organization_id = $2 AND kind = 'ID'", [v.idDocumentId, orgId]);
+    if (!doc.rowCount) throw new Error("Please add a photo of your ID.");
+    const secret: Sealed = { pan: v.pan, bankHolder: v.bankHolder, bankAccount: v.bankAccount, ifsc: v.ifsc };
+    await c.query(
+      `INSERT INTO organiser_verifications (organization_id, status, contact_name, contact_phone, address, social_link, gstin, sealed_json, pan_last4, account_last4, id_document_id, agreed_terms_version, agreed_at)
+       VALUES ($1,'SUBMITTED',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+       ON CONFLICT (organization_id) DO UPDATE SET status='SUBMITTED', contact_name=$2, contact_phone=$3, address=$4, social_link=$5, gstin=$6, sealed_json=$7,
+         pan_last4=$8, account_last4=$9, id_document_id=$10, agreed_terms_version=$11, agreed_at=NOW(), submitted_at=NOW(), reviewed_at=NULL, reviewed_by=NULL, review_note=NULL`,
+      [orgId, v.contactName, v.contactPhone, v.address, v.socialLink || null, v.gstin || null, sealJson(secret, orgId), v.pan.slice(-4), v.bankAccount.slice(-4), v.idDocumentId, TERMS_VERSION]
+    );
+    // New bank details always need a new check: a stolen login must not redirect payouts.
+    await c.query("UPDATE organizations SET approval_status = 'PENDING' WHERE id = $1", [orgId]);
+    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_VERIFICATION_SUBMITTED", targetType: "organization", targetId: orgId, afterJson: { accountLast4: v.bankAccount.slice(-4) } }, c);
+    return { status: "SUBMITTED" };
+  });
+}
+
+export async function decideOrganiser(orgId: string, decision: "APPROVE" | "REJECT" | "SUSPEND", note: string, actor: Actor) {
+  if (orgId === HOUSE_ORG_ID) throw new Error("This is your own organiser account.");
+  return tx(async (c) => {
+    const org = (await c.query("SELECT approval_status FROM organizations WHERE id = $1 FOR UPDATE", [orgId])).rows[0];
+    if (!org) throw new Error("Organiser not found.");
+    const v = (await c.query("SELECT status FROM organiser_verifications WHERE organization_id = $1 FOR UPDATE", [orgId])).rows[0];
+    if (decision === "APPROVE" && !v) throw new Error("This organiser has not sent the ID and bank details yet.");
+    if (decision !== "APPROVE" && note.trim().length < 5) throw new Error("Please write the reason. The organiser will see it.");
+    const status = { APPROVE: "APPROVED", REJECT: "REJECTED", SUSPEND: "SUSPENDED" }[decision];
+    await c.query("UPDATE organizations SET approval_status = $2 WHERE id = $1", [orgId, status]);
+    await c.query("UPDATE organiser_verifications SET status = $2, reviewed_at = NOW(), reviewed_by = $3, review_note = $4 WHERE organization_id = $1", [orgId, status, actor.id, note.trim() || null]);
+    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: `ORGANISER_${decision}`, targetType: "organization", targetId: orgId, beforeJson: { status: org.approval_status }, afterJson: { status, note } }, c);
+    return { status };
+  });
+}
+
+export async function assertOrganiserApproved(orgId: string): Promise<void> {
+  const r = await (await db()).query("SELECT approval_status FROM organizations WHERE id = $1", [orgId]);
+  if (r.rows[0]?.approval_status !== "APPROVED") throw new Error("Your organiser account is waiting for approval. You can save drafts, but not publish yet.");
+}
+
+/** Full details, for the owner's check and for the bank transfer only. Every look is logged. */
+export async function openVerification(orgId: string, actor: Actor) {
+  const pool = await db();
+  const r = (await pool.query("SELECT * FROM organiser_verifications WHERE organization_id = $1", [orgId])).rows[0];
+  if (!r) return null;
+  await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_DETAILS_VIEWED", targetType: "organization", targetId: orgId });
+  return { ...openJson<Sealed>(String(r.sealed_json), orgId), contactName: String(r.contact_name), contactPhone: String(r.contact_phone), address: String(r.address), socialLink: r.social_link as string | null, gstin: r.gstin as string | null, idDocumentId: r.id_document_id as string | null };
+}
+
+const MAX_BYTES = 3 * 1024 * 1024;
+function sniff(b: Buffer): string | null {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP") return "image/webp";
+  return null;
+}
+export async function saveFile(orgId: string, kind: "ID" | "EVENT", bytes: Buffer, actor: Actor): Promise<string> {
+  if (bytes.length > MAX_BYTES) throw new Error("This photo is too big. Please use one below 3 MB.");
+  const type = sniff(bytes);
+  if (!type) throw new Error("Please use a JPG, PNG or WebP photo.");
+  const pool = await db();
+  const n = (await pool.query("SELECT COUNT(*)::int AS n FROM media_files WHERE organization_id = $1 AND created_at > NOW() - INTERVAL '1 day'", [orgId])).rows[0].n;
+  if (n >= 60) throw new Error("Too many photos today. Please try again tomorrow.");
+  const id = `${kind === "ID" ? "id" : "ev"}_${crypto.randomBytes(16).toString("hex")}`;
+  await pool.query("INSERT INTO media_files (id, organization_id, kind, content_type, bytes, created_by) VALUES ($1,$2,$3,$4,$5,$6)", [id, orgId, kind, type, kind === "ID" ? sealBytes(bytes, id) : bytes, actor.id]);
+  return id;
+}
+export async function readFile(id: string): Promise<{ kind: string; type: string; bytes: Buffer; organizationId: string } | null> {
+  if (!/^(id|ev)_[0-9a-f]{32}$/.test(id)) return null;
+  const r = (await (await db()).query("SELECT * FROM media_files WHERE id = $1", [id])).rows[0];
+  if (!r) return null;
+  return { kind: String(r.kind), type: String(r.content_type), organizationId: String(r.organization_id), bytes: r.kind === "ID" ? openBytes(r.bytes as Buffer, id) : (r.bytes as Buffer) };
+}

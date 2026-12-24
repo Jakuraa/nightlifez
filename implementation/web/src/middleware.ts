@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { CITY_COOKIE, CITY_COOKIE_MAX_AGE_S } from "@/lib/cityRoutes";
 import { decideCityRouting } from "@/lib/cityRouting";
 import { classifyHost, isTrustedMutationOrigin, targetHostForSurface } from "@/lib/hostRouting";
+import { isMarketplaceMode } from "@/lib/marketplace/config";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 import { setSignedInHint, SIGNED_IN_HINT_COOKIE } from "@/lib/signedInHint";
 
@@ -18,6 +19,8 @@ const ADMIN_ALLOWED_PREFIXES = [
   "/policies",
   ...LEGAL_PAGE_PREFIXES,
   "/api/admin",
+  "/api/market",
+  "/api/media",
   "/api/auth",
   "/api/demo/status",
   "/api/locations",
@@ -36,6 +39,8 @@ const PARTNER_ALLOWED_PREFIXES = [
   "/policies",
   ...LEGAL_PAGE_PREFIXES,
   "/api/organiser",
+  "/api/market",
+  "/api/media",
   "/api/promoter",
   "/api/venue-portal",
   "/api/staff",
@@ -182,6 +187,10 @@ export function middleware(request: NextRequest) {
   if (surface === "admin") {
     if (pathname === "/" || pathname === "") {
       const url = request.nextUrl.clone();
+      if (isMarketplaceMode()) {
+        url.pathname = "/admin/market";
+        return NextResponse.redirect(url, 307);
+      }
       url.pathname = "/admin";
       const res = NextResponse.rewrite(url);
       res.headers.set("x-nlz-surface", "admin");
@@ -207,6 +216,10 @@ export function middleware(request: NextRequest) {
   if (surface === "partner") {
     if (pathname === "/" || pathname === "") {
       const url = request.nextUrl.clone();
+      if (isMarketplaceMode()) {
+        url.pathname = "/organiser/sell";
+        return NextResponse.redirect(url, 307);
+      }
       url.pathname = "/organiser";
       const res = NextResponse.rewrite(url);
       res.headers.set("x-nlz-surface", "partner");

@@ -11,6 +11,7 @@ import {
   SYNTHETIC_QA_IDENTITIES
 } from "@nightlifez/shared";
 import { hashPassword } from "./auth.ts";
+import { MARKETPLACE_DDL } from "./marketplace/ddl.ts";
 import { isCloudflareWorkersRuntime, isProductionRuntime } from "./runtimeEnv.ts";
 
 declare global {
@@ -1445,7 +1446,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-16-wa-catalog-checkout-v2";
+export const SCHEMA_VERSION = "nlz-2026-12-25-organiser-marketplace-v1";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
@@ -1473,6 +1474,7 @@ async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities =
     }
     if (!skipDdlAndCities) {
       await client.query(DDL_STATEMENTS);
+      await client.query(MARKETPLACE_DDL);
 
       const existingCityCountRes = await client.query(
         "SELECT COUNT(*)::int AS cnt FROM cities WHERE source LIKE 'LGD_%' OR source = 'CURATED_LOCALITY'"

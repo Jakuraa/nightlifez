@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isMarketplaceMode } from "./marketplace/config.ts";
 import {
   ROLE_PERMISSIONS,
   buildDirectUpiPaymentInstructions,
@@ -78,7 +79,7 @@ export async function getOrganiserPaymentProfile(organizationId: string): Promis
 
 export async function getPublicOrganiserPaymentInfo(organizationId: string): Promise<PublicOrganiserPaymentInfo> {
   const profile = await getOrganiserPaymentProfile(organizationId);
-  if (!profile.upiEnabled || !isValidUpiVpa(profile.upiId)) {
+  if (isMarketplaceMode() || !profile.upiEnabled || !isValidUpiVpa(profile.upiId)) {
     return {
       organizationId,
       upiEnabled: false,
@@ -128,6 +129,7 @@ export async function upsertOrganiserPaymentProfile(
   rawInput: unknown,
   actor: { id: string; email: string | null; role: string }
 ): Promise<OrganiserPaymentProfile> {
+  if (isMarketplaceMode()) throw new Error("Buyers pay NIGHTLIFEZ, and we settle to your bank account the day after the sale.");
   const input = upsertOrganiserPaymentProfileSchema.parse(rawInput);
   const nowIso = new Date().toISOString();
   const next: OrganiserPaymentProfile = {

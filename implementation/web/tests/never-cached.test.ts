@@ -29,6 +29,8 @@ function files(dir: string, name: string): string[] {
 
 /** API routes (path under /api) that may be cached by the CDN: public catalogue, no session. */
 const CDN_CACHED_APIS = ["events", "events/[slug]", "locations"];
+/** Public event photos under unguessable, never-changing names. ID photos have their own guarded, never-cached route. */
+const PUBLIC_FILE_APIS = ["media/[id]"];
 
 /** A response header or segment config that lets a shared cache keep the response. */
 const SHARED_CACHE =
@@ -64,7 +66,7 @@ test("no API route that reads a session/cookie sets a shared-cache header", () =
 
 test("only the allow-listed public catalogue APIs can be cached at all", () => {
   const offenders = files("src/app/api", "route.ts")
-    .filter((f) => !CDN_CACHED_APIS.includes(apiRoute(f)))
+    .filter((f) => ![...CDN_CACHED_APIS, ...PUBLIC_FILE_APIS].includes(apiRoute(f)))
     .filter((f) => SHARED_CACHE.test(code(f)));
   assert.deepEqual(offenders, []);
 });

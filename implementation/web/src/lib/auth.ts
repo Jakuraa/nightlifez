@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   hasPermission,
+  isPlatformRole,
   resolveGrantingRole,
   sortRolesByPrivilege,
   type AppRole,
@@ -9,6 +10,7 @@ import {
   type RoleAssignmentRecord,
   type RoleScope
 } from "@nightlifez/shared";
+import { isMarketplaceMode } from "./marketplace/config.ts";
 import { getDemoSessionSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
 
 export const SESSION_COOKIE_NAME = "nlz_session";
@@ -125,6 +127,11 @@ export function extractRolesFromAssignments(assignments: readonly RoleAssignment
   return sortRolesByPrivilege(Array.from(set));
 }
 
+const MARKETPLACE_STAFF_ONLY: ReadonlySet<Permission> = new Set<Permission>([
+  "org:events:write", "org:events:publish", "org:tiers:write", "org:offers:write", "org:payments:manage", "org:refunds:decide", "org:approvals:decide",
+  "org:campaigns:write", "org:promoters:write", "org:commissions:approve", "org:commissions:pay", "org:comms:send", "org:crm:export", "org:staff:invite", "staff:boxoffice:sell"
+]);
+
 export function assertAuthorized(
   session: AuthSessionView,
   permission: Permission,
@@ -151,6 +158,11 @@ export function assertAuthorized(
         { status: 403 }
       )
     };
+  }
+  // Marketplace mode: organisers use the simple organiser page only. The older tools could take money on
+  // their own UPI ID, or send from the brand's WhatsApp number, so those stay with NIGHTLIFEZ staff.
+  if (isMarketplaceMode() && !isPlatformRole(grantingRole) && MARKETPLACE_STAFF_ONLY.has(permission)) {
+    return { ok: false, response: Response.json({ error: "Please use the organiser page for this." }, { status: 403 }) };
   }
   // The role that actually authorised this action; use it as the audit actor role.
   return { ok: true, role: grantingRole };

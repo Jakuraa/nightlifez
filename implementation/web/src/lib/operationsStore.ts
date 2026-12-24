@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isProductionRuntime } from "./runtimeEnv.ts";
 import {
   broadcastNotificationSchema,
   canTransitionEventStatus,
@@ -142,6 +143,9 @@ export async function upsertOrganiserEvent(
   const orgs = await listOrganizations([input.organizationId]);
   const org = orgs[0];
   if (!org) throw new Error("Organization not found.");
+  if (isProductionRuntime() && (input.lifecycleStatus ?? "PUBLISHED") === "PUBLISHED" && org.approvalStatus !== "APPROVED") {
+    throw new Error("This organiser is waiting for approval. Save the event as a draft.");
+  }
 
   const slugBase = input.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const isNew = !input.id;

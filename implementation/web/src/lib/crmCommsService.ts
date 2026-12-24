@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isMarketplaceMode } from "./marketplace/config.ts";
 import {
   commsConsentSchema,
   maskPhoneNumber,
@@ -710,11 +711,22 @@ export async function deliverViaMetaWhatsApp(params: {
   }
 }
 
+/** Messages leave from the NIGHTLIFEZ number: only our staff, or (outside marketplace mode) an approved organiser. */
+async function assertMaySendFromBrandNumber(organizationId: string, role: string): Promise<void> {
+  if (role.startsWith("platform_")) return;
+  if (isMarketplaceMode()) throw new Error("Only NIGHTLIFEZ can send from this WhatsApp number.");
+  const pool = getPool();
+  if (!pool || !isProductionRuntime()) return;
+  const r = await pool.query("SELECT approval_status FROM organizations WHERE id = $1", [organizationId]);
+  if (r.rows[0]?.approval_status !== "APPROVED") throw new Error("This organiser is waiting for approval.");
+}
+
 export async function queueOrScheduleComms(
   rawInput: unknown,
   actor: { id: string; email: string | null; role: string }
 ): Promise<{ queued: CommunicationOutboxRecord[]; suppressedCount: number }> {
   const input = scheduleCommsSchema.parse(rawInput);
+  await assertMaySendFromBrandNumber(input.organizationId, actor.role);
   const nowIso = new Date().toISOString();
   const isScheduled = input.scheduledFor && new Date(input.scheduledFor).getTime() > Date.now();
   const consents = await listCommunicationConsents(input.organizationId);

@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { ensureSchemaBootstrapped } from "@/lib/bootstrapDb";
+import { getPool } from "@/lib/db";
 import { isAuthorizedCronRequest } from "@/lib/cronAuth";
 import { runHoldExpirySweep } from "@/lib/holdExpiry";
 import { runCommerceSweep } from "@/lib/waCommerce/service";
+import { isMarketplaceMode } from "@/lib/marketplace/config";
 import { runPassDeliverySweep } from "@/lib/passDeliveryService";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +22,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401, headers: NO_STORE });
   }
   const started = performance.now();
+  const pool = getPool();
+  if (pool) await ensureSchemaBootstrapped(pool); // the very first request may be this one
   const released = await runHoldExpirySweep();
   // WhatsApp checkout safety net (no-op while WHATSAPP_COMMERCE_AUTOMATION_ENABLED is off).
   const whatsappCheckout = await runCommerceSweep().catch((err) => {
@@ -30,7 +35,19 @@ export async function GET(request: Request) {
     console.error("[pass-delivery] sweep failed", err instanceof Error ? err.message : err);
     return null;
   });
+  const market = isMarketplaceMode()
+    ? await (async () => {
+        const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue }, { invalidatePublicCatalog }] = await Promise.all([
+          import("@/lib/marketplace/orders"), import("@/lib/marketplace/events"), import("@/lib/marketplace/house"), import("@/lib/publicCatalog")]);
+        const r = { orders: await syncPaidOrders(), organiserEvents: await publishOrganiserEvents(), own: await syncHouseCatalogue() };
+        invalidatePublicCatalog();
+        return r;
+      })().catch((err) => {
+        console.error("[market] sweep failed", err instanceof Error ? err.message : err);
+        return null;
+      })
+    : undefined;
   const ms = Math.round(performance.now() - started);
-  console.info(JSON.stringify({ event: "cron.expire_holds", ...released, passDelivery, whatsappCheckout, ms }));
-  return NextResponse.json({ ok: true, released, passDelivery, whatsappCheckout, ms }, { headers: { ...NO_STORE, "Server-Timing": `sweep;dur=${ms}` } });
+  console.info(JSON.stringify({ event: "cron.expire_holds", ...released, passDelivery, whatsappCheckout, market, ms }));
+  return NextResponse.json({ ok: true, released, passDelivery, whatsappCheckout, market, ms }, { headers: { ...NO_STORE, "Server-Timing": `sweep;dur=${ms}` } });
 }

@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
+import { isMarketplaceMode } from "@/lib/marketplace/config";
 import { createSettlementBatch } from "@/lib/operationsStore";
 
 export async function POST(request: Request) {
   const session = await getSessionFromRequest(request);
   const auth = assertAuthorized(session, "platform:settlements:operate");
   if (!auth.ok) return auth.response;
+  // This older batch also counts sales paid straight to an organiser's own UPI. Real settlements are on /admin/market.
+  if (isMarketplaceMode()) return NextResponse.json({ error: "Please use the settlement page: /admin/market" }, { status: 410 });
 
   try {
     const body = await request.json();

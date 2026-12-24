@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Production smoke checks against a deployed Worker (workers.dev before cutover, the domain after).
-//   node scripts/cf-prod/smoke.mjs https://nightlifez-web.<subdomain>.workers.dev
+//   node scripts/cf-prod/smoke.mjs https://nightlifez-portal.<subdomain>.workers.dev
 // Reads the verify token, app secret and cron secret from the owner's 0600 file; prints none.
 // Side effects: one authenticated cron sweep (exactly what the */5 trigger runs anyway) and one
 // signed no-op webhook (no entries, so nothing is stored or sent).
@@ -100,5 +100,5 @@ const ok = results.every((r) => r.ok);
 const file = join(PROD_DIR, `smoke-${new URL(base).hostname}-${Date.now()}.json`);
 writePrivateJson(file, { base, at: new Date().toISOString(), ok, results });
 console.log(`\n${ok ? "✓ All smoke checks passed" : "✘ Smoke checks FAILED"} (${results.filter((r) => r.ok).length}/${results.length}). Report: ${file}`);
-console.log("CPU time: Cloudflare dashboard → Workers & Pages → nightlifez-web → Metrics → CPU time (p50/p99).");
+console.log("CPU time: Cloudflare dashboard → Workers & Pages → nightlifez-portal → Metrics → CPU time (p50/p99).");
 process.exit(ok ? 0 : 1);

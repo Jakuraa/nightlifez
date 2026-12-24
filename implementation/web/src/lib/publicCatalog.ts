@@ -14,7 +14,9 @@
  * Import only from pages and route handlers (it needs the Next runtime).
  */
 import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
-import type { City, EventQueryInput } from "@nightlifez/shared";
+import type { City, EventQueryInput, PulseEvent } from "@nightlifez/shared";
+import { HOUSE_ORG_ID, isMarketplaceMode } from "./marketplace/config.ts";
+import { buyerPrice } from "./marketplace/fee.ts";
 import { getEventDetail, listAllLocations, listCitiesAndEvents } from "./repository.ts";
 
 export const PUBLIC_CATALOG_TAG = "public-catalog";
@@ -23,15 +25,25 @@ export const PUBLIC_CATALOG_TTL_S = 60;
 export const PUBLIC_CDN_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=300";
 const CITY_DIRECTORY_TTL_MS = 5 * 60 * 1000;
 
+/** Buyers see the full price from the first screen: an organiser's ticket price plus our booking fee. */
+function withFee(e: PulseEvent): PulseEvent {
+  if (!isMarketplaceMode() || !e.organizationId || e.organizationId === HOUSE_ORG_ID) return e;
+  return { ...e, tiers: e.tiers.map((t) => ({ ...t, priceInr: buyerPrice(t.priceInr) })) };
+}
+async function publicList(queryJson: string) {
+  const r = await listCitiesAndEvents(JSON.parse(queryJson) as EventQueryInput, { includeNonPublished: false });
+  return { ...r, events: r.events.map(withFee) };
+}
+
 const cachedList = unstable_cache(
-  async (queryJson: string) => listCitiesAndEvents(JSON.parse(queryJson) as EventQueryInput, { includeNonPublished: false }),
+  publicList,
   ["public-cities-and-events-v1"],
   { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
 );
 
 const cachedDetail = unstable_cache(
   // Same visibility rule as the uncached call (drafts only outside production).
-  async (slug: string) => getEventDetail(slug),
+  async (slug: string) => { const d = await getEventDetail(slug); return d ? { ...d, event: withFee(d.event) } : d; },
   ["public-event-detail-v1"],
   { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
 );
@@ -50,7 +62,7 @@ function queryKey(query: EventQueryInput): string {
  */
 export const CITY_PAGE_TTL_S = 300;
 const cachedCityList = unstable_cache(
-  async (queryJson: string) => listCitiesAndEvents(JSON.parse(queryJson) as EventQueryInput, { includeNonPublished: false }),
+  publicList,
   ["public-cities-and-events-city-pages-v1"],
   { revalidate: CITY_PAGE_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
 );
