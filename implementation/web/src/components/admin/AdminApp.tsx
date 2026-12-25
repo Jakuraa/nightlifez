@@ -22,6 +22,12 @@ const PERIODS: [Period, string][] = [["today", "Today"], ["yesterday", "Yesterda
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 
 /** One place for the owner. With a private numbers link (statsKey) only the numbers open, never customers or money. */
+/** One line on top of every page: what it is for. */
+const HELP: Record<Tab, string> = {
+  home: "Today at a glance. The red line in the funnel is where most people leave.", behaviour: "What visitors do on the website, and where they stop.", ads: "What each ad costs and what it brings. Judge an ad by Book taps and sales, not by views.",
+  customers: "Everybody who wrote to us or filled the form. Tap a name to read and answer.", events: "How many people see each event. Tap an event to open it or stop its sale.", orders: "Every booking. Green means the money is paid.", money: "Money in, your fee, and what you owe organisers.",
+  organisers: "Check papers, approve or stop an organiser.", whatsapp: "The AI, the messages and the bookings waiting for you.", team: "Who can open this page, and what they can do.", settings: "Activity log, support, website and cities.",
+};
 export function AdminApp({ statsKey }: { statsKey?: string }) {
   const tabs = statsKey ? TABS.filter((t) => READ.includes(t[0])) : TABS;
   const [tab, setTab] = useState<Tab>("home"), [period, setPeriod] = useState<Period>("today"), [more, setMore] = useState(false);
@@ -47,7 +53,7 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
       <header className="sticky top-0 z-40 border-b border-[#e4e6f0] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 lg:px-6"><h1 className="text-lg font-extrabold tracking-tight">{title}</h1><span className={`text-xs ${ink}`} role="status">{d ? <><b className={d.online ? "text-[#0a7a43]" : ""}>● {num(d.online)} online</b><span className="hidden sm:inline"> · {day(d.updated)}</span></> : ""}</span>{TIMED.includes(tab) ? <div className="ml-auto flex w-full gap-1 sm:w-auto" role="group" aria-label="Time">{PERIODS.map(([k, n]) => <button key={k} type="button" aria-pressed={period === k} onClick={() => setPeriod(k)} className={`min-h-10 flex-1 whitespace-nowrap rounded-full px-3 text-sm font-bold sm:flex-none ${period === k ? "bg-[#111319] text-white" : "bg-[#f1f2f8] text-[#4a5060]"}`}>{n}</button>)}</div> : null}</div></header>
 
       <main className="mx-auto max-w-6xl px-3 pb-28 pt-4 sm:px-4 lg:px-6 lg:pb-12">
-        {!d ? <Wait state={ins.state} reload={ins.reload} /> : (<div className={ins.data?.period === period ? "" : "opacity-50"}>
+        {!d ? <Wait state={ins.state} reload={ins.reload} /> : (<div className={ins.data?.period === period ? "" : "opacity-50"}><p className={`mb-3 px-1 text-sm ${ink}`}>{HELP[tab]}</p>
           {tab === "home" ? <Home d={d} ads={ads.data} c={c} m={m} go={go} statsKey={statsKey} reload={async () => { await ctl.reload(); }} /> : null}
           {tab === "behaviour" ? <Behaviour d={d} statsKey={statsKey} /> : null}
           {tab === "ads" ? (ads.data ? <Ads a={ads.data} d={d} /> : <Wait state={ads.state} reload={ads.reload} />) : null}

@@ -74,7 +74,7 @@ export async function getInsights(period: Period, host: string | null, now = Dat
   const labels = short ? [...Array(24).keys()].map((h) => String(h).padStart(2, "0")).filter((h) => period !== "today" || h <= ist(now).slice(11, 13)) : [...days].reverse();
   const steps = plus(rows); steps.sales = Math.max(steps.sales, 0);
   const oldRows = old.map(toRow).filter((r) => period !== "today" || r.t <= now - 864e5);
-  const before = back.length ? { steps: plus(oldRows), views: oldRows.reduce((a, r) => a + r.n, 0), label: period === "today" ? "yesterday, same time" : period === "yesterday" ? "the day before" : "the 7 days before" } : null;
+  const before = back.length ? { steps: plus(oldRows), views: oldRows.reduce((a, r) => a + r.n, 0), label: period === "today" ? "yesterday at this time" : period === "yesterday" ? "the day before" : "the 7 days before" } : null;
   const losses = LINE.slice(1).map((to, i) => { const from = LINE[i]!, lost = steps[from] - steps[to]; return { from, to, lost, share: steps[from] ? lost / steps[from] : 0 }; });
   const loss = steps.visitors < 20 ? null : losses.sort((a, b) => b.lost - a.lost)[0]!;
   const timed = (l: Row[]) => l.filter((r) => r.m), quickOf = (l: Row[]) => timed(l).filter((r) => (r.a ?? 0) < 10).length, T = timed(rows);

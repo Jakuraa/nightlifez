@@ -59,7 +59,7 @@ export function Customers({ p, reload }: { p: People; reload: Reload }) {
 }
 
 // ---------- orders ----------
-const OrderState = ({ s }: { s: string }) => <Chip tone={s === "paid" ? "good" : /sent/.test(s) ? "main" : s === "new" ? "wait" : ""}>{({ new: "Not in WhatsApp yet or waiting", paid: "Paid", "payment sent": "Payment sent" } as Record<string, string>)[s] ?? s.replace(/^./, (x) => x.toUpperCase())}</Chip>;
+const OrderState = ({ s }: { s: string }) => <Chip tone={s === "paid" ? "good" : /sent/.test(s) ? "main" : s === "new" ? "wait" : ""}>{({ new: "Did not press Send yet", paid: "Paid", "payment sent": "Payment sent" } as Record<string, string>)[s] ?? s.replace(/^./, (x) => x.toUpperCase())}</Chip>;
 export function Orders({ p }: { p: People }) {
   const [f, setF] = useState<"all" | "paid" | "open" | "test">("all"), real = p.orders.filter((o) => !o.test), paid = real.filter((o) => o.status === "paid"), rows = f === "test" ? p.orders.filter((o) => o.test) : f === "paid" ? paid : f === "open" ? real.filter((o) => o.status !== "paid") : real;
   return (

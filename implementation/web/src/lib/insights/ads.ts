@@ -17,7 +17,7 @@ export const cleanSource = (x: string | null | undefined): string => { const s =
 export function sourceName(raw: string): string {
   const s = ADID[raw] ?? raw, [c = "", n = ""] = s.split("-");
   if (TOWN[c] && NAME[n]) return `${TOWN[c]} · ${NAME[n]}`;
-  return s === "wa-chat" ? "From our WhatsApp chat" : s === "instagram" ? "Instagram, other" : s === "link_in_bio" ? "Instagram profile link" : s || "Direct or other";
+  return s === "wa-chat" ? "From our WhatsApp chat" : s === "instagram" ? "Instagram, other" : s === "link_in_bio" ? "Instagram profile link" : s || "Opened it directly";
 }
 const pathOf = (code: string) => { const [c = "blr", n = "speed"] = code.split("-"); return `/events/${SLUG[n] ?? SLUG.speed}${TAIL[c] ?? ""}`; };
 
