@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { formatInr, getMinTierPrice, getTierAvailability, type PulseEvent } from "@nightlifez/shared";
 
+import { MARKET } from "@/lib/market";
+
 interface EventCardProps {
   event: PulseEvent;
   compact?: boolean;
@@ -29,11 +31,11 @@ export function EventCard({ event, compact = false }: EventCardProps) {
           <span className="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur">
             {event.category}
           </span>
-          <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase text-white">
+          {MARKET ? null : <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase text-white">
             {event.activePhase.replace("_", " ")}
-          </span>
+          </span>}
         </div>
-        {anyNearlySold ? (
+        {anyNearlySold && !MARKET ? (
           <div className="absolute bottom-2.5 left-3 rounded-full bg-[#fef3c7] px-2.5 py-0.5 text-[10px] font-bold text-[#d97706]">
             Fast filling
           </div>
@@ -59,7 +61,7 @@ export function EventCard({ event, compact = false }: EventCardProps) {
             </div>
           ) : null}
           <div className="flex items-center justify-between border-t border-[#e4e6f0] pt-2.5 text-sm">
-            <span className="font-extrabold text-[#111319]">{formatInr(minPrice)} onwards</span>
+            <span className="font-extrabold text-[#111319]">{formatInr(minPrice)}{MARKET ? "" : " onwards"}</span>
             <span className="text-xs font-bold text-[#5b3df5]">Book →</span>
           </div>
         </div>

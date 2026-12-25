@@ -8,7 +8,16 @@ import { cityEventsHref, cityFromPath, cityHomeHref } from "@/lib/cityRoutes";
 
 const PARTNER_OR_ADMIN_PREFIXES = ["/organiser", "/promoter", "/creator", "/venue-portal", "/staff", "/admin"];
 
-const BOTTOM_TABS = [
+import { MARKET } from "@/lib/market";
+
+const MARKET_TABS = [
+  { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
+  { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
+  { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
+  { href: "/bookings", label: "My pass", match: (p: string) => p.startsWith("/bookings") }
+];
+const BOTTOM_TABS = MARKET ? MARKET_TABS : [
+
   { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
   { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
   { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
@@ -17,7 +26,7 @@ const BOTTOM_TABS = [
     label: "Exclusive",
     match: (p: string) => p.startsWith("/exclusive-access") || p.startsWith("/memberships")
   }
-] as const;
+];
 
 export function MobileBottomNav() {
   const pathname = usePathname() || "/";

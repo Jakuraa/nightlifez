@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatInr, getMinTierPrice, type PulseEvent } from "@nightlifez/shared";
 
+import { MARKET } from "@/lib/market";
+
 interface HeroCarouselProps {
   events: PulseEvent[];
 }
@@ -40,11 +42,11 @@ export function HeroCarousel({ events }: HeroCarouselProps) {
           <div className="absolute inset-0 bg-gradient-to-t from-[#111319] via-transparent to-transparent lg:bg-gradient-to-r lg:from-transparent lg:to-[#111319]" />
           <div className="absolute left-4 top-4 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-[#5b3df5] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
-              Featured · {active.category}
+              {MARKET ? active.category : `Featured · ${active.category}`}
             </span>
-            <span className="rounded-full bg-black/60 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur">
+            {MARKET ? null : <span className="rounded-full bg-black/60 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur">
               {active.activePhase.replace("_", " ")}
-            </span>
+            </span>}
           </div>
         </div>
 
@@ -70,7 +72,7 @@ export function HeroCarousel({ events }: HeroCarouselProps) {
                   Tickets starting at
                 </div>
                 <div className="text-xl font-extrabold text-white">
-                  {formatInr(minPrice)} <span className="text-xs font-normal text-white/70">onwards</span>
+                  {formatInr(minPrice)} {MARKET ? null : <span className="text-xs font-normal text-white/70">onwards</span>}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -81,7 +83,7 @@ export function HeroCarousel({ events }: HeroCarouselProps) {
                   Details
                 </Link>
                 <Link prefetch={false}
-                  href={`/events/${active.slug}/book`}
+                  href={MARKET ? `/events/${active.slug}#book` : `/events/${active.slug}/book`}
                   className="rounded-full bg-[#5b3df5] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#4328d6] sm:text-sm"
                 >
                   Book tickets

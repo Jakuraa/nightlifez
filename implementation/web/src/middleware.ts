@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { adRedirect } from "@/lib/insights/ads";
 import { CITY_COOKIE, CITY_COOKIE_MAX_AGE_S } from "@/lib/cityRoutes";
 import { decideCityRouting } from "@/lib/cityRouting";
 import { classifyHost, isTrustedMutationOrigin, targetHostForSurface } from "@/lib/hostRouting";
@@ -19,6 +20,7 @@ const ADMIN_ALLOWED_PREFIXES = [
   "/policies",
   ...LEGAL_PAGE_PREFIXES,
   "/api/admin",
+  "/api/hit",
   "/api/market",
   "/api/media",
   "/api/auth",
@@ -156,6 +158,14 @@ export function middleware(request: NextRequest) {
     });
   }
 
+  // Marketplace mode sells one list of events: the older trips and membership shops are closed.
+  if (isMarketplaceMode() && (startsWithAny(pathname, ["/trips", "/exclusive-access", "/memberships"]))) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/events";
+    url.search = pathname.startsWith("/trips") ? "?category=experiences" : "";
+    return NextResponse.redirect(url, 307);
+  }
+
   // Canonicalize legacy /memberships path to /exclusive-access
   if (pathname === "/memberships") {
     const url = request.nextUrl.clone();
@@ -174,6 +184,19 @@ export function middleware(request: NextRequest) {
       const targetProto = request.nextUrl.protocol || "https:";
       const adminHost = targetHostForSurface("admin", hostHeader);
       return NextResponse.redirect(`${targetProto}//${adminHost}${pathname}${search}`, { status: 307 });
+    }
+  }
+
+  // Instagram ads: /go, or any page opened with an ad's own number, leads to that ad's own event page.
+  if (surface !== "admin" && surface !== "partner") {
+    const ad = adRedirect(pathname, request.nextUrl.searchParams);
+    if (ad) {
+      const url = request.nextUrl.clone(), old = request.nextUrl.searchParams, q = new URLSearchParams({ utm_source: "instagram", utm_medium: "paid", utm_content: ad.source });
+      for (const k of ["fbclid", "me"]) if (old.get(k)) q.set(k, old.get(k)!.slice(0, 400));
+      url.pathname = ad.pathname; url.search = q.toString();
+      const res = NextResponse.redirect(url, 302);
+      res.headers.set("Cache-Control", "no-store");
+      return res;
     }
   }
 
@@ -300,6 +323,9 @@ export const config = {
     },
     "/",
     "/events",
+    "/go",
+    { source: "/events/:slug", has: [{ type: "query", key: "utm_content" }] },
+    { source: "/c/:path*", has: [{ type: "query", key: "utm_content" }] },
     "/admin/:path*",
     "/organiser/:path*",
     "/promoter/:path*",

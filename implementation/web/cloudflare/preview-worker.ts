@@ -22,7 +22,9 @@ const fetchHandler = (handler as { fetch: WorkerFetch }).fetch;
 export default {
   fetch: fetchHandler,
   async scheduled(controller: ScheduledControllerLike, env: Record<string, unknown>, ctx: ExecutionContextLike) {
-    await runScheduledCron(fetchHandler, env, ctx, { cron: controller.cron, scheduledTime: controller.scheduledTime });
+    // Cron runs anywhere in the world; the service binding brings the work to the Worker's own place, next to the database.
+    const self = env.WORKER_SELF_REFERENCE as { fetch(r: Request): Promise<Response> } | undefined;
+    await runScheduledCron(self ? (request) => self.fetch(request) : fetchHandler, env, ctx, { cron: controller.cron, scheduledTime: controller.scheduledTime });
   }
 };
 

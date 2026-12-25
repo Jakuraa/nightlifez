@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatInr, getMinTierPrice } from "@nightlifez/shared";
@@ -6,7 +7,9 @@ import { BookLink } from "@/components/BookLink";
 import { EventRsvpPanel } from "@/components/EventRsvpPanel";
 import { ReferralTracker } from "@/components/ReferralTracker";
 import { SaveItemButton } from "@/components/SaveItemButton";
-import { getPublicCitiesAndEvents, getPublicEventDetail } from "@/lib/publicCatalog";
+import { MarketEvent } from "@/components/market/MarketEvent";
+import { MARKET } from "@/lib/market";
+import { getPublicCitiesAndEvents, getPublicEventDetail, getPublicShopItem } from "@/lib/publicCatalog";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
 // Cached for every visitor (ISR): no cookies, headers or query string are read here. The
@@ -20,12 +23,20 @@ export function generateStaticParams(): { slug: string }[] {
   return [];
 }
 
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params, d = await getPublicEventDetail(slug);
+  if (!d) return {};
+  const title = `${d.event.title} · ${d.event.dateLabel} · nightlifez`, description = `${d.event.summary} ${formatInr(getMinTierPrice(d.event.tiers))}, ${d.event.venueName}.`;
+  return { title, description, alternates: { canonical: `/events/${d.event.slug}` }, openGraph: { title, description, ...(d.event.artworkUrl ? { images: [{ url: d.event.artworkUrl }] } : {}) } };
+}
+
 export default async function EventDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [detail, list] = await Promise.all([getPublicEventDetail(slug), getPublicCitiesAndEvents()]);
   if (!detail) notFound();
 
   const { event, venue } = detail;
+  if (MARKET) return <MarketEvent event={event} address={venue?.address ?? event.venueName} item={await getPublicShopItem(event.slug)} cities={list.cities} />;
   const minPrice = getMinTierPrice(event.tiers);
   const topOffer = event.offers[0];
 

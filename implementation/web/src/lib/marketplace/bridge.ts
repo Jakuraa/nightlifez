@@ -5,20 +5,22 @@
  */
 export interface ShopEvent {
   slug: string; n: string; s: string; t: string; e: string; p: number; tp: number; org: string; oid: string; eid: string;
-  cap: number; v: string; a: string; c: string; img: string | null; x: string;
+  cap: number; v: string; a: string; c: string; ci: string; img: string | null; x: string;
 }
 export interface ShopNight { id: string; d: string; p: number; left: number; door?: boolean; ask?: boolean; v?: string; a?: string; m?: string }
 export interface ShopItem {
   id: string; slug: string; name: string; cat: string; pic: string | null; img?: string | null; price: number; was?: number; unit?: string; fix?: number;
   ask?: boolean; date: string; d?: string; iso?: string; place: string; what: string; left?: number; nights?: ShopNight[]; hidden?: boolean; org?: string;
-  tp?: number; oid?: string; eid?: string; start?: string;
+  tp?: number; oid?: string; eid?: string; start?: string; city?: string; town?: string; theme?: string; speed?: boolean; test?: boolean; pass?: boolean;
 }
 export interface PaidOrder {
   code: string; name: string; when: string; iso: string; place: string; qty: number; total: number; tickets?: number; fee?: number; oid?: string; eid?: string;
   buyer: string; age: number | null; gender: string; wa: string | null; paidAt: number; pass?: string; proof?: string; test?: boolean;
 }
-export interface PlaceInput { slug: string; night?: string | null; qty: number; buyer: string; age: number; gender: string; total: number; ip: string }
-export type PlaceResult = { code: string; total: number } | { error: string; reload?: boolean };
+/** Every order of the last weeks, paid or not (for the visitor steps). */
+export interface AnyOrder { code: string; slug: string; name: string; cat?: string; qty: number; total: number; status: string; buyer: string; at: number; paidAt?: number; wa: string | null; src?: string; test?: boolean; oid?: string }
+export interface PlaceInput { slug: string; night?: string | null; qty: number; buyer: string; age: number; gender: string; total: number; ip: string; tel?: string; chat?: string; src?: string }
+export type PlaceResult = { code: string; total: number; sent?: boolean; end?: string } | { error: string; reload?: boolean; field?: string };
 export interface ShopBridge {
   list(): Promise<ShopItem[]>;
   place(o: PlaceInput & { web: true }): Promise<PlaceResult>;
@@ -26,13 +28,24 @@ export interface ShopBridge {
   publish(items: ShopEvent[]): Promise<void>;
   /** Phone number for a login link the assistant sent, or null. Works once. */
   redeemLogin(token: string): Promise<string | null>;
+  orders(): Promise<AnyOrder[]>;
 }
+/** One phone on one day: a random number, never a name or a phone number. */
+export interface Visit { d: string; v: string; t: number; l: number; s: string; ct: string; dv: string; n: number; p: string[]; f?: 1; fp?: string; w?: 1; o?: string[] }
+/** The visitor counter lives in the assistant's storage, so nightlifez.com keeps one history whichever site is on it. */
+export interface Counter {
+  hit(k: string): Promise<void>;
+  visit(o: { v: string; e: string; s?: string; ct?: string; dv?: string; p?: string; code?: string }): Promise<void>;
+  visits(days: string[]): Promise<Visit[]>;
+  hits(): Promise<Record<string, Record<string, number>>>;
+}
+export interface Notes { notes(): Promise<{ t: number; x: string }[]> }
 
 let testBridge: ShopBridge | null = null;
 export function setShopBridgeForTests(b: ShopBridge | null): void { testBridge = b; }
 
 interface Env {
-  CHAT?: { idFromName(n: string): unknown; get(id: unknown): ShopBridge };
+  CHAT?: { idFromName(n: string): unknown; get(id: unknown): ShopBridge & Counter & Notes };
   BOT?: { put(k: string, v: string): Promise<void> };
 }
 function cloudflareEnv(): Env | null {
@@ -50,16 +63,33 @@ export function getShopBridge(): ShopBridge | null {
       place: (o) => shop.place(o),
       paidSince: (ts) => shop.paidSince(ts),
       redeemLogin: (t) => shop.redeemLogin(t),
+      orders: () => shop.orders(),
       publish: async (items) => { await env.BOT!.put("orgshop", JSON.stringify(items)); }
     };
   }
   const url = process.env.NIGHTLIFEZ_SHOP_DEV_URL?.trim(); // local development only
   if (url && /^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) {
     const call = async <T>(m: string, body: unknown): Promise<T> => (await fetch(`${url}/${m}`, { method: "POST", body: JSON.stringify(body ?? null) })).json() as Promise<T>;
-    return { list: () => call("list", null), place: (o) => call("place", o), paidSince: (ts) => call("paidSince", ts), publish: (i) => call("publish", i), redeemLogin: (t) => call("redeemLogin", t) };
+    return { list: () => call("list", null), place: (o) => call("place", o), paidSince: (ts) => call("paidSince", ts), publish: (i) => call("publish", i), redeemLogin: (t) => call("redeemLogin", t), orders: () => call("orders", null) };
   }
   return null;
 }
+/** The real domain and the test address are counted apart, so tests never change the real numbers. */
+export const counterName = (host: string | null) => (/^(www\.)?nightlifez\.com$/.test((host ?? "").split(":")[0]!) ? "__web" : "__web_beta");
+let testCounter: (Counter & Notes) | null = null;
+export function setCounterForTests(c: (Counter & Notes) | null): void { testCounter = c; }
+function objectOf(name: string): (Counter & Notes) | null {
+  if (testCounter) return testCounter;
+  const env = cloudflareEnv();
+  if (env) return env.CHAT!.get(env.CHAT!.idFromName(name));
+  const url = process.env.NIGHTLIFEZ_SHOP_DEV_URL?.trim();
+  if (!url || !/^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) return null;
+  const call = async <T>(m: string, ...a: unknown[]): Promise<T> => (await fetch(`${url}/object`, { method: "POST", body: JSON.stringify({ name, m, a }) })).json() as Promise<T>;
+  return { hit: (k) => call("hit", k), visit: (o) => call("visit", o), visits: (d) => call("visits", d), hits: () => call("hits"), notes: () => call("notes") };
+}
+export const getCounter = (host: string | null): Counter | null => objectOf(counterName(host));
+export const getOwnerNotes = async () => (await objectOf("__asks")?.notes().catch(() => [])) ?? [];
+
 export function requireShopBridge(): ShopBridge {
   const b = getShopBridge();
   if (!b) throw new Error("Booking is not connected right now. Please try again in a minute.");

@@ -35,6 +35,7 @@ export interface Matcher {
 
 function hostMatches(has: Has[] | undefined, host: string): boolean {
   for (const h of has ?? []) {
+    if (h.type === "query") return false; // these paths are asked without a query string
     if (h.type !== "host") throw new Error(`unsupported has type ${h.type}`);
     const hostname = host.split(":")[0].toLowerCase();
     if (h.value !== undefined && !new RegExp(`^${h.value}$`).test(hostname)) return false;

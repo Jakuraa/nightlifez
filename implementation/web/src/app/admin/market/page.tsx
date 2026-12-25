@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { InsightsView } from "@/components/market/InsightsView";
 import { Box, call, day, Field, Go, inputCls, LoginBox, Num, rs, Stage } from "@/components/market/ui";
 
 interface Org { id: string; name: string; status: string; phone: string | null; contact_name: string | null; submitted_at: string | null; review_note: string | null; paused: boolean; has_details: boolean }
@@ -38,7 +39,7 @@ function Organiser({ o, reload }: { o: Org; reload: () => Promise<void> }) {
 }
 
 export default function MarketAdminPage() {
-  const [d, setD] = useState<Data | null>(null), [state, setState] = useState<"load" | "login" | "ok" | "error">("load"), [tab, setTab] = useState<"today" | "organisers" | "orders">("today");
+  const [d, setD] = useState<Data | null>(null), [state, setState] = useState<"load" | "login" | "ok" | "error">("load"), [tab, setTab] = useState<"insights" | "money" | "organisers" | "orders">("insights");
   const load = useCallback(async () => {
     const r = await fetch(API, { cache: "no-store" });
     if (r.status === 401 || r.status === 403) return setState("login");
@@ -52,19 +53,22 @@ export default function MarketAdminPage() {
   const [file, setFile] = useState<File>();
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl space-y-4 bg-[#f6f7fb] px-4 pb-24 pt-6 text-[#111319]">
-      <header className="flex items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><div><h1 className="font-extrabold leading-tight tracking-tight">NIGHTLIFEZ</h1><div className="text-sm text-[#5e6473]">Owner</div></div></header>
+    <main className="mx-auto min-h-screen max-w-4xl space-y-4 bg-[#f6f7fb] px-4 pb-24 pt-6 text-[#111319]">
+      <header className="flex items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><div><h1 className="font-extrabold leading-tight tracking-tight">NIGHTLIFEZ</h1><div className="text-sm text-[#5e6473]">Super admin</div></div></header>
       {state === "load" ? <p className="p-6 text-center text-[#5e6473]">Loading…</p> : null}
       {state === "error" ? <Box title="Something went wrong"><Go run={load}>Try again</Go></Box> : null}
       {state === "login" ? <LoginBox who="Send LOGIN from the owner's phone." /> : null}
       {d && m && state === "ok" ? (<>
-        <nav className="grid grid-cols-3 gap-2">{(["today", "organisers", "orders"] as const).map((x) => <button key={x} type="button" aria-pressed={tab === x} onClick={() => setTab(x)} className={`min-h-11 rounded-full font-bold capitalize ${tab === x ? "bg-[#111319] text-white" : "border border-[#e4e6f0] bg-white text-[#5e6473]"}`}>{x}{x === "organisers" && waiting.length ? ` (${waiting.length})` : ""}</button>)}</nav>
+        <nav className="grid grid-cols-4 gap-1.5 text-sm sm:text-base">{(["insights", "money", "organisers", "orders"] as const).map((x) => <button key={x} type="button" aria-pressed={tab === x} onClick={() => setTab(x)} className={`min-h-11 rounded-full font-bold capitalize ${tab === x ? "bg-[#111319] text-white" : "border border-[#e4e6f0] bg-white text-[#5e6473]"}`}>{x}{x === "organisers" && waiting.length ? ` (${waiting.length})` : ""}</button>)}</nav>
         {d.syncError ? <Box title="New orders could not be read">{d.syncError}</Box> : null}
 
-        {tab === "today" ? (<>
+        {tab === "insights" ? (<>
+          {waiting.length ? <Box title={`${waiting.length} organiser${waiting.length > 1 ? "s" : ""} waiting for your approval`}><button type="button" className="min-h-12 w-full rounded-full bg-[#5b3df5] font-bold text-white" onClick={() => setTab("organisers")}>Check now</button></Box> : null}
+          <InsightsView />
+        </>) : null}
+        {tab === "money" ? (<>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Num big label="Money collected" value={rs(m.collected)} /><Num big label="Your booking fees" value={rs(m.fees.total)} /><Num label="To settle to organisers" value={rs(m.totals.toCome)} /><Num label="Your own events" value={rs(m.own)} /></div>
           <p className="px-1 text-sm text-[#5e6473]">From the fees, GST is ₹{m.fees.gst.toLocaleString("en-IN")} and ₹{m.fees.net.toLocaleString("en-IN")} is yours. Money for organisers is not your income.</p>
-          {waiting.length ? <Box title={`${waiting.length} organiser${waiting.length > 1 ? "s" : ""} waiting for your approval`}><button type="button" className="min-h-12 w-full rounded-full bg-[#5b3df5] font-bold text-white" onClick={() => setTab("organisers")}>Check now</button></Box> : null}
           <Box title="1. Match with your bank" note={check.length ? `${check.length} paid orders are not matched yet.` : "All orders are matched."}>
             <input type="file" accept=".csv,.txt,.tsv" aria-label="Bank statement" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0])} />
             <div className="mt-3"><Go quiet disabled={!file} run={() => bank(file)}>Read bank statement (CSV)</Go></div>
@@ -79,7 +83,7 @@ export default function MarketAdminPage() {
         </>) : null}
 
         {tab === "organisers" ? (<>
-          {d.organisers.length === 0 ? <Box>No organisers yet. Share this link: <b>partner.nightlifez.com</b></Box> : d.organisers.map((o) => <Organiser key={o.id + o.status} o={o} reload={load} />)}
+          {d.organisers.length === 0 ? <Box>No organisers yet. Share this link: <b className="break-all">{location.host.replace(/^admin\./, "partner.")}/organiser/sell</b></Box> : d.organisers.map((o) => <Organiser key={o.id + o.status} o={o} reload={load} />)}
           {d.events.length ? <Box title="Organisers' events"><ul className="divide-y divide-[#eef0f5]">{d.events.map((e) => <li key={e.id} className="flex items-center justify-between gap-3 py-3 text-sm"><div><b>{e.title}</b><br /><span className="text-[#5e6473]">{e.date_label} · {e.venue_name} · {m.names[e.organization_id]}</span></div>{e.status === "PUBLISHED" ? <Go quiet run={async () => { const reason = window.prompt("Stop this event and refund all buyers? Please write the reason."); if (!reason) return; await call(API, { action: "cancelEvent", id: e.id, org: e.organization_id, reason }); await load(); }}>Stop</Go> : <span>{e.status === "CANCELLED" ? "Cancelled" : e.status}</span>}</li>)}</ul></Box> : null}
         </>) : null}
 

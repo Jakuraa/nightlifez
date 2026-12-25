@@ -345,6 +345,9 @@ function isEventPubliclyVisible(e: PulseEvent, includeNonPublished = false, nowM
   );
 }
 
+/** An unlisted event never shows in a list, but opens for everyone who has its link. */
+const opensByLink = (e: PulseEvent, includeNonPublished: boolean) => isEventPubliclyVisible(e.visibility === "UNLISTED" ? { ...e, visibility: "PUBLIC" } : e, includeNonPublished);
+
 /** Upper bound on one public catalogue read (featured first, then soonest). */
 export const PUBLIC_EVENT_LIST_LIMIT = 500;
 const PUBLIC_EVENTS_SQL = `SELECT * FROM events
@@ -438,7 +441,7 @@ export async function getEventDetail(
   const pool = getPool();
   if (!pool) {
     const store = getMemoryStore();
-    const found = store.events.find((e) => (e.slug === slug || e.id === slug) && isEventPubliclyVisible(e, includeNonPublished));
+    const found = store.events.find((e) => (e.slug === slug || e.id === slug) && opensByLink(e, includeNonPublished));
     if (!found) return null;
     const venue = store.venues.find((v) => v.slug === found.venueSlug) ?? null;
     return { event: found, venue };
@@ -465,7 +468,7 @@ export async function getEventDetail(
     tierRes.rows.map((r) => mapTierRow(r)),
     offerRes.rows.map((r) => mapOfferRow(r))
   );
-  if (!isEventPubliclyVisible(event, includeNonPublished)) return null;
+  if (!opensByLink(event, includeNonPublished)) return null;
   if (!includeNonPublished && isProductionRuntime() && evtRow.organization_id) {
     const g = await pool.query("SELECT approval_status FROM organizations WHERE id = $1", [evtRow.organization_id]);
     if (g.rowCount && g.rows[0].approval_status !== "APPROVED") return null;

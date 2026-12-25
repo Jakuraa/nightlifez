@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import type { AuthSessionView } from "@nightlifez/shared";
 import { getSessionFromRequest } from "@/lib/authStore";
-import { cancelOrganiserEvent, EVENT_CATEGORIES, listOrganiserEvents, saveOrganiserEvent } from "@/lib/marketplace/events";
+import { getEventViews } from "@/lib/insights/service";
+import { cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listOrganiserEvents, saveOrganiserEvent } from "@/lib/marketplace/events";
 import { getStatement, syncPaidOrders } from "@/lib/marketplace/orders";
 import { db, saveFile, submitVerification, type Actor } from "@/lib/marketplace/organisers";
 import { invalidatePublicCatalog } from "@/lib/publicCatalog";
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
   const s = await getSessionFromRequest(request);
   if (!s.user || s.user.status === "SUSPENDED") return fail("Please log in.", 401);
   try {
-    const orgId = ownOrg(s), base = { phone: s.user.phone ?? null, categories: EVENT_CATEGORIES };
+    const orgId = ownOrg(s), base = { phone: s.user.phone ?? null, categories: EVENT_CATEGORIES, cities: EVENT_CITIES };
     if (!orgId) return NextResponse.json({ ...base, organiser: null }, { headers: no });
     await syncPaidOrders().catch((e) => console.error("[market] sync", e instanceof Error ? e.message : e)); // never blocks the page
     const pool = await db();
@@ -26,8 +27,9 @@ export async function GET(request: Request) {
       pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, review_note, payouts_paused FROM organiser_verifications WHERE organization_id = $1", [orgId]),
       listOrganiserEvents(orgId), getStatement(orgId)
     ]);
+    const views = await getEventViews(events.map((e) => e.slug), request.headers.get("x-forwarded-host") || request.headers.get("host")).catch(() => ({} as Awaited<ReturnType<typeof getEventViews>>));
     // The organiser sees his own ticket money. Our fee is between the buyer and us, and buyers' phone numbers stay with us.
-    return NextResponse.json({ ...base, organiser: { id: orgId, name: org.rows[0].name, status: org.rows[0].approval_status, details: v.rows[0] ?? null }, events, money }, { headers: no });
+    return NextResponse.json({ ...base, organiser: { id: orgId, name: org.rows[0].name, status: org.rows[0].approval_status, details: v.rows[0] ?? null }, events: events.map((e) => ({ ...e, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), money }, { headers: no });
   } catch (e) { return fail(e, 500); }
 }
 

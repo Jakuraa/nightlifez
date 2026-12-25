@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@nightlifez/shared"],
+  // Tells the browser code that booking and payment run over WhatsApp (marketplace mode). Not a secret.
+  env: { NEXT_PUBLIC_NLZ_MARKET: process.env.NIGHTLIFEZ_MARKETPLACE_MODE === "true" ? "1" : "" },
   outputFileTracingRoot: path.join(__dirname, "../.."),
   // No component uses next/image today (all art is local SVG or data URLs), so the image
   // optimizer runs 0 transformations. If next/image is added: optimised results are kept a year

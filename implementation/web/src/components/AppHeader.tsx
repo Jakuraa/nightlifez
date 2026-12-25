@@ -17,7 +17,9 @@ interface AppHeaderProps {
 
 const SEARCH_MIN_CHARS = 2;
 
-const CONSUMER_TABS = [
+import { MARKET } from "@/lib/market";
+
+const ALL_TABS = [
   { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
   { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
   { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
@@ -26,7 +28,8 @@ const CONSUMER_TABS = [
     label: "Exclusive Access",
     match: (p: string) => p.startsWith("/exclusive-access") || p.startsWith("/memberships")
   }
-] as const;
+];
+const CONSUMER_TABS = MARKET ? ALL_TABS.filter((t) => t.href !== "/exclusive-access") : ALL_TABS;
 
 export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: AppHeaderProps) {
   const pathname = usePathname() || "/";
@@ -196,13 +199,13 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
           <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
             <Link prefetch={false}
               href="/bookings"
-              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
+              className={`${MARKET ? "hidden sm:block " : ""}rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
                 pathname.startsWith("/bookings")
                   ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
                   : "border-[#e5e3f1] bg-white text-[#111319] hover:border-[#5b3df5]"
               }`}
             >
-              Tickets
+              {MARKET ? "My pass" : "Tickets"}
             </Link>
             <Link prefetch={false}
               href="/account"

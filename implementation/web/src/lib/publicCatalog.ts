@@ -16,6 +16,7 @@
 import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 import type { City, EventQueryInput, PulseEvent } from "@nightlifez/shared";
 import { HOUSE_ORG_ID, isMarketplaceMode } from "./marketplace/config.ts";
+import { getShopBridge, type ShopItem } from "./marketplace/bridge.ts";
 import { buyerPrice } from "./marketplace/fee.ts";
 import { getEventDetail, listAllLocations, listCitiesAndEvents } from "./repository.ts";
 
@@ -47,6 +48,14 @@ const cachedDetail = unstable_cache(
   ["public-event-detail-v1"],
   { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
 );
+
+const cachedShopItem = unstable_cache(
+  async (slug: string): Promise<ShopItem | null> => (await getShopBridge()?.list())?.find((x) => x.slug === slug) ?? null,
+  ["public-shop-item-v1"],
+  { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
+);
+/** Nights, places and prices of one event from the one list. Checked again when the buyer books. */
+export const getPublicShopItem = (slug: string): Promise<ShopItem | null> => cachedShopItem(slug).catch(() => null);
 
 /** Stable cache key: drop undefined fields, sort keys. */
 function queryKey(query: EventQueryInput): string {

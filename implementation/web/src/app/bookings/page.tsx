@@ -14,6 +14,8 @@ import {
   type RefundRequest
 } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { MyPass } from "@/components/market/MyPass";
+import { MARKET } from "@/lib/market";
 import { MembershipWalletView } from "@/components/ui/MembershipWalletView";
 import { PassPdfDownloadLink } from "@/components/ui/PassPdfDownloadLink";
 
@@ -96,7 +98,8 @@ function downloadBookingReceipt(b: BookingRecord) {
   URL.revokeObjectURL(url);
 }
 
-export default function BookingsPage() {
+export default MARKET ? MyPass : BookingsWallet;
+function BookingsWallet() {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [rsvps, setRsvps] = useState<EventRsvpRecord[]>([]);
   const [refunds, setRefunds] = useState<RefundRequest[]>([]);

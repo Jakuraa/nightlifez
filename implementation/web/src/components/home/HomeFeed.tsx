@@ -13,6 +13,7 @@ import { HeroCarousel } from "@/components/HeroCarousel";
 import { listArtists, listCollections, listVenues } from "@/lib/repository";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { cityEventsHref } from "@/lib/cityRoutes";
+import { MARKET, ownOrder } from "@/lib/market";
 
 function categoryHref(key: string, city: string) {
   return cityEventsHref(city, new URLSearchParams({ category: key }));
@@ -26,9 +27,9 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
 
   const [{ cities, events }, artists, venues, collections] = await Promise.all([
     getPublicCitiesAndEvents({ city }, { ttl: "city" }),
-    listArtists(city),
-    listVenues(city),
-    listCollections()
+    MARKET ? [] : listArtists(city),
+    MARKET ? [] : listVenues(city), // organisers' places belong to their events, so there is no venue guide
+    MARKET ? [] : listCollections()
   ]);
 
   const activeLoc = city === "all" ? null : cities.find((c) => c.slug === city) ?? findLocationBySlug(city);
@@ -41,10 +42,13 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
       : activeLoc?.name ?? city;
 
   const featured = events.filter((e) => e.isFeatured);
+  if (MARKET) featured.sort((a, b) => ownOrder(a) - ownOrder(b));
   const featuredIds = new Set(featured.map((e) => e.id));
   const nonFeatured = events.filter((e) => !featuredIds.has(e.id));
-  const trending = nonFeatured.length > 0 ? nonFeatured : events.slice().reverse();
-  const weekendEvents = events.filter((e) => {
+  const trending = nonFeatured.length > 0 ? nonFeatured : MARKET ? [] : events.slice().reverse();
+  const now = Date.now();
+  const weekendEvents = (MARKET ? nonFeatured : events).filter((e) => {
+    if (MARKET && new Date(e.startsAt).getTime() > now + 5 * 864e5) return false;
     const day = new Date(e.startsAt).getUTCDay();
     return day === 0 || day === 6 || day === 5;
   });
@@ -67,8 +71,8 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
         {/* 2. Featured Experiences */}
         <section>
           <SectionHeader
-            title="Featured Experiences"
-            subtitle="Handpicked concerts, festivals & live showcases"
+            title={MARKET ? "Meet someone new" : "Featured Experiences"}
+            subtitle={MARKET ? "Our own nights, every evening" : "Handpicked concerts, festivals & live showcases"}
             actionHref={cityEventsHref(city)}
           />
           {events.length === 0 ? (
@@ -88,6 +92,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
         </section>
 
         {/* 3. Artist Discovery */}
+        {artists.length > 0 ? (
         <section>
           <SectionHeader
             title="Artists on Tour"
@@ -99,23 +104,25 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
               <ArtistCard key={artist.slug} artist={artist} />
             ))}
           </div>
-        </section>
+        </section>) : null}
 
         {/* 4. Trending Near Your City */}
+        {trending.length > 0 ? (
         <section>
           <SectionHeader
-            title={`Trending in ${activeCityName}`}
-            subtitle="Fast-filling rooms, comedy nights & skyline sets"
+            title={MARKET ? `More in ${activeCityName === "Your City" ? "Bengaluru" : activeCityName}` : `Trending in ${activeCityName}`}
+            subtitle={MARKET ? "Parties, trips, games and more" : "Fast-filling rooms, comedy nights & skyline sets"}
             actionHref={cityEventsHref(city)}
           />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {trending.slice(0, 3).map((evt) => (
+            {trending.slice(0, MARKET ? 9 : 3).map((evt) => (
               <EventCard key={evt.id} event={evt} />
             ))}
           </div>
-        </section>
+        </section>) : null}
 
         {/* 5. This Weekend */}
+        {!MARKET || weekendEvents.length > 0 ? (
         <section>
           <SectionHeader
             title="This Weekend"
@@ -123,20 +130,21 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
             actionHref={cityEventsHref(city, new URLSearchParams({ dateWindow: "weekend" }))}
           />
           <div className="flex gap-4 overflow-x-auto pb-2">
-            {(weekendEvents.length > 0 ? weekendEvents : events).map((evt) => (
+            {(weekendEvents.length > 0 ? weekendEvents : events).slice(0, MARKET ? 12 : undefined).map((evt) => (
               <EventCard key={`wknd-${evt.id}`} event={evt} compact />
             ))}
           </div>
-        </section>
+        </section>) : null}
 
         {/* 6. Discover by Category */}
+        {!MARKET || nonFeatured.length > 0 ? (
         <section>
           <SectionHeader
             title="Discover by Category"
             subtitle="Jump straight into what you feel like doing tonight"
           />
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-            {DISCOVERY_CATEGORIES.map((cat) => (
+            {DISCOVERY_CATEGORIES.filter((c) => !MARKET || events.some((e) => e.category === c.key)).map((cat) => (
               <Link
                 key={cat.key}
                 href={categoryHref(cat.key, city)}
@@ -152,9 +160,10 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
               </Link>
             ))}
           </div>
-        </section>
+        </section>) : null}
 
         {/* 7. Popular Venues */}
+        {venues.length > 0 ? (
         <section>
           <SectionHeader
             title="Popular Venues"
@@ -165,7 +174,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
               <VenueCard key={venue.slug} venue={venue} />
             ))}
           </div>
-        </section>
+        </section>) : null}
 
         {/* 8. Offers & Deals */}
         {allOffers.length > 0 ? (
@@ -203,6 +212,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
         ) : null}
 
         {/* 9. Editorial Collections */}
+        {collections.length > 0 ? (
         <section>
           <SectionHeader
             title="Editorial Collections"
@@ -213,7 +223,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
               <CollectionCard key={col.id} collection={col} />
             ))}
           </div>
-        </section>
+        </section>) : null}
       </main>
     </div>
   );

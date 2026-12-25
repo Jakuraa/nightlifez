@@ -3,7 +3,13 @@ import { HOUSE_ORG_ID } from "./config.ts";
 import { ensureHouseOrg } from "./orders.ts";
 import { tx } from "./organisers.ts";
 
-const CAT: Record<string, string> = { meet: "meetups", party: "parties", club: "nightlife", trips: "experiences", games: "experiences", fun: "workshops" };
+const CAT: Record<string, string> = { meet: "meetups", party: "parties", club: "nightlife", trips: "experiences", games: "meetups", fun: "workshops", music: "concerts", comedy: "comedy" };
+const CITY: Record<string, string> = { Chennai: "chennai", Hyderabad: "hyderabad", Coimbatore: "coimbatore" };
+/** "ABV Artisanal Bier Village + 2 more" for nights at different places. */
+function placeName(x: ShopItem): string {
+  const v = [...new Set((x.nights ?? []).map((n) => n.v).filter((s): s is string => Boolean(s)))];
+  return (v.length > 1 ? `${v[0]} + ${v.length - 1} more` : v[0] ?? (x.pass ? "Place confirmed before you pay" : x.place)).slice(0, 80);
+}
 const PHOTO = "https://pay.nightlifez.com/qr/"; // served by the assistant, so photos keep working whichever site is on nightlifez.com
 /**
  * Brings NIGHTLIFEZ's own weekly list (the same one WhatsApp sells from) into this site's catalogue.
@@ -12,18 +18,18 @@ const PHOTO = "https://pay.nightlifez.com/qr/"; // served by the assistant, so p
 export async function syncHouseCatalogue(): Promise<{ shown: number; removed: number }> {
   const shop = getShopBridge();
   if (!shop) return { shown: 0, removed: 0 };
-  const items = (await shop.list()).filter((x) => !x.hidden && !x.oid);
+  const items = (await shop.list()).filter((x) => !x.oid && (!x.hidden || x.city || x.test));
   if (items.length === 0) return { shown: 0, removed: 0 }; // an empty answer is a fault, never a reason to clear the site
   return tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext('market:house'))");
     await ensureHouseOrg(c);
     const ids: string[] = [], rows = items.map((x) => row(x)).filter((r) => { if (ids.includes(r.id)) return false; ids.push(r.id); return true; });
-    const j = JSON.stringify(rows), R = "jsonb_to_recordset($1::jsonb) AS r(id TEXT, slug TEXT, title TEXT, cat TEXT, place TEXT, starts TIMESTAMPTZ, ends TIMESTAMPTZ, label TEXT, art TEXT, about TEXT, price INT, stock INT, big BOOLEAN)";
+    const j = JSON.stringify(rows), R = "jsonb_to_recordset($1::jsonb) AS r(id TEXT, slug TEXT, title TEXT, cat TEXT, place TEXT, vname TEXT, city TEXT, starts TIMESTAMPTZ, ends TIMESTAMPTZ, label TEXT, art TEXT, about TEXT, price INT, stock INT, big BOOLEAN, vis TEXT)";
     await c.query(`INSERT INTO venues (slug, name, city_slug, address, headline, summary, open_status_label, timings_json, facilities_json, sections_json, organization_id, approval_status)
-      SELECT 'n-' || id, LEFT(place, 80), 'bengaluru', place, LEFT(place, 80), place, '', '[]', '[]', '[]', $2, 'APPROVED' FROM ${R} ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address, headline = EXCLUDED.headline, summary = EXCLUDED.summary`, [j, HOUSE_ORG_ID]);
+      SELECT 'n-' || id, vname, city, place, vname, place, '', '[]', '[]', '[]', $2, 'APPROVED' FROM ${R} ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, city_slug = EXCLUDED.city_slug, address = EXCLUDED.address, headline = EXCLUDED.headline, summary = EXCLUDED.summary`, [j, HOUSE_ORG_ID]);
     await c.query(`INSERT INTO events (id, slug, title, category, city_slug, venue_slug, venue_name, starts_at, ends_at, date_label, artwork_url, age_limit, organizer_name, organizer_rating, organizer_tenure, summary, highlights_json, facilities_json, policies_json, lineup_json, sales_timeline_json, active_phase, accent_color, organization_id, lifecycle_status, visibility, is_featured, updated_at)
-      SELECT id, slug, title, cat, 'bengaluru', 'n-' || id, LEFT(place, 80), starts, ends, label, art, '21+', 'NIGHTLIFEZ', 100, 'NIGHTLIFEZ', about, '[]', '[]', '["21+ only. Please carry a valid ID.","Full refund if the event is cancelled."]', '[]', '[]', 'GENERAL_SALE', '#5B3DF5', $2, 'PUBLISHED', 'PUBLIC', big, NOW() FROM ${R}
-      ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, title = EXCLUDED.title, category = EXCLUDED.category, venue_name = EXCLUDED.venue_name, starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at, date_label = EXCLUDED.date_label, artwork_url = EXCLUDED.artwork_url, summary = EXCLUDED.summary, lifecycle_status = 'PUBLISHED', is_featured = EXCLUDED.is_featured, updated_at = NOW()`, [j, HOUSE_ORG_ID]);
+      SELECT id, slug, title, cat, city, 'n-' || id, vname, starts, ends, label, art, '21+', 'NIGHTLIFEZ', 100, 'NIGHTLIFEZ', about, '[]', '[]', '["21+ only. Please carry a valid ID.","Full refund if the event is cancelled."]', '[]', '[]', 'GENERAL_SALE', '#5B3DF5', $2, 'PUBLISHED', vis, big, NOW() FROM ${R}
+      ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, title = EXCLUDED.title, category = EXCLUDED.category, city_slug = EXCLUDED.city_slug, venue_name = EXCLUDED.venue_name, starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at, date_label = EXCLUDED.date_label, artwork_url = EXCLUDED.artwork_url, summary = EXCLUDED.summary, lifecycle_status = 'PUBLISHED', visibility = EXCLUDED.visibility, is_featured = EXCLUDED.is_featured, updated_at = NOW()`, [j, HOUSE_ORG_ID]);
     await c.query(`INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase)
       SELECT 't-' || id, id, 'ga', 'Entry pass', 'Entry pass', price, GREATEST(stock,1), stock, 4, 'GENERAL_SALE' FROM ${R} ON CONFLICT (id) DO UPDATE SET price_inr = EXCLUDED.price_inr, total_quota = EXCLUDED.total_quota, remaining_quota = EXCLUDED.remaining_quota`, [j]);
     const gone = await c.query("UPDATE events SET lifecycle_status = 'PAUSED', updated_at = NOW() WHERE organization_id = $1 AND id LIKE 'nlz-%' AND lifecycle_status = 'PUBLISHED' AND NOT (id = ANY($2::text[]))", [HOUSE_ORG_ID, ids]);
@@ -32,5 +38,5 @@ export async function syncHouseCatalogue(): Promise<{ shown: number; removed: nu
 }
 function row(x: ShopItem) {
   const first = x.nights?.[0]?.id.slice(0, 10) ?? x.iso ?? new Date().toISOString().slice(0, 10), start = x.start ?? `${first}T18:00`, s = new Date(`${start.length === 10 ? start + "T18:00" : start}:00+05:30`);
-  return { id: `nlz-${x.slug}`, slug: x.slug, title: x.name, cat: CAT[x.cat] ?? "parties", place: x.place || "Bengaluru", starts: s.toISOString(), ends: new Date(s.getTime() + 5 * 36e5).toISOString(), label: x.date, art: x.pic ? `${PHOTO}${x.pic}-1.jpg` : (x.img ?? null), about: x.what || x.name, price: x.price, stock: x.nights ? x.nights.reduce((a, n) => a + n.left, 0) : (x.left ?? 0), big: !!x.nights };
+  return { id: `nlz-${x.slug}`, slug: x.slug, title: x.name, cat: CAT[x.cat] ?? "parties", place: x.place || "Bengaluru", vname: placeName(x), city: CITY[x.city ?? ""] ?? "bengaluru", starts: s.toISOString(), ends: new Date(s.getTime() + 5 * 36e5).toISOString(), label: x.date, art: x.pic ? `${PHOTO}${x.pic}-1.jpg` : (x.img ?? null), about: x.what || x.name, price: x.price, stock: x.nights ? x.nights.reduce((a, n) => a + n.left, 0) : (x.left ?? 0), big: !!x.theme, vis: x.test ? "UNLISTED" : "PUBLIC" };
 }

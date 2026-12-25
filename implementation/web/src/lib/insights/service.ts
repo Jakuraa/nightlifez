@@ -1,0 +1,78 @@
+import { getCounter, getOwnerNotes, getShopBridge, type AnyOrder, type ShopItem, type Visit } from "../marketplace/bridge.ts";
+import { sourceName, cleanSource } from "./ads.ts";
+
+export type Period = "today" | "yesterday" | "week" | "month";
+const DAYS: Record<Period, number[]> = { today: [0], yesterday: [1], week: [0, 1, 2, 3, 4, 5, 6], month: [...Array(30).keys()] };
+export const asPeriod = (s: string | null): Period => (s && s in DAYS ? (s as Period) : "today");
+const ist = (t: number) => new Date(t + 330 * 6e4).toISOString();
+const CAT: Record<string, string> = { meet: "Meetups", club: "Club nights", party: "Parties", trips: "Trips", games: "Games", music: "Live music", comedy: "Comedy", fun: "Workshops", nye: "New Year", other: "Other pages" };
+const TOWN = (slug: string, it?: ShopItem) => it?.city ?? it?.town ?? (/-(chennai|hyderabad|coimbatore)$/.exec(slug)?.[1]?.replace(/^./, (c) => c.toUpperCase()) ?? "Bengaluru");
+const title = (s: string) => s.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+export interface Steps { visitors: number; event: number; form: number; filled: number; chat: number; paid: number; sales: number }
+export interface EventRow { slug: string; name: string; category: string; categoryName: string; city: string; organiser: string; views: number; visitors: number; form: number; filled: number; paid: number; sales: number; live: boolean }
+export interface VisitorRow { at: string; from: string; city: string; phone: string; pages: number; page: string; step: string; name: string }
+export interface Insights {
+  updated: string; period: Period; online: number; views: number; steps: Steps;
+  timeline: { label: string; visitors: number; paid: number }[];
+  ads: (Steps & { name: string })[]; events: EventRow[]; categories: { id: string; name: string; events: number; views: number; visitors: number; form: number; paid: number; sales: number }[];
+  cities: { name: string; visitors: number }[]; phones: { name: string; visitors: number }[]; visitors: VisitorRow[]; notes: { at: string; text: string }[]; liveEvents: number;
+}
+interface Row extends Visit { os: AnyOrder[]; slugs: string[]; step: Steps }
+
+const plus = (l: Row[]): Steps => l.reduce<Steps>((a, r) => ({ visitors: a.visitors + 1, event: a.event + r.step.event, form: a.form + r.step.form, filled: a.filled + r.step.filled, chat: a.chat + r.step.chat, paid: a.paid + r.step.paid, sales: a.sales + r.step.sales }), { visitors: 0, event: 0, form: 0, filled: 0, chat: 0, paid: 0, sales: 0 });
+const count = (l: string[]) => Object.entries(l.reduce<Record<string, number>>((a, k) => ({ ...a, [k]: (a[k] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).map(([name, visitors]) => ({ name, visitors }));
+const slugOf = (p: string) => /^\/events\/([a-z0-9-]+)$/.exec(p)?.[1] ?? null;
+
+/** All numbers of the super admin page, from the visitor counter and the one order list. Test orders never count. */
+export async function getInsights(period: Period, host: string | null, now = Date.now()): Promise<Insights> {
+  const days = DAYS[period].map((i) => ist(now - i * 864e5).slice(0, 10)), web = getCounter(host), shop = getShopBridge();
+  const [visits, hits, list, allOrders, notes] = await Promise.all([web?.visits(days) ?? [], web?.hits() ?? ({} as Record<string, Record<string, number>>), shop?.list() ?? [], shop?.orders() ?? [], getOwnerNotes()]);
+  const items = new Map(list.map((x) => [x.slug, x])), orders = allOrders.filter((o) => !o.test), byCode = new Map(orders.map((o) => [o.code, o]));
+  const rows: Row[] = visits.map((v) => {
+    const os = (v.o ?? []).map((c) => byCode.get(c)).filter((o): o is AnyOrder => Boolean(o)), paid = os.filter((o) => o.status === "paid");
+    const slugs = [...new Set([...v.p.map(slugOf), v.fp ? slugOf(v.fp) : null, ...os.map((o) => o.slug)].filter((s): s is string => Boolean(s)))];
+    return { ...v, os, slugs, step: { visitors: 1, event: slugs.length ? 1 : 0, form: v.f || v.o ? 1 : 0, filled: v.o ? 1 : 0, chat: os.some((o) => o.wa) ? 1 : 0, paid: paid.length ? 1 : 0, sales: paid.reduce((a, o) => a + o.total, 0) } };
+  }).sort((a, b) => b.l - a.l);
+
+  const views: Record<string, number> = {}; let all = 0;
+  for (const d of days) for (const [k, n] of Object.entries(hits[d] ?? {})) { if (k === "view") all += n; if (k.startsWith("p:")) views[k.slice(2)] = (views[k.slice(2)] ?? 0) + n; }
+  // An event sold in this period counts even if the buyer came straight from WhatsApp.
+  const sold = orders.filter((o) => o.status === "paid" && days.includes(ist(o.paidAt ?? o.at).slice(0, 10)));
+  const slugs = new Set([...list.filter((x) => !x.test).map((x) => x.slug), ...Object.keys(views), ...rows.flatMap((r) => r.slugs), ...sold.map((o) => o.slug)].filter(Boolean));
+  const events: EventRow[] = [...slugs].map((slug) => {
+    const it = items.get(slug), mine = rows.filter((r) => r.slugs.includes(slug)), paid = sold.filter((o) => o.slug === slug), cat = it?.cat ?? orders.find((o) => o.slug === slug)?.cat ?? (/speed|mingle|secret-relation|flirt/.test(slug) ? "meet" : "other");
+    return {
+      slug, name: it?.name ?? orders.find((o) => o.slug === slug)?.name ?? title(slug), category: cat, categoryName: CAT[cat] ?? title(cat), city: TOWN(slug, it), organiser: it?.org ?? "NIGHTLIFEZ", views: Math.max(views[slug] ?? 0, mine.length), visitors: mine.length,
+      form: mine.filter((r) => r.fp === `/events/${slug}` || r.os.some((o) => o.slug === slug)).length, filled: mine.filter((r) => r.os.some((o) => o.slug === slug)).length, paid: paid.reduce((a, o) => a + o.qty, 0), sales: paid.reduce((a, o) => a + o.total, 0), live: Boolean(it)
+    };
+  }).sort((a, b) => b.paid - a.paid || b.views - a.views || a.name.localeCompare(b.name));
+  const categories = [...new Set(events.map((e) => e.category))].map((id) => {
+    const l = events.filter((e) => e.category === id), s = new Set(l.map((e) => e.slug)), sum = (k: "views" | "paid" | "sales") => l.reduce((a, e) => a + e[k], 0);
+    return { id, name: CAT[id] ?? title(id), events: l.filter((e) => e.live).length, views: sum("views"), visitors: rows.filter((r) => r.slugs.some((x) => s.has(x))).length, form: rows.filter((r) => r.step.form && [r.fp ? slugOf(r.fp) : null, ...r.os.map((o) => o.slug)].some((x) => x && s.has(x))).length, paid: sum("paid"), sales: sum("sales") };
+  }).sort((a, b) => b.views - a.views);
+
+  const short = days.length === 1, bucket = (t: number) => (short ? ist(t).slice(11, 13) : ist(t).slice(0, 10));
+  const labels = short ? [...Array(24).keys()].map((h) => String(h).padStart(2, "0")).filter((h) => period !== "today" || h <= ist(now).slice(11, 13)) : [...days].reverse();
+  const steps = plus(rows); steps.sales = Math.max(steps.sales, 0);
+  const said = (r: Row) => (r.step.paid ? "Paid" : r.step.chat ? "In WhatsApp, not paid" : r.step.filled ? "Filled the form, did not press Send" : r.step.form ? "Opened the form" : r.step.event ? "Looked at an event" : "Only looked");
+  const groups = new Map<string, Row[]>(); for (const r of rows) { const k = sourceName(cleanSource(r.s)); groups.set(k, [...(groups.get(k) ?? []), r]); }
+  return {
+    updated: new Date(now).toISOString(), period, online: rows.filter((r) => now - r.l < 5 * 6e4).length, views: Math.max(all, rows.reduce((a, r) => a + r.n, 0)), steps,
+    timeline: labels.map((k) => ({ label: short ? `${Number(k) % 12 || 12} ${Number(k) < 12 ? "AM" : "PM"}` : new Date(k + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }), visitors: rows.filter((r) => bucket(r.t) === k).length, paid: sold.filter((o) => bucket(o.paidAt ?? o.at) === k).length })),
+    ads: [...groups].map(([name, l]) => ({ name, ...plus(l) })).sort((a, b) => b.visitors - a.visitors), events, categories, cities: count(rows.map((r) => r.ct || "Unknown")).slice(0, 15), phones: count(rows.map((r) => r.dv || "Unknown")),
+    visitors: rows.slice(0, 300).map((r) => { const s = r.slugs.at(-1); return { at: new Date(r.t).toISOString(), from: sourceName(cleanSource(r.s)), city: r.ct || "Unknown", phone: r.dv, pages: r.n, page: s ? events.find((e) => e.slug === s)?.name ?? title(s) : "Home or lists", step: said(r), name: r.os.at(-1)?.buyer ?? "" }; }),
+    notes: notes.slice(0, 40).map((n) => ({ at: new Date(n.t).toISOString(), text: n.x })), liveEvents: list.filter((x) => !x.test).length
+  };
+}
+
+/** An organiser sees the numbers of his own events only, never names or other organisers. Last 30 days. */
+export async function getEventViews(slugs: string[], host: string | null, now = Date.now()): Promise<Record<string, { views: number; visitors: number; form: number }>> {
+  if (!slugs.length) return {};
+  const web = getCounter(host); if (!web) return {};
+  const days = DAYS.month.map((i) => ist(now - i * 864e5).slice(0, 10)), [visits, hits] = await Promise.all([web.visits(days), web.hits()]);
+  return Object.fromEntries(slugs.map((s) => {
+    const p = `/events/${s}`, mine = visits.filter((v) => v.p.includes(p) || v.fp === p);
+    return [s, { views: Math.max(mine.length, days.reduce((a, d) => a + (hits[d]?.[`p:${s}`] ?? 0), 0)), visitors: mine.length, form: mine.filter((v) => v.fp === p).length }];
+  }));
+}

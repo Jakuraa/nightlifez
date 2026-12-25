@@ -18,6 +18,8 @@ import {
 } from "@nightlifez/shared";
 import { AdminHeader } from "@/components/AdminHeader";
 import { AppHeader } from "@/components/AppHeader";
+import { MarketLogin } from "@/components/market/MyPass";
+import { MARKET } from "@/lib/market";
 import { PartnerHeader } from "@/components/PartnerHeader";
 import { PreferredCitySelector } from "@/components/PreferredCitySelector";
 import { classifyHost, targetHostForSurface, type HostSurface } from "@/lib/hostRouting";
@@ -463,6 +465,8 @@ export default function AccountPage() {
               </div>
             </form>
           </section>
+        ) : !session.user && MARKET ? (
+          <MarketLogin />
         ) : !session.user ? (
           <div className="space-y-6">
             <section className="mx-auto max-w-md rounded-3xl border border-[#e4e6f0] bg-white p-6 shadow-sm">

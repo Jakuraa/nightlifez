@@ -3,16 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { Box, call, day, Field, Go, inputCls, LoginBox, Num, rs, smallPhoto, Stage } from "@/components/market/ui";
 
-interface Ev { id: string; title: string; status: string; photo: string; photoId: string; venueName: string; venueAddress: string; about: string; category: string; price: number; buyerPays: number; tickets: number; sold: number; starts: string; ends: string; when: string }
+interface Ev { views?: { views: number; visitors: number; form: number }; slug: string; id: string; title: string; status: string; photo: string; photoId: string; venueName: string; venueAddress: string; about: string; category: string; city: string; price: number; buyerPays: number; tickets: number; sold: number; starts: string; ends: string; when: string }
 interface Details { status: string; contact_name: string; contact_phone: string; address: string; social_link: string | null; gstin: string | null; pan_last4: string; account_last4: string; review_note: string | null; payouts_paused: boolean }
 interface Money {
   totals: { sold: number; passes: number; toCome: number; paidOut: number; owes: number };
   orders: { code: string; event: string; when: string; qty: number; tickets: number; buyer: string; paidAt: string; stage: string }[];
   payouts: { id: string; amount: number; deductions: number; orders: number; status: string; reference: string | null; createdAt: string; paidAt: string | null }[];
 }
-interface Data { phone: string | null; categories: { id: string; label: string }[]; organiser: null | { id: string; name: string; status: string; details: Details | null }; events?: Ev[]; money?: Money }
+interface Data { phone: string | null; categories: { id: string; label: string }[]; cities: { id: string; label: string }[]; organiser: null | { id: string; name: string; status: string; details: Details | null }; events?: Ev[]; money?: Money }
 const API = "/api/market/organiser";
-const blank = { id: "", title: "", category: "club", starts: "", ends: "", venueName: "", venueAddress: "", about: "", price: "", tickets: "", photoId: "" };
+const blank = { id: "", title: "", category: "club", city: "bengaluru", starts: "", ends: "", venueName: "", venueAddress: "", about: "", price: "", tickets: "", photoId: "" };
 
 function Photo({ kind, value, onDone }: { kind: "ID" | "EVENT"; value: string; onDone: (id: string) => void }) {
   const [state, setState] = useState("");
@@ -80,7 +80,7 @@ export default function SellPage() {
     <main className="mx-auto min-h-screen max-w-3xl space-y-4 bg-[#f6f7fb] px-4 pb-24 pt-6 text-[#111319]">
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><div><div className="font-extrabold leading-tight tracking-tight">NIGHTLIFEZ</div><div className="text-sm text-[#5e6473]">Organisers</div></div></div>
-        {o ? <Stage s={ok ? "PAID" : o.status === "PENDING" ? "CHECKING" : "REFUND DUE"} key={o.status} /> : null}
+        {o ? <span className={`rounded-full px-3 py-1 text-xs font-bold ${ok ? "bg-[#e3f7ec] text-[#0a7a43]" : o.status === "PENDING" ? "bg-[#fff3d9] text-[#8a5a00]" : "bg-[#ffe6e8] text-[#c02636]"}`}>{ok ? "Approved" : o.status === "PENDING" ? (o.details ? "Being checked" : "New") : o.status === "REJECTED" ? "Please correct" : "On hold"}</span> : null}
       </header>
       {state === "load" ? <p className="p-6 text-center text-[#5e6473]">Loading…</p> : null}
       {state === "error" ? <Box title="Something went wrong"><Go run={load}>Try again</Go></Box> : null}
@@ -112,8 +112,9 @@ export default function SellPage() {
                 <div className="min-w-0"><div className="text-xs font-bold text-[#5b3df5]">{x.when}</div><h3 className="font-extrabold leading-snug">{x.title}</h3><p className="text-sm text-[#5e6473]">{x.venueName}</p>
                   <p className="mt-1 text-sm">You get <b>{rs(x.price)}</b> · buyer pays <b>{rs(x.buyerPays)}</b></p><p className="text-sm">{x.sold} of {x.tickets} sold · <b>{x.status === "PUBLISHED" ? "On sale" : x.status === "CANCELLED" ? "Cancelled" : "Draft"}</b></p></div>
               </div>
+              {x.status !== "DRAFT" && x.views ? <dl className="mt-3 grid grid-cols-4 gap-1 rounded-2xl bg-[#f6f7fb] p-3 text-center">{([["Views", x.views.views], ["Visitors", x.views.visitors], ["Tapped Book", x.views.form], ["Sold", x.sold]] as const).map(([k, v]) => <div key={k}><dd className="text-lg font-extrabold tabular-nums">{v.toLocaleString("en-IN")}</dd><dt className="text-xs text-[#5e6473]">{k}</dt></div>)}</dl> : null}
               {x.status !== "CANCELLED" ? <div className="mt-3 grid grid-cols-2 gap-2">
-                <button type="button" className="min-h-11 rounded-full border border-[#d5d8e6] font-bold" onClick={() => setE({ id: x.id, title: x.title, category: x.category, starts: x.starts, ends: x.ends, venueName: x.venueName, venueAddress: x.venueAddress, about: x.about, price: String(x.price), tickets: String(x.tickets), photoId: x.photoId })}>Change</button>
+                <button type="button" className="min-h-11 rounded-full border border-[#d5d8e6] font-bold" onClick={() => setE({ id: x.id, title: x.title, category: x.category, city: x.city, starts: x.starts, ends: x.ends, venueName: x.venueName, venueAddress: x.venueAddress, about: x.about, price: String(x.price), tickets: String(x.tickets), photoId: x.photoId })}>Change</button>
                 <Go quiet run={async () => { const reason = window.prompt(x.sold ? `${x.sold} tickets are sold. If you cancel, all buyers get a refund and you give back the ticket money. Why are you cancelling?` : "Why are you cancelling?"); if (!reason) return; await call(API, { action: "cancel", id: x.id, reason }); await load(); }}>Cancel event</Go>
               </div> : null}
             </Box>
@@ -126,7 +127,8 @@ export default function SellPage() {
               <div className="sm:col-span-2"><Field label="Event photo"><Photo kind="EVENT" value={e.photoId} onDone={(id) => setE((x) => (x ? { ...x, photoId: id } : x))} /></Field></div>
               <div className="sm:col-span-2"><Field label="Event name">{set("title", { maxLength: 90 })}</Field></div>
               <Field label="Type"><select className={inputCls} value={e.category} onChange={(x) => setE({ ...e, category: x.target.value })}>{d!.categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></Field>
-              <Field label="Place name">{set("venueName")}</Field>
+              <Field label="City"><select className={inputCls} value={e.city} onChange={(x) => setE({ ...e, city: x.target.value })}>{d!.cities.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></Field>
+              <div className="sm:col-span-2"><Field label="Place name">{set("venueName")}</Field></div>
               <div className="sm:col-span-2"><Field label="Full address of the place">{set("venueAddress")}</Field></div>
               <Field label="Starts">{set("starts", { type: "datetime-local" })}</Field><Field label="Ends">{set("ends", { type: "datetime-local" })}</Field>
               <div className="sm:col-span-2"><Field label="About the event"><textarea className={`${inputCls} py-3`} rows={3} maxLength={600} value={e.about} onChange={(x) => setE({ ...e, about: x.target.value })} /></Field></div>
