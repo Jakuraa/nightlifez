@@ -10,7 +10,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nightlifez-web-preview",
   // The wrangler login can see two accounts; always the one that owns nightlifez.com.
-  "account_id": "56bbee1ae042d8a991d6d8b5eddad865",
+  "account_id": "73157c419e2ed380bc38cb3bed6607d8",
   // Custom entry: the OpenNext fetch handler plus a scheduled() handler for the 5-minute sweep.
   "main": "cloudflare/preview-worker.ts",
   "compatibility_date": "2026-12-01",

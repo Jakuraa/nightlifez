@@ -18,7 +18,7 @@ export interface PaidOrder {
   buyer: string; age: number | null; gender: string; wa: string | null; paidAt: number; pass?: string; proof?: string; test?: boolean;
 }
 /** Every order of the last weeks, paid or not (for the visitor steps). */
-export interface AnyOrder { code: string; slug: string; name: string; cat?: string; qty: number; total: number; status: string; buyer: string; at: number; paidAt?: number; wa: string | null; src?: string; test?: boolean; oid?: string }
+export interface AnyOrder { code: string; slug: string; name: string; cat?: string; qty: number; total: number; status: string; buyer: string; at: number; paidAt?: number; wa: string | null; src?: string; test?: boolean; oid?: string; age?: number | null; gender?: string }
 export interface PlaceInput { slug: string; night?: string | null; qty: number; buyer: string; age: number; gender: string; total: number; ip: string; tel?: string; chat?: string; src?: string }
 export type PlaceResult = { code: string; total: number; sent?: boolean; end?: string } | { error: string; reload?: boolean; field?: string };
 export interface ShopBridge {
@@ -31,11 +31,11 @@ export interface ShopBridge {
   orders(): Promise<AnyOrder[]>;
 }
 /** One phone on one day: a random number, never a name or a phone number. */
-export interface Visit { d: string; v: string; t: number; l: number; s: string; ct: string; dv: string; n: number; p: string[]; f?: 1; fp?: string; w?: 1; o?: string[] }
+export interface Visit { d: string; v: string; t: number; l: number; s: string; ct: string; dv: string; n: number; p: string[]; f?: 1; fp?: string; w?: 1; o?: string[]; /** counted with time on the site */ m?: 1; /** came back on another day */ r?: 1; /** active seconds */ a?: number; /** deepest scroll, % */ sc?: number; /** started typing in the form */ ty?: 1; /** last thing the form asked for */ er?: string }
 /** The visitor counter lives in the assistant's storage, so nightlifez.com keeps one history whichever site is on it. */
 export interface Counter {
   hit(k: string): Promise<void>;
-  visit(o: { v: string; e: string; s?: string; ct?: string; dv?: string; p?: string; code?: string }): Promise<void>;
+  visit(o: { v: string; e: string; s?: string; ct?: string; dv?: string; p?: string; code?: string; m?: 1; r?: 1; sec?: number; sc?: number; er?: string }): Promise<void>;
   visits(days: string[]): Promise<Visit[]>;
   hits(): Promise<Record<string, Record<string, number>>>;
 }

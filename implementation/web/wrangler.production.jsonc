@@ -1,6 +1,6 @@
 // PRODUCTION Cloudflare Worker for NIGHTLIFEZ (docs/cloudflare-production.md).
 //
-// - Account: the one that owns the nightlifez.com zone (56bbee1ae042d8a991d6d8b5eddad865), on
+// - Account: the one that owns the nightlifez.com zone (73157c419e2ed380bc38cb3bed6607d8), on
 //   Workers Paid. The Free plan's 10 ms CPU limit cannot run organiser sign-in (scrypt).
 // - Database: production Neon PostgreSQL only, through Hyperdrive. NEVER nightlifez_preview.
 // - NIGHTLIFEZ_ENV=production is load-bearing: without it the schema bootstrap takes the
@@ -13,7 +13,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nightlifez-portal",
-  "account_id": "56bbee1ae042d8a991d6d8b5eddad865",
+  "account_id": "73157c419e2ed380bc38cb3bed6607d8",
   // OpenNext fetch handler + scheduled() for the 5-minute recovery sweep.
   "main": "cloudflare/production-worker.ts",
   "compatibility_date": "2026-12-01",
@@ -35,7 +35,7 @@
   "observability": { "enabled": true },
   // The one shop: price, stock and orders live in the WhatsApp assistant's object "__shop".
   "durable_objects": { "bindings": [{ "name": "CHAT", "class_name": "Chat", "script_name": "nightlifez-wa-ai" }] },
-  "kv_namespaces": [{ "binding": "BOT", "id": "e61a445d2093493db674447fb57b29ac" }, { "binding": "NEXT_INC_CACHE_KV", "id": "96d6c9dcb1bd4897afbf812a5a1ce395" }],
+  "kv_namespaces": [{ "binding": "BOT", "id": "dbbc4a876ee44b8f8ebfb7fc478c609b" }, { "binding": "NEXT_INC_CACHE_KV", "id": "425885ba223e47a19949667d4f0465c7" }],
   // scripts/cf-prod/hyperdrive.mjs replaces the placeholder with the created config's ID.
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "HYPERDRIVE_ID_PLACEHOLDER" }],
   // Non-secret settings. Every customer-facing automation switch is OFF here, so a plain

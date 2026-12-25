@@ -173,8 +173,9 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(url, { status: 308 });
   }
 
-  // Public consumer domain (nightlifez.com): strictly consumer experience
-  if (surface === "public") {
+  // Public consumer domain (nightlifez.com): strictly consumer experience. In marketplace mode one address serves
+  // buyers, organisers and the owner; every page and API there checks the login itself.
+  if (surface === "public" && !isMarketplaceMode()) {
     if (startsWithAny(pathname, PARTNER_ONLY_PREFIXES)) {
       const targetProto = request.nextUrl.protocol || "https:";
       const partnerHost = targetHostForSurface("partner", hostHeader);

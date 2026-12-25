@@ -14,7 +14,7 @@ function readJsonc(path: string): Record<string, any> {
 test("production Wrangler config: production runtime, nightlifez.com account, automation off, no domain yet", () => {
   const prod = readJsonc("../wrangler.production.jsonc");
   assert.equal(prod.name, "nightlifez-portal");
-  assert.equal(prod.account_id, "56bbee1ae042d8a991d6d8b5eddad865");
+  assert.equal(prod.account_id, "73157c419e2ed380bc38cb3bed6607d8");
   assert.equal(prod.main, "cloudflare/production-worker.ts");
   // Load-bearing: anything else makes the schema bootstrap seed QA/demo data into production.
   assert.equal(prod.vars.NIGHTLIFEZ_ENV, "production");
@@ -87,6 +87,6 @@ test("deploy.mjs asks for explicit owner approval of the migration before buildi
 });
 
 test("both Workers are pinned to the nightlifez.com account", () => {
-  assert.equal(readJsonc("../wrangler.preview.jsonc").account_id, "56bbee1ae042d8a991d6d8b5eddad865");
-  assert.equal(readJsonc("../wrangler.production.jsonc").account_id, "56bbee1ae042d8a991d6d8b5eddad865");
+  assert.equal(readJsonc("../wrangler.preview.jsonc").account_id, "73157c419e2ed380bc38cb3bed6607d8");
+  assert.equal(readJsonc("../wrangler.production.jsonc").account_id, "73157c419e2ed380bc38cb3bed6607d8");
 });

@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-export const CF_ACCOUNT_ID = "56bbee1ae042d8a991d6d8b5eddad865"; // owns the nightlifez.com zone
+export const CF_ACCOUNT_ID = "73157c419e2ed380bc38cb3bed6607d8"; // owns the nightlifez.com zone
 export const NEON_PROJECT_ID = "misty-rain-95375143"; // production Neon project
 export const META_APP_ID = "1454741800175905"; // NIGHTLIFEZ Meta app
 export const EXPECTED_PHONE_NUMBER_ID = "1474079892450993"; // +91 93604 03302
