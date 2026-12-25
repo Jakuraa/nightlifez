@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { findLocationBySlug, type City, type LocationDirectoryResponse } from "@nightlifez/shared";
+import { cityBySlug } from "@/lib/cityName";
+import type { City, LocationDirectoryResponse } from "@nightlifez/shared";
 
 interface LocationDirectoryModalProps {
   open: boolean;
@@ -395,7 +396,7 @@ export function LocationDirectoryModal({
                 >
                   {directory.items.map((item) => {
                     const isSelected = selectedCity === item.slug;
-                    const parent = item.parentSlug ? findLocationBySlug(item.parentSlug) : null;
+                    const parent = item.parentSlug ? cityBySlug(item.parentSlug, directory.popular) : null;
                     const subtitle =
                       item.locationType === "LOCALITY" && parent
                         ? `${parent.name} · ${item.district && item.district !== parent.name ? `${item.district}, ` : ""}${item.state}`

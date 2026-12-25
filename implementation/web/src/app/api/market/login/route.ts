@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "", proto = new URL(request.url).protocol;
     const surface = admin ? "admin" : "partner", target = targetHostForSurface(surface, host);
     // The cookie belongs to this host. The assistant sends the owner to admin. and organisers to partner., so they already match.
-    const res = NextResponse.redirect(target === host ? `${proto}//${target}/` : new URL(admin ? "/admin/market" : "/organiser/sell", `${proto}//${host}`), 303);
+    const res = NextResponse.redirect(target === host ? `${proto}//${target}/` : new URL(admin ? "/admin" : "/organiser/sell", `${proto}//${host}`), 303);
     const secure = shouldUseSecureCookie(request);
     res.cookies.set(getSessionCookieName(), token, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: 60 * 60 * 24 * 7 });
     setSignedInHint(res, secure);

@@ -212,7 +212,7 @@ export function middleware(request: NextRequest) {
     if (pathname === "/" || pathname === "") {
       const url = request.nextUrl.clone();
       if (isMarketplaceMode()) {
-        url.pathname = "/admin/market";
+        url.pathname = "/admin";
         return NextResponse.redirect(url, 307);
       }
       url.pathname = "/admin";

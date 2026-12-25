@@ -31,12 +31,17 @@ export interface ShopBridge {
   orders(): Promise<AnyOrder[]>;
 }
 /** One phone on one day: a random number, never a name or a phone number. */
-export interface Visit { d: string; v: string; t: number; l: number; s: string; ct: string; dv: string; n: number; p: string[]; f?: 1; fp?: string; w?: 1; o?: string[]; /** counted with time on the site */ m?: 1; /** came back on another day */ r?: 1; /** active seconds */ a?: number; /** deepest scroll, % */ sc?: number; /** started typing in the form */ ty?: 1; /** last thing the form asked for */ er?: string }
+export interface Visit { d: string; v: string; t: number; l: number; s: string; ct: string; dv: string; n: number; p: string[]; f?: 1; fp?: string; w?: 1; o?: string[]; /** counted with time on the site */ m?: 1; /** came back on another day */ r?: 1; /** active seconds */ a?: number; /** deepest scroll, % */ sc?: number; /** started typing in the form */ ty?: 1; /** last thing the form asked for */ er?: string; /** last field touched */ fl?: string; /** ms until the main picture was visible */ ld?: number; net?: string }
+/** A visitor's step: [seconds ago, what, page, detail]. */
+export type Step = [number, "view" | "tap" | "form" | "field" | "err" | "night" | "qty" | "wa" | "back", string, string?];
+export interface StepGroup { v: string; s: string; ct: string; dv: string; p: string; ev: Step[]; r?: 1; sec?: number; sc?: number; ld?: number; net?: string }
 /** The visitor counter lives in the assistant's storage, so nightlifez.com keeps one history whichever site is on it. */
 export interface Counter {
   hit(k: string): Promise<void>;
   visit(o: { v: string; e: string; s?: string; ct?: string; dv?: string; p?: string; code?: string; m?: 1; r?: 1; sec?: number; sc?: number; er?: string }): Promise<void>;
+  steps(o: StepGroup): Promise<void>;
   visits(days: string[]): Promise<Visit[]>;
+  story(d: string, v: string): Promise<{ visit: Visit | null; steps: (string | number)[][] }>;
   hits(): Promise<Record<string, Record<string, number>>>;
 }
 export interface Notes { notes(): Promise<{ t: number; x: string }[]> }
@@ -85,7 +90,16 @@ function objectOf(name: string): (Counter & Notes) | null {
   const url = process.env.NIGHTLIFEZ_SHOP_DEV_URL?.trim();
   if (!url || !/^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) return null;
   const call = async <T>(m: string, ...a: unknown[]): Promise<T> => (await fetch(`${url}/object`, { method: "POST", body: JSON.stringify({ name, m, a }) })).json() as Promise<T>;
-  return { hit: (k) => call("hit", k), visit: (o) => call("visit", o), visits: (d) => call("visits", d), hits: () => call("hits"), notes: () => call("notes") };
+  return { hit: (k) => call("hit", k), visit: (o) => call("visit", o), steps: (o) => call("steps", o), story: (d, v) => call("story", d, v), visits: (d) => call("visits", d), hits: () => call("hits"), notes: () => call("notes") };
+}
+/** One call to an object of the assistant: "__leads", "__asks", "__shop", "__log", "__ads" or a customer's number. Server only. */
+export async function callBot<T>(name: string, method: string, ...args: unknown[]): Promise<T> {
+  const env = cloudflareEnv();
+  if (env) { const o = env.CHAT!.get(env.CHAT!.idFromName(name)) as unknown as Record<string, (...a: unknown[]) => Promise<T>>; return o[method]!(...args); }
+  const url = process.env.NIGHTLIFEZ_SHOP_DEV_URL?.trim();
+  if (!url || !/^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) throw new Error("WhatsApp is not connected here.");
+  const r = await fetch(`${url}/object`, { method: "POST", body: JSON.stringify({ name, m: method, a: args }) }), j = (await r.json()) as T & { error?: string };
+  if (!r.ok) throw new Error(j?.error ?? "The assistant did not answer."); return j;
 }
 export const getCounter = (host: string | null): Counter | null => objectOf(counterName(host));
 export const getOwnerNotes = async () => (await objectOf("__asks")?.notes().catch(() => [])) ?? [];

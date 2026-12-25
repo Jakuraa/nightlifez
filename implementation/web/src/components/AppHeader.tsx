@@ -4,7 +4,8 @@ import Link from "next/link";
 import { prefetchFor } from "@/lib/prefetchPolicy";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { findLocationBySlug, type City } from "@nightlifez/shared";
+import type { City } from "@nightlifez/shared";
+import { cityBySlug } from "@/lib/cityName";
 import { cityCookieString, cityEventsHref, cityFromPath, cityHomeHref } from "@/lib/cityRoutes";
 import { BrandMark } from "./BrandMark";
 import { LocationDirectoryModal } from "./LocationDirectoryModal";
@@ -72,8 +73,8 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
   }, [isDemoProp]);
 
   const effectiveCity = clientCity || selectedCity;
-  const activeCity = cities.find((c) => c.slug === effectiveCity) ?? findLocationBySlug(effectiveCity);
-  const parentCity = activeCity?.parentSlug ? findLocationBySlug(activeCity.parentSlug) : null;
+  const activeCity = cityBySlug(effectiveCity, cities);
+  const parentCity = activeCity?.parentSlug ? cityBySlug(activeCity.parentSlug, cities) : null;
   const activeCityLabel = effectiveCity === "all" ? "All Cities" : activeCity?.name ?? effectiveCity;
   const activeLocality =
     effectiveCity === "all"

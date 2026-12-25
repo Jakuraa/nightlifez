@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { findLocationBySlug, type City, type LocationDirectoryResponse } from "@nightlifez/shared";
+import { cityBySlug } from "@/lib/cityName";
+import type { City, LocationDirectoryResponse } from "@nightlifez/shared";
 
 interface PreferredCitySelectorProps {
   value: string;
@@ -66,7 +67,7 @@ export function PreferredCitySelector({
   const fetchSeqRef = useRef(0);
 
   // Resolve display label from authoritative catalog without any hardcoded city subset
-  const resolvedCurrent = value && value !== "all" ? findLocationBySlug(value) : null;
+  const resolvedCurrent = value && value !== "all" ? cityBySlug(value, [...items, ...popular]) : null;
   const displayLabel =
     value === "all" || !value
       ? "All Cities — Pan-India"
