@@ -107,7 +107,7 @@ export function Behaviour({ d, statsKey, people = true }: { d: Insights; statsKe
   );
 }
 
-const STATUS: Record<string, [string, "good" | "bad" | "wait" | ""]> = { ACTIVE: ["Running", "good"], PAUSED: ["Off", ""], CAMPAIGN_PAUSED: ["Off", ""], ADSET_PAUSED: ["Off", ""], IN_PROCESS: ["Starting", "wait"], PENDING_REVIEW: ["In review", "wait"], DISAPPROVED: ["Rejected", "bad"], WITH_ISSUES: ["Has a problem", "bad"] };
+const STATUS: Record<string, [string, "good" | "bad" | "wait" | ""]> = { ACTIVE: ["Running", "good"], PAUSED: ["Off", ""], CAMPAIGN_PAUSED: ["Off", ""], ADSET_PAUSED: ["Off", ""], IN_PROCESS: ["Starting", "wait"], PENDING_REVIEW: ["In review", "wait"], DISAPPROVED: ["Rejected", "bad"], WITH_ISSUES: ["Has a problem", "bad"], DELETED: ["Deleted", ""], ARCHIVED: ["Deleted", ""] };
 const WAYS: { name: string; get: (w: Way) => string; strong?: boolean }[] = [
   { name: "Spent", get: (w) => rupee(w.spend) }, { name: "Tapped the ad", get: (w) => num(w.clicks) }, { name: "Came to us", get: (w) => `${num(w.reached)} ${w.key === "web" ? "on the website" : "in WhatsApp"}` }, { name: "Saw the UPI payment", get: (w) => num(w.opened) },
   { name: "Cost for one who saw it", get: (w) => (w.opened && w.spend ? rupee(w.spend / w.opened) : "–") }, { name: "Paid", get: (w) => num(w.paid), strong: true }, { name: "Sales", get: (w) => rs(w.sales), strong: true }, { name: "Ad cost for one sale", get: (w) => (w.paid && w.spend ? rupee(w.spend / w.paid) : "–"), strong: true }
