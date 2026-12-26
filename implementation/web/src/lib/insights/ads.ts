@@ -9,9 +9,9 @@ const ADID: Record<string, string> = {
   "52653479054241": "cbe-speed", "52653479054041": "cbe-affair", "52653479053841": "cbe-mingle", "52653479054441": "cbe-secret", "52653479054641": "cbe-flirt"
 };
 const SLUG: Record<string, string> = { speed: "speed-meets", affair: "speed-strangers-affair", mingle: "meet-and-mingle", secret: "secret-relation", flirt: "flirt-and-connect" };
-const TAIL: Record<string, string> = { blr: "", chn: "-chennai", hyd: "-hyderabad", cbe: "-coimbatore" };
+const TAIL: Record<string, string> = { blr: "", chn: "-chennai", hyd: "-hyderabad", cbe: "-coimbatore", cok: "-kochi" };
 const NAME: Record<string, string> = { speed: "Speed Meet", affair: "Strangers Affair", mingle: "Meet & Mingle", secret: "Secret Relation", flirt: "Flirt & Connect" };
-const TOWN: Record<string, string> = { blr: "Bengaluru", chn: "Chennai", hyd: "Hyderabad", cbe: "Coimbatore" };
+const TOWN: Record<string, string> = { blr: "Bengaluru", chn: "Chennai", hyd: "Hyderabad", cbe: "Coimbatore", cok: "Kochi" };
 
 export const cleanSource = (x: string | null | undefined): string => { const s = String(x ?? "").toLowerCase(); return /^[a-z0-9_-]{2,40}$/.test(s) ? ADID[s] ?? s : ""; };
 export function sourceName(raw: string): string {
@@ -26,8 +26,8 @@ export function adRedirect(pathname: string, params: URLSearchParams): { pathnam
   if (pathname === "/go") {
     const a = params.get("a") ?? "", c = params.get("c") ?? "";
     const n = /affair|stranger/i.test(a) ? "affair" : /mingle/i.test(a) ? "mingle" : /secret/i.test(a) ? "secret" : /flirt/i.test(a) ? "flirt" : "speed";
-    const t = /chennai/i.test(c) ? "chn" : /hyderabad/i.test(c) ? "hyd" : /coimbatore/i.test(c) ? "cbe" : "blr", code = `${t}-${n}`;
-    return { pathname: pathOf(code), source: /bengaluru|chennai|hyderabad|coimbatore/i.test(c) ? code : "instagram" };
+    const t = /chennai/i.test(c) ? "chn" : /hyderabad/i.test(c) ? "hyd" : /coimbatore/i.test(c) ? "cbe" : /kochi/i.test(c) ? "cok" : "blr", code = `${t}-${n}`;
+    return { pathname: pathOf(code), source: /bengaluru|chennai|hyderabad|coimbatore|kochi/i.test(c) ? code : "instagram" };
   }
   const own = ADID[params.get("utm_content") ?? ""];
   if (!own || !/^\/(events(\/[a-z0-9-]+(\/book)?)?|c\/[a-z-]+(\/events)?)?$/.test(pathname)) return null;

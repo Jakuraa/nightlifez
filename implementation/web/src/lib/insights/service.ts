@@ -7,7 +7,7 @@ const DAYS: Record<Period, number[]> = { today: [0], yesterday: [1], week: [0, 1
 export const asPeriod = (s: string | null): Period => (s && s in DAYS ? (s as Period) : "today");
 const ist = (t: number) => new Date(t + 330 * 6e4).toISOString();
 const CAT: Record<string, string> = { meet: "Meetups", club: "Club nights", party: "Parties", trips: "Trips", games: "Games", music: "Live music", comedy: "Comedy", fun: "Workshops", nye: "New Year", other: "Other pages" };
-const TOWN = (slug: string, it?: ShopItem) => it?.city ?? it?.town ?? (/-(chennai|hyderabad|coimbatore)$/.exec(slug)?.[1]?.replace(/^./, (c) => c.toUpperCase()) ?? "Bengaluru");
+const TOWN = (slug: string, it?: ShopItem) => it?.city ?? it?.town ?? (/-(chennai|hyderabad|coimbatore|kochi)$/.exec(slug)?.[1]?.replace(/^./, (c) => c.toUpperCase()) ?? "Bengaluru");
 const title = (s: string) => s.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 export interface Steps { visitors: number; event: number; form: number; typed: number; filled: number; chat: number; paid: number; sales: number }

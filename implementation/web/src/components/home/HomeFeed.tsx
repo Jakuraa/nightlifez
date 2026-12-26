@@ -54,7 +54,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
     return day === 0 || day === 6 || day === 5;
   });
 
-  const own = MARKET && hasOwnNight(city);
+  const own = MARKET && hasOwnNight(city) && events.length > 0;
   const ist = (iso: string) => new Date(new Date(iso).getTime() + 330 * 6e4).toISOString().slice(5, 10);
   const newYear = MARKET ? nonFeatured.filter((e) => ist(e.startsAt) === "12-31") : [];
 

@@ -4,7 +4,7 @@ import { ensureHouseOrg } from "./orders.ts";
 import { tx } from "./organisers.ts";
 
 const CAT: Record<string, string> = { meet: "meetups", party: "parties", club: "nightlife", trips: "experiences", games: "meetups", fun: "workshops", music: "concerts", comedy: "comedy" };
-const CITY: Record<string, string> = { Chennai: "chennai", Hyderabad: "hyderabad", Coimbatore: "coimbatore" };
+const CITY: Record<string, string> = { Chennai: "chennai", Hyderabad: "hyderabad", Coimbatore: "coimbatore", Kochi: "kochi" };
 /** "ABV Artisanal Bier Village + 2 more" for nights at different places. */
 function placeName(x: ShopItem): string {
   const v = [...new Set((x.nights ?? []).map((n) => n.v).filter((s): s is string => Boolean(s)))];

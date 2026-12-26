@@ -38,7 +38,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
   const { event, venue } = detail;
   if (MARKET) {
     const item = await getPublicShopItem(event.slug), base = item?.city ? event.slug.replace(new RegExp(`-${item.city.toLowerCase()}$`), "") : event.slug;
-    const twins = item?.speed ? await Promise.all(["Bengaluru", "Chennai", "Hyderabad", "Coimbatore"].map(async (city) => { const s = city === "Bengaluru" ? base : `${base}-${city.toLowerCase()}`; return (await getPublicShopItem(s)) ? { city, slug: s } : null; })) : [];
+    const twins = item?.speed ? await Promise.all(["Bengaluru", "Chennai", "Hyderabad", "Coimbatore", "Kochi"].map(async (city) => { const s = city === "Bengaluru" ? base : `${base}-${city.toLowerCase()}`; return (await getPublicShopItem(s)) ? { city, slug: s } : null; })) : [];
     return <MarketEvent event={event} address={venue?.address ?? event.venueName} item={item} cities={list.cities} twins={twins.filter((x) => x !== null)} />;
   }
   const minPrice = getMinTierPrice(event.tiers);

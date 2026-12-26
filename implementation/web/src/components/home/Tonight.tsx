@@ -4,7 +4,8 @@ import { getPublicShopItem } from "@/lib/publicCatalog";
 /** Our own night in each of its cities. The first event of each city is the one people know: Speed Meets. */
 const TOWNS = [
   { city: "bengaluru", name: "Bengaluru", slug: "speed-meets", at: [12.97, 77.59] }, { city: "chennai", name: "Chennai", slug: "speed-meets-chennai", at: [13.08, 80.27] },
-  { city: "hyderabad", name: "Hyderabad", slug: "speed-meets-hyderabad", at: [17.38, 78.49] }, { city: "coimbatore", name: "Coimbatore", slug: "speed-meets-coimbatore", at: [11.02, 76.96] }
+  { city: "hyderabad", name: "Hyderabad", slug: "speed-meets-hyderabad", at: [17.38, 78.49] }, { city: "coimbatore", name: "Coimbatore", slug: "speed-meets-coimbatore", at: [11.02, 76.96] },
+  { city: "kochi", name: "Kochi", slug: "speed-meets-kochi", at: [9.97, 76.28] }
 ] as const;
 const far = (a: readonly number[], b: readonly number[]) => { const r = Math.PI / 180, x = Math.sin(((b[0]! - a[0]!) * r) / 2) ** 2 + Math.cos(a[0]! * r) * Math.cos(b[0]! * r) * Math.sin(((b[1]! - a[1]!) * r) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
 interface Night { city: string; name: string; slug: string; day: string; place: string; price: number; was: number; pic: string | null; km: number | null }
@@ -21,7 +22,7 @@ const Row = ({ n, first }: { n: Night; first?: boolean }) => (
 );
 /** True for the cities where our own night runs. */
 export const hasOwnNight = (city: string) => TOWNS.some((t) => t.city === city);
-/** First screen of the home page and of our four cities: what it is, what it costs, and one tap to book in your city. */
+/** First screen of the home page and of our own cities: what it is, what it costs, and one tap to book in your city. */
 export async function Tonight({ city }: { /** on a city page only that city's night */ city?: string }) {
   const l = (await nights(null)).filter((n) => !city || n.city === city); if (!l.length) return null;
   const a = l[0]!;

@@ -15,7 +15,7 @@ export interface AdsView { pay: PayRow[]; ways: Way[]; connected: boolean; error
 const ist = (t: number) => new Date(t + 330 * 6e4).toISOString().slice(0, 10), DAY = 864e5;
 export const range = (p: Period, now = Date.now()): [string, string] => (p === "today" ? [ist(now), ist(now)] : p === "yesterday" ? [ist(now - DAY), ist(now - DAY)] : [ist(now - (p === "week" ? 6 : 29) * DAY), ist(now)]);
 /** Names an ad the way the visitor counter does, so both lists meet. */
-const TOWN: [RegExp, string][] = [[/bengaluru|bangalore/i, "blr"], [/chennai/i, "chn"], [/hyderabad/i, "hyd"], [/coimbatore/i, "cbe"]], SHOW: [RegExp, string][] = [[/affair|stranger/i, "affair"], [/mingle/i, "mingle"], [/secret/i, "secret"], [/flirt/i, "flirt"], [/speed/i, "speed"]];
+const TOWN: [RegExp, string][] = [[/bengaluru|bangalore/i, "blr"], [/chennai/i, "chn"], [/hyderabad/i, "hyd"], [/coimbatore/i, "cbe"], [/kochi/i, "cok"]], SHOW: [RegExp, string][] = [[/affair|stranger/i, "affair"], [/mingle/i, "mingle"], [/secret/i, "secret"], [/flirt/i, "flirt"], [/speed/i, "speed"]];
 export function codeOf(ad: { id: string; name: string; set: string }): string {
   const known = cleanSource(ad.id); if (known && known !== ad.id) return known;
   const t = TOWN.find(([r]) => r.test(ad.set) || r.test(ad.name))?.[1], s = SHOW.find(([r]) => r.test(ad.name))?.[1];
@@ -26,7 +26,7 @@ export const isPayAd = (a: { campaign: string }) => /whatsapp pay/i.test(a.campa
 export function payOrders(orders: AnyOrder[], since: string, until: string): Map<string, { opened: number; paid: number; sales: number }> {
   const inside = (t: number) => { const d = ist(t); return d >= since && d <= until; }, m = new Map<string, { who: Set<string>; paid: number; sales: number }>();
   for (const o of orders) {
-    const code = o.src?.match(/^pay-((?:blr|chn|hyd|cbe)-(?:speed|affair))$/)?.[1]; if (!code || o.test) continue;
+    const code = o.src?.match(/^pay-((?:blr|chn|hyd|cbe|cok)-(?:speed|affair))$/)?.[1]; if (!code || o.test) continue;
     const r = m.get(code) ?? { who: new Set<string>(), paid: 0, sales: 0 }; m.set(code, r);
     if (inside(o.at)) r.who.add(o.wa ?? o.code);
     if (o.status === "paid" && inside(o.paidAt ?? o.at)) { r.paid++; r.sales += o.total; }
