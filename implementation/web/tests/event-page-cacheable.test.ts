@@ -10,12 +10,12 @@ import { BOOK_PASS_THROUGH_PARAMS, buildBookHref } from "../src/lib/bookLink.ts"
 const src = (rel: string) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const code = (rel: string) => src(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
-test("event page is ISR: revalidate 60, dynamicParams, empty generateStaticParams, no per-request reads", () => {
+test("event page is ISR: revalidate 900, dynamicParams, empty generateStaticParams, no per-request reads", () => {
   const page = code("src/app/events/[slug]/page.tsx");
   assert.doesNotMatch(page, /force-dynamic/);
   assert.doesNotMatch(page, /searchParams/, "no searchParams: they opt the route into dynamic rendering");
   assert.doesNotMatch(page, /\bcookies\(|\bheaders\(|getSession|serverSession/, "no cookies / headers / session");
-  assert.match(page, /export const revalidate = 60;/);
+  assert.match(page, /export const revalidate = 900;/);
   assert.match(page, /export const dynamicParams = true;/);
   assert.match(page, /export function generateStaticParams\(\)[^\n]*\{\n\s*return \[\];\n\}/);
   assert.match(page, /getPublicEventDetail\(slug\)/, "reads the shared, tag-invalidated catalogue cache");

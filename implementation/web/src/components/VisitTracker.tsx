@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { arrive, flush, setMeter, track } from "@/lib/insights/track";
 
-const STAFF = /^\/(admin|organiser|promoter|creator|venue-portal|staff|account|lab|stats|offline)(\/|$)/;
+const STAFF = /^\/(admin|organiser|promoter|creator|venue-portal|staff|account|lab|stats|share|offline)(\/|$)/;
 const staff = () => STAFF.test(location.pathname);
 /** What was tapped, in words. Never anything a visitor typed. */
 function nameOf(el: Element): string {

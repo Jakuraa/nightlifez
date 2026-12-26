@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import { cleanSource } from "@/lib/insights/ads";
-import { getCounter, requireShopBridge } from "@/lib/marketplace/bridge";
+import { getCounter, getShopBridge, requireShopBridge } from "@/lib/marketplace/bridge";
 import { getTrustedClientIp } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 const WHATSAPP = "919360403302";
 /** The buyer's choice goes to the shop, which checks the age, the price and the stock. The answer is a WhatsApp link with the order code. */
+/** One event as it is right now: nights, places left and prices. Public, no personal data. */
+export async function GET(request: Request) {
+  const slug = new URL(request.url).searchParams.get("slug") ?? "", shop = getShopBridge();
+  if (!/^[a-z0-9-]{3,90}$/.test(slug) || !shop) return NextResponse.json(null, { status: 400, headers: { "Cache-Control": "no-store" } });
+  try { return NextResponse.json((await shop.list()).find((x) => x.slug === slug) ?? null, { headers: { "Cache-Control": "no-store" } }); } catch { return NextResponse.json(null, { status: 503, headers: { "Cache-Control": "no-store" } }); }
+}
+
 export async function POST(request: Request) {
   const no = { "Cache-Control": "no-store" };
   try {

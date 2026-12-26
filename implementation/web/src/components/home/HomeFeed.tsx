@@ -13,6 +13,7 @@ import { HeroCarousel } from "@/components/HeroCarousel";
 import { listArtists, listCollections, listVenues } from "@/lib/repository";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { cityEventsHref } from "@/lib/cityRoutes";
+import { hasOwnNight, Nearest, Tonight } from "@/components/home/Tonight";
 import { MARKET, ownOrder } from "@/lib/market";
 
 function categoryHref(key: string, city: string) {
@@ -53,6 +54,10 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
     return day === 0 || day === 6 || day === 5;
   });
 
+  const own = MARKET && hasOwnNight(city);
+  const ist = (iso: string) => new Date(new Date(iso).getTime() + 330 * 6e4).toISOString().slice(5, 10);
+  const newYear = MARKET ? nonFeatured.filter((e) => ist(e.startsAt) === "12-31") : [];
+
   const allOffers = events.flatMap((e) =>
     e.offers.map((o) => ({ offer: o, eventTitle: e.title, eventSlug: e.slug }))
   );
@@ -61,18 +66,21 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
     <div className="min-h-screen pb-14">
       <AppHeader cities={cities} selectedCity={city} />
       {beforeMain}
+      {own ? <Tonight city={city} /> : null}
 
       <main className="mx-auto max-w-7xl space-y-10 px-3 py-6 sm:px-6">
         {/* 1. Featured Hero Carousel */}
-        {events.length > 0 ? (
+        {MARKET && city !== "all" && events.length === 0 ? <Nearest slug={city} name={activeLoc?.name ?? city} /> : null}
+        {newYear.length > 0 ? <section><SectionHeader title="New Year's Eve 🎉" subtitle="31 December, book early" actionHref={cityEventsHref(city)} /><div className="flex gap-4 overflow-x-auto pb-2">{newYear.slice(0, 12).map((evt) => <EventCard key={`nye-${evt.id}`} event={evt} compact />)}</div></section> : null}
+        {events.length > 0 && !own && !(MARKET && city === "all") ? (
           <HeroCarousel events={featured.length > 0 ? featured : events} />
         ) : null}
 
         {/* 2. Featured Experiences */}
-        <section>
+        {MARKET && (city === "all" || events.length === 0) ? null : <section>
           <SectionHeader
             title={MARKET ? "Meet someone new" : "Featured Experiences"}
-            subtitle={MARKET ? "Our own nights, every evening" : "Handpicked concerts, festivals & live showcases"}
+            subtitle={MARKET ? "One night, five names. Pick the one you like" : "Handpicked concerts, festivals & live showcases"}
             actionHref={cityEventsHref(city)}
           />
           {events.length === 0 ? (
@@ -89,7 +97,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
               ))}
             </div>
           )}
-        </section>
+        </section>}
 
         {/* 3. Artist Discovery */}
         {artists.length > 0 ? (

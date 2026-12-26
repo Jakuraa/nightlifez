@@ -5,7 +5,7 @@ import { cityStaticParams, resolveCityPage } from "@/lib/cityPages";
 
 // A city's home, one cached HTML per city (ISR, 300s; dropped at once by revalidateTag /
 // revalidatePath on any catalogue write). Reads no cookies, headers or query string.
-export const revalidate = 300;
+export const revalidate = 900;
 export const dynamicParams = true;
 
 export function generateStaticParams() {

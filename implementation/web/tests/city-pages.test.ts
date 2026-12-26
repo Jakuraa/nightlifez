@@ -16,10 +16,10 @@ const src = (rel: string) => fs.readFileSync(new URL(`../${rel}`, import.meta.ur
 const code = (rel: string) => src(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
 const CACHED_PAGES = {
-  "src/app/page.tsx": { revalidate: 300, dynamicParams: false },
-  "src/app/events/page.tsx": { revalidate: 300, dynamicParams: false },
-  "src/app/c/[city]/page.tsx": { revalidate: 300, dynamicParams: true },
-  "src/app/c/[city]/events/page.tsx": { revalidate: 300, dynamicParams: true }
+  "src/app/page.tsx": { revalidate: 900, dynamicParams: false },
+  "src/app/events/page.tsx": { revalidate: 900, dynamicParams: false },
+  "src/app/c/[city]/page.tsx": { revalidate: 900, dynamicParams: true },
+  "src/app/c/[city]/events/page.tsx": { revalidate: 900, dynamicParams: true }
 };
 
 test("/, /events and the /c/[city] pages are ISR and read nothing per request", () => {
@@ -40,11 +40,11 @@ test("/, /events and the /c/[city] pages are ISR and read nothing per request", 
   assert.equal(fs.existsSync(new URL("../src/lib/serverSession.ts", import.meta.url)), false, "cookie-reading page helper is gone");
   // Pre-build list = cities with published public events.
   assert.match(code("src/lib/cityPages.ts"), /listCitiesAndEvents\(\{\}, \{ includeNonPublished: false \}\)/);
-  // City pages take the 300s catalogue entry, so their effective revalidate stays 300s.
+  // City pages take the long catalogue entry (dropped on every change), so they never wake the database.
   for (const f of ["src/components/home/HomeFeed.tsx", "src/components/events/EventsListing.tsx", "src/app/page.tsx"]) {
     assert.match(code(f), /ttl: "city"/, `${f} uses the 300s list cache`);
   }
-  assert.match(code("src/lib/publicCatalog.ts"), /CITY_PAGE_TTL_S = 300/);
+  assert.match(code("src/lib/publicCatalog.ts"), /CITY_PAGE_TTL_S = MARKET \? 86_400 : 300/);
 });
 
 test("catalogue writes revalidate every cached public page at once", () => {

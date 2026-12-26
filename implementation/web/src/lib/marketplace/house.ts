@@ -15,11 +15,11 @@ const PHOTO = "https://pay.nightlifez.com/qr/"; // served by the assistant, so p
  * Brings NIGHTLIFEZ's own weekly list (the same one WhatsApp sells from) into this site's catalogue.
  * New items appear, changed prices follow, and items that left the list stop showing. Organisers' events are not touched.
  */
-export async function syncHouseCatalogue(): Promise<{ shown: number; removed: number }> {
+export async function syncHouseCatalogue(): Promise<{ shown: number; removed: number; changed: number }> {
   const shop = getShopBridge();
-  if (!shop) return { shown: 0, removed: 0 };
+  if (!shop) return { shown: 0, removed: 0, changed: 0 };
   const items = (await shop.list()).filter((x) => !x.oid && (!x.hidden || x.city || x.test));
-  if (items.length === 0) return { shown: 0, removed: 0 }; // an empty answer is a fault, never a reason to clear the site
+  if (items.length === 0) return { shown: 0, removed: 0, changed: 0 }; // an empty answer is a fault, never a reason to clear the site
   return tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext('market:house'))");
     await ensureHouseOrg(c);
@@ -27,13 +27,16 @@ export async function syncHouseCatalogue(): Promise<{ shown: number; removed: nu
     const j = JSON.stringify(rows), R = "jsonb_to_recordset($1::jsonb) AS r(id TEXT, slug TEXT, title TEXT, cat TEXT, place TEXT, vname TEXT, city TEXT, starts TIMESTAMPTZ, ends TIMESTAMPTZ, label TEXT, art TEXT, about TEXT, price INT, stock INT, big BOOLEAN, vis TEXT)";
     await c.query(`INSERT INTO venues (slug, name, city_slug, address, headline, summary, open_status_label, timings_json, facilities_json, sections_json, organization_id, approval_status)
       SELECT 'n-' || id, vname, city, place, vname, place, '', '[]', '[]', '[]', $2, 'APPROVED' FROM ${R} ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, city_slug = EXCLUDED.city_slug, address = EXCLUDED.address, headline = EXCLUDED.headline, summary = EXCLUDED.summary`, [j, HOUSE_ORG_ID]);
-    await c.query(`INSERT INTO events (id, slug, title, category, city_slug, venue_slug, venue_name, starts_at, ends_at, date_label, artwork_url, age_limit, organizer_name, organizer_rating, organizer_tenure, summary, highlights_json, facilities_json, policies_json, lineup_json, sales_timeline_json, active_phase, accent_color, organization_id, lifecycle_status, visibility, is_featured, updated_at)
+    // Only rows that really differ are written, so the pages are refreshed only after a real change.
+    const ev = await c.query(`INSERT INTO events (id, slug, title, category, city_slug, venue_slug, venue_name, starts_at, ends_at, date_label, artwork_url, age_limit, organizer_name, organizer_rating, organizer_tenure, summary, highlights_json, facilities_json, policies_json, lineup_json, sales_timeline_json, active_phase, accent_color, organization_id, lifecycle_status, visibility, is_featured, updated_at)
       SELECT id, slug, title, cat, city, 'n-' || id, vname, starts, ends, label, art, '21+', 'NIGHTLIFEZ', 100, 'NIGHTLIFEZ', about, '[]', '[]', '["21+ only. Please carry a valid ID.","Full refund if the event is cancelled."]', '[]', '[]', 'GENERAL_SALE', '#5B3DF5', $2, 'PUBLISHED', vis, big, NOW() FROM ${R}
-      ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, title = EXCLUDED.title, category = EXCLUDED.category, city_slug = EXCLUDED.city_slug, venue_name = EXCLUDED.venue_name, starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at, date_label = EXCLUDED.date_label, artwork_url = EXCLUDED.artwork_url, summary = EXCLUDED.summary, lifecycle_status = 'PUBLISHED', visibility = EXCLUDED.visibility, is_featured = EXCLUDED.is_featured, updated_at = NOW()`, [j, HOUSE_ORG_ID]);
-    await c.query(`INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase)
-      SELECT 't-' || id, id, 'ga', 'Entry pass', 'Entry pass', price, GREATEST(stock,1), stock, 4, 'GENERAL_SALE' FROM ${R} ON CONFLICT (id) DO UPDATE SET price_inr = EXCLUDED.price_inr, total_quota = EXCLUDED.total_quota, remaining_quota = EXCLUDED.remaining_quota`, [j]);
+      ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, title = EXCLUDED.title, category = EXCLUDED.category, city_slug = EXCLUDED.city_slug, venue_name = EXCLUDED.venue_name, starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at, date_label = EXCLUDED.date_label, artwork_url = EXCLUDED.artwork_url, summary = EXCLUDED.summary, lifecycle_status = 'PUBLISHED', visibility = EXCLUDED.visibility, is_featured = EXCLUDED.is_featured, updated_at = NOW()
+      WHERE (events.slug, events.title, events.category, events.city_slug, events.venue_name, events.starts_at, events.ends_at, events.date_label, events.artwork_url, events.summary, events.lifecycle_status, events.visibility, events.is_featured) IS DISTINCT FROM (EXCLUDED.slug, EXCLUDED.title, EXCLUDED.category, EXCLUDED.city_slug, EXCLUDED.venue_name, EXCLUDED.starts_at, EXCLUDED.ends_at, EXCLUDED.date_label, EXCLUDED.artwork_url, EXCLUDED.summary, 'PUBLISHED', EXCLUDED.visibility, EXCLUDED.is_featured)`, [j, HOUSE_ORG_ID]);
+    const ti = await c.query(`INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase)
+      SELECT 't-' || id, id, 'ga', 'Entry pass', 'Entry pass', price, GREATEST(stock,1), stock, 4, 'GENERAL_SALE' FROM ${R} ON CONFLICT (id) DO UPDATE SET price_inr = EXCLUDED.price_inr, total_quota = EXCLUDED.total_quota, remaining_quota = EXCLUDED.remaining_quota
+      WHERE (ticket_tiers.price_inr, ticket_tiers.total_quota, ticket_tiers.remaining_quota) IS DISTINCT FROM (EXCLUDED.price_inr, EXCLUDED.total_quota, EXCLUDED.remaining_quota)`, [j]);
     const gone = await c.query("UPDATE events SET lifecycle_status = 'PAUSED', updated_at = NOW() WHERE organization_id = $1 AND id LIKE 'nlz-%' AND lifecycle_status = 'PUBLISHED' AND NOT (id = ANY($2::text[]))", [HOUSE_ORG_ID, ids]);
-    return { shown: rows.length, removed: gone.rowCount ?? 0 };
+    return { shown: rows.length, removed: gone.rowCount ?? 0, changed: (ev.rowCount ?? 0) + (ti.rowCount ?? 0) + (gone.rowCount ?? 0) };
   });
 }
 function row(x: ShopItem) {

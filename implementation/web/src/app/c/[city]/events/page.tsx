@@ -5,7 +5,7 @@ import { cityStaticParams, resolveCityPage } from "@/lib/cityPages";
 
 // A city's events list, one cached HTML per city (ISR, 300s, tag-invalidated). Category, date,
 // price, distance and sort are query params applied in the browser, so they never miss the cache.
-export const revalidate = 300;
+export const revalidate = 900;
 export const dynamicParams = true;
 
 export function generateStaticParams() {

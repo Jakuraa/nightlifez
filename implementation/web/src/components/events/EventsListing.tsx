@@ -4,6 +4,8 @@ import { AppHeader } from "@/components/AppHeader";
 import { ArtistCard } from "@/components/DiscoveryCards";
 import { EventGrid, EventsBrowser } from "@/components/events/EventsBrowser";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
+import { Nearest } from "@/components/home/Tonight";
+import { MARKET } from "@/lib/market";
 import { listArtists } from "@/lib/repository";
 
 /**
@@ -12,7 +14,7 @@ import { listArtists } from "@/lib/repository";
  * are applied in the browser (EventsBrowser), so the HTML is the same for every visitor.
  */
 export async function EventsListing({ city }: { city: string }) {
-  const [{ cities, events }, artists] = await Promise.all([getPublicCitiesAndEvents({ city }, { ttl: "city" }), listArtists(city)]);
+  const [{ cities, events }, artists] = await Promise.all([getPublicCitiesAndEvents({ city }, { ttl: "city" }), MARKET ? [] : listArtists(city)]);
   const activeLoc = city === "all" ? null : cities.find((c) => c.slug === city) ?? findLocationBySlug(city);
   const parentLoc = activeLoc?.parentSlug ? findLocationBySlug(activeLoc.parentSlug) : null;
 
@@ -44,9 +46,9 @@ export async function EventsListing({ city }: { city: string }) {
         ) : null}
 
         {/* Before hydration (and for crawlers) the full, unfiltered list is in the HTML. */}
-        <Suspense fallback={<EventGrid events={events} />}>
+        {MARKET && city !== "all" && events.length === 0 ? <Nearest slug={city} name={activeLoc?.name ?? city} /> : <Suspense fallback={<EventGrid events={events} />}>
           <EventsBrowser events={events} />
-        </Suspense>
+        </Suspense>}
       </main>
     </div>
   );

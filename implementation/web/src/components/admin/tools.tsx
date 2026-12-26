@@ -10,7 +10,7 @@ import { Card, Chip, Grid, ink, List, Panel, Pick, useData, Wait } from "./parts
 const CONTROL = "/api/admin/control", MARKET = "/api/market/admin";
 export interface People { customers: Customer[]; orders: OrderRow[] }
 export interface Control {
-  setting: { ai: boolean; off: string[] };
+  setting: { ai: boolean; off: string[] }; health: { name: string; quality: string } | null;
   bookings: { last4: string; code: string; event: string; when: string; place: string; qty: number; total: number; buyer: string; age: number | null; gender: string; phone: string; at: string }[];
   areas: { key: string; area: string; date: string; people: number }[];
   days: { day: string; got: number; sent: number; followUps: number; failed: number }[]; problems: { at: string; kind: string; detail: string }[];
@@ -107,6 +107,7 @@ export function WhatsApp({ c, p, reload }: { c: Control; p: People | null; reloa
   const l = c.days.slice(-14), sum = (k: "got" | "sent" | "followUps" | "failed") => l.reduce((a, x) => a + x[k], 0), st = (p?.customers ?? []).filter((x) => x.chat).reduce<Record<string, number>>((m, x) => ({ ...m, [x.stage]: (m[x.stage] ?? 0) + 1 }), {});
   return (
     <div className="space-y-4">
+      {c.health ? <p className="rounded-2xl bg-white p-4 text-sm"><Chip tone={c.health.quality === "GREEN" ? "good" : c.health.quality === "YELLOW" ? "wait" : c.health.quality === "RED" ? "bad" : ""}>{c.health.quality === "GREEN" ? "Number is healthy" : c.health.quality === "YELLOW" ? "Number needs care" : c.health.quality === "RED" ? "Number is in danger" : "Number: no rating yet"}</Chip> <span className="ml-1">Meta shows your WhatsApp as <b>{c.health.name}</b>.{c.health.quality === "GREEN" ? "" : " Send fewer messages people did not ask for."}</span></p> : null}
       <Card title={c.setting.ai ? "The AI answers customers" : "The AI is switched off"} note={c.setting.ai ? "It answers ad and website customers day and night." : "Customers get no answer, no payment picture and no pass from the bot. Please answer them yourself."} action={<Chip tone={c.setting.ai ? "good" : "bad"}>{c.setting.ai ? "On" : "Off"}</Chip>}><div className="max-w-xs"><Do quiet={c.setting.ai} run={async () => { if (c.setting.ai && !window.confirm("Switch the AI off for all customers? Payments and passes from the bot stop too.")) return; await call(CONTROL, { action: "ai", on: c.setting.ai ? "no" : "yes" }); await reload(); }}>{c.setting.ai ? "Switch the AI off" : "Switch the AI on"}</Do></div></Card>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Tile label="Messages from customers" value={num(sum("got"))} sub="last 14 days" /><Tile label="Messages from us" value={num(sum("sent"))} /><Tile label="Reminders sent" value={num(sum("followUps"))} /><Tile label="Failed" value={num(sum("failed"))} sub={pct(sum("failed"), sum("sent") + sum("failed"))} /></div>
       <Grid>

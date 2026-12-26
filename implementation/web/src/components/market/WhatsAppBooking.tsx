@@ -8,7 +8,9 @@ import { inputCls, rs } from "./ui";
 const PHONE = (raw: string) => { const d = raw.replace(/\D/g, ""); return /^(0|91|0091)?[6-9]\d{9}$/.test(d) || (/^(\+|00)/.test(raw.trim()) && !/^(00)?91/.test(d) && d.length > 7 && d.length < 16); };
 
 /** Night, passes, then name / age / number / gender, then WhatsApp with the payment. `plain` leaves out the title (event page). */
-export function WhatsAppBooking({ item, plain }: { item: ShopItem; plain?: boolean }) {
+export function WhatsAppBooking({ item: first, plain }: { item: ShopItem; plain?: boolean }) {
+  // The page can be some minutes old. The newest nights and prices are read when the form opens, so nobody meets a surprise at the end.
+  const [item, setItem] = useState(first);
   const [night, setNight] = useState(item.nights?.find((n) => n.left > 0)?.id ?? item.nights?.[0]?.id ?? ""), [qty, setQty] = useState(item.fix || 1), [form, setForm] = useState(false);
   const [tel, setTel] = useState(""), [known, setKnown] = useState(false), [done, setDone] = useState<{ end: string; url: string } | null>(null);
   const [name, setName] = useState(""), [age, setAge] = useState(""), [gender, setGender] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
@@ -18,7 +20,13 @@ export function WhatsAppBooking({ item, plain }: { item: ShopItem; plain?: boole
   const nameBox = useRef<HTMLInputElement>(null);
   const reach = (f?: string) => { if (f && !typed.current.has(f)) { typed.current.add(f); track("field", page, f); } };
   const touch = (e: React.FocusEvent<HTMLFormElement>) => { reach((e.target as HTMLElement).dataset.f); };
-  const openForm = () => { setForm(true); track("form", `/events/${item.slug}`); };
+  const renew = async (): Promise<boolean> => {
+    try {
+      const r = await fetch(`/api/market/order?slug=${encodeURIComponent(first.slug)}`, { cache: "no-store" }); if (!r.ok) return false; const x = (await r.json()) as ShopItem | null; if (!x?.slug) return false;
+      setItem(x); if (x.nights) setNight((n) => (x.nights!.some((y) => y.id === n && y.left > 0) ? n : x.nights!.find((y) => y.left > 0)?.id ?? "")); return true;
+    } catch { return false; }
+  };
+  const openForm = () => { setForm(true); track("form", `/events/${item.slug}`); void renew(); };
   const n = useMemo(() => item.nights?.find((x) => x.id === night), [item, night]);
   const left = n?.left ?? item.left ?? 0, max = Math.min(4, left), passes = item.fix || Math.min(qty, Math.max(1, max)), total = item.fix ? item.price : (n?.p ?? item.price) * passes, ask = n ? n.ask : item.ask;
   async function book(e: React.FormEvent) {
@@ -33,7 +41,7 @@ export function WhatsAppBooking({ item, plain }: { item: ShopItem; plain?: boole
     try {
       const r = await fetch("/api/market/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: item.slug, night: night || null, qty: passes, total, buyer: name.trim(), age: Number(age), gender, tel: known ? "" : tel, chat: chatKey(), src: source(), v: visitor().me ? "" : visitor().v }) });
       const o = (await r.json()) as { url?: string; error?: string; reload?: boolean; sent?: boolean; end?: string };
-      if (!o.url) { ask4("shop", o.error ?? "Almost there. Tap once more 🙂"); if (o.reload) setTimeout(() => location.reload(), 1800); return; }
+      if (!o.url) { ask4("shop", o.error ?? "Almost there. Tap once more 🙂"); if (o.reload && !(await renew())) setTimeout(() => location.reload(), 1800); return; }
       if (o.sent) return setDone({ end: o.end ?? "", url: o.url }); // the payment is already in their WhatsApp chat
       track("wa"); window.location.href = o.url;
     } catch { setErr("The internet took a small break. Tap once more 🙂"); } finally { setBusy(false); }

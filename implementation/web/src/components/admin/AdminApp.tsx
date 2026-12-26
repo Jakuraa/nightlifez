@@ -3,6 +3,9 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import type { AdsView } from "@/lib/admin/ads";
+import type { InstagramView } from "@/lib/admin/instagram";
+import type { Results as ResultsData } from "@/lib/admin/results";
+import type { Viewer } from "@/lib/admin/access";
 import type { Insights, Period } from "@/lib/insights/service";
 import { resetClientSession } from "@/lib/clientSession";
 import { day, LoginBox, rs } from "@/components/market/ui";
@@ -13,68 +16,73 @@ import { Customers, Events, Money, Orders, Organisers, Requests, WhatsApp, type 
 import type { Overview } from "./system";
 
 const Team = dynamic(() => import("./system").then((m) => m.Team), { loading: () => <Wait state="load" reload={async () => {}} /> });
+const Results = dynamic(() => import("./growth").then((m) => m.Results), { loading: () => <Wait state="load" reload={async () => {}} /> });
+const Instagram = dynamic(() => import("./growth").then((m) => m.Instagram), { loading: () => <Wait state="load" reload={async () => {}} /> });
+const Share = dynamic(() => import("./growth").then((m) => m.Share), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Settings = dynamic(() => import("./system").then((m) => m.Settings), { loading: () => <Wait state="load" reload={async () => {}} /> });
 
-const TABS = [["home", "Home", "M3 11l9-8 9 8v10h-6v-6H9v6H3z"], ["behaviour", "Behaviour", "M4 20V10m6 10V4m6 16v-7m4 7H2"], ["ads", "Ads", "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3"], ["customers", "Customers", "M9 11a4 4 0 100-8 4 4 0 000 8zm-7 9c0-4 3-6 7-6s7 2 7 6m1-9a3 3 0 100-6m5 15c0-3-2-5-4-5.500"], ["events", "Events", "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4"], ["orders", "Orders", "M4 7h16v4a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 7v11"], ["money", "Money", "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8"], ["organisers", "Organisers", "M4 21V8l8-5 8 5v13M9 21v-6h6v6"], ["whatsapp", "WhatsApp", "M4 20l1.500-4A8 8 0 1112 20a8 8 0 01-4-1z"], ["team", "Team", "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"], ["settings", "Settings", "M4 7h10m4 0h2M4 17h2m4 0h10M16 5v4M8 15v4"]] as const;
+const TABS = [["home", "Home", "M3 11l9-8 9 8v10h-6v-6H9v6H3z"], ["results", "Results", "M4 19h16M6 16v-5m4 5V7m4 9v-7m4 7V4"], ["behaviour", "Behaviour", "M4 20V10m6 10V4m6 16v-7m4 7H2"], ["ads", "Ads", "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3"], ["instagram", "Instagram", "M4 8a4 4 0 014-4h8a4 4 0 014 4v8a4 4 0 01-4 4H8a4 4 0 01-4-4zM12 9a3 3 0 100 6 3 3 0 000-6zM16.500 7.500h.01"], ["customers", "Customers", "M9 11a4 4 0 100-8 4 4 0 000 8zm-7 9c0-4 3-6 7-6s7 2 7 6m1-9a3 3 0 100-6m5 15c0-3-2-5-4-5.500"], ["events", "Events", "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4"], ["orders", "Orders", "M4 7h16v4a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 7v11"], ["money", "Money", "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8"], ["organisers", "Organisers", "M4 21V8l8-5 8 5v13M9 21v-6h6v6"], ["whatsapp", "WhatsApp", "M4 20l1.500-4A8 8 0 1112 20a8 8 0 01-4-1z"], ["team", "Team", "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"], ["settings", "Settings", "M4 7h10m4 0h2M4 17h2m4 0h10M16 5v4M8 15v4"]] as const;
 type Tab = (typeof TABS)[number][0];
-const MAIN: Tab[] = ["home", "behaviour", "ads", "customers"], READ: Tab[] = ["home", "behaviour", "ads"], TIMED: Tab[] = ["home", "behaviour", "ads", "events"];
+const MAIN: Tab[] = ["home", "behaviour", "ads", "customers"], TIMED: Tab[] = ["home", "results", "behaviour", "ads", "instagram", "events"];
 const PERIODS: [Period, string][] = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"], ["month", "30 days"]];
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 
 /** One place for the owner. With a private numbers link (statsKey) only the numbers open, never customers or money. */
 /** One line on top of every page: what it is for. */
 const HELP: Record<Tab, string> = {
-  home: "Today at a glance. The red line in the funnel is where most people leave.", behaviour: "What visitors do on the website, and where they stop.", ads: "What each ad costs and what it brings. Judge an ad by Book taps and sales, not by views.",
+  home: "Today at a glance. The red line in the funnel is where most people leave.", results: "Money in, money out, and what each visitor costs.", instagram: "How many people see your page, and how many come to the website.", behaviour: "What visitors do on the website, and where they stop.", ads: "What each ad costs and what it brings. Judge an ad by Book taps and sales, not by views.",
   customers: "Everybody who wrote to us or filled the form. Tap a name to read and answer.", events: "How many people see each event. Tap an event to open it or stop its sale.", orders: "Every booking. Green means the money is paid.", money: "Money in, your fee, and what you owe organisers.",
-  organisers: "Check papers, approve or stop an organiser.", whatsapp: "The AI, the messages and the bookings waiting for you.", team: "Who can open this page, and what they can do.", settings: "Activity log, support, website and cities.",
+  organisers: "Check papers, approve or stop an organiser.", whatsapp: "The AI, the messages and the bookings waiting for you.", team: "Share the numbers with investors and your team, or give somebody a login.", settings: "Activity log, support, website and cities.",
 };
 export function AdminApp({ statsKey }: { statsKey?: string }) {
-  const tabs = statsKey ? TABS.filter((t) => READ.includes(t[0])) : TABS;
   const [tab, setTab] = useState<Tab>("home"), [period, setPeriod] = useState<Period>("today"), [more, setMore] = useState(false);
+  const ins = useData<Insights & { viewer: Viewer }>(`/api/admin/insights?period=${period}`, statsKey, 60_000), who = ins.data?.viewer, tabs = who ? TABS.filter((t) => who.tabs.includes(t[0])) : statsKey ? TABS.slice(0, 1) : TABS;
   const go = useCallback((t: string) => { if (location.hash.slice(1) !== t) location.hash = t; setMore(false); window.scrollTo(0, 0); }, []);
   useEffect(() => { const read = () => { const h = location.hash.slice(1) as Tab; setTab(tabs.some((t) => t[0] === h) ? h : "home"); }; read(); addEventListener("hashchange", read); return () => removeEventListener("hashchange", read); }, [tabs.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const need = (...t: Tab[]) => t.includes(tab), full = !statsKey;
-  const ins = useData<Insights>(`/api/admin/insights?period=${period}`, statsKey, 60_000), ready = ins.state === "ok";
-  const ads = useData<AdsView>(ready && need("home", "ads") ? `/api/admin/ads?period=${period}` : null, statsKey, 600_000);
+  const can = (t: Tab) => Boolean(who?.tabs.includes(t)), need = (...t: Tab[]) => t.includes(tab) && can(tab), full = !statsKey, ready = ins.state === "ok", boss = who?.kind === "admin";
+  const ads = useData<AdsView>(ready && need("home", "ads") && can("ads") ? `/api/admin/ads?period=${period}` : null, statsKey, 600_000);
+  const money = useData<ResultsData>(ready && need("results") ? `/api/admin/results?period=${period}` : null, statsKey, 600_000), insta = useData<InstagramView>(ready && need("instagram") ? `/api/admin/instagram?period=${period}` : null, statsKey, 600_000);
   const people = useData<People>(ready && full && need("customers", "orders", "whatsapp") ? "/api/admin/customers" : null, undefined, 60_000);
-  const ctl = useData<Control>(ready && full && need("home", "events", "whatsapp") ? "/api/admin/control" : null, undefined, 60_000);
-  const market = useData<Market>(ready && full && need("home", "events", "money", "organisers") ? "/api/market/admin" : null);
+  const ctl = useData<Control>(ready && full && can("whatsapp") && need("home", "events", "whatsapp") ? "/api/admin/control" : null, undefined, 60_000);
+  const market = useData<Market>(ready && full && can("money") && need("home", "events", "money", "organisers") ? "/api/market/admin" : null);
   const old = useData<Overview>(ready && full && need("team", "settings") ? "/api/admin/overview" : null);
   const d = ins.data, m = market.data, c = ctl.data, waitOrg = m?.organisers.filter((o) => o.status === "PENDING" && o.has_details).length ?? 0, ask = (c?.bookings.length ?? 0) + (c?.areas.length ?? 0);
   const badge: Partial<Record<Tab, number>> = { organisers: waitOrg, whatsapp: ask }, title = TABS.find((t) => t[0] === tab)![1];
   const out = async () => { resetClientSession(); await fetch("/api/auth/signout", { method: "POST" }).catch(() => {}); location.href = "/"; };
-  if (ins.state === "login" || ins.state === "closed") return <main className="mx-auto min-h-screen max-w-md px-4 pt-16"><LoginBox who={statsKey ? "This private link is not valid. Log in from the owner's phone." : ins.state === "closed" ? "This account is not a super admin. Log in from the owner's phone." : "Send LOGIN from the owner's phone."} /></main>;
+  if (ins.state === "login" || ins.state === "closed") return <main className="mx-auto min-h-screen max-w-md px-4 pt-16"><LoginBox who={statsKey ? "This private link is closed or not complete. Ask NIGHTLIFEZ for a new one." : ins.state === "closed" ? "This account has no access yet. Ask the super admin, or log in from the owner's phone." : "Send LOGIN from the owner's phone."} /></main>;
   const link = (t: (typeof TABS)[number], phone = false) => <button key={t[0]} type="button" aria-current={tab === t[0] ? "page" : undefined} onClick={() => go(t[0])} className={phone ? `flex min-h-12 items-center gap-3 rounded-2xl border px-4 text-left font-bold ${tab === t[0] ? "border-[#5b3df5] bg-[#f5f3ff]" : "border-[#e4e6f0]"}` : `flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-bold ${tab === t[0] ? "bg-[#5b3df5] text-white" : "text-white/75 hover:bg-white/10 hover:text-white"}`}><Icon d={t[2]} />{t[1]}{badge[t[0]] ? <span className="ml-auto rounded-full bg-[#e0662f] px-2 text-xs leading-5 text-white">{badge[t[0]]}</span> : null}</button>;
 
   return (
     <div className="min-h-screen bg-[#f6f7fb] text-[#111319] lg:pl-56">
       <style dangerouslySetInnerHTML={{ __html: "[data-testid=site-footer]{display:none!important}body>div.flex-1{padding-bottom:0!important}" }} />
-      <aside className="fixed inset-y-0 left-0 z-50 hidden w-56 flex-col gap-1 overflow-y-auto bg-[#111319] p-3 lg:flex"><a href="/" className="mb-3 flex items-center gap-2.5 px-2 pt-2 text-white"><img src="/brand/nightlifez-globe.png" alt="" className="size-8 rounded-lg" /><span><b className="block leading-tight">NIGHTLIFEZ</b><span className="text-xs text-white/60">{statsKey ? "Numbers" : "Super admin"}</span></span></a><nav aria-label="Admin" className="space-y-0.5">{tabs.map((t) => link(t))}</nav>{full ? <button type="button" onClick={() => void out()} className="mt-auto min-h-11 rounded-xl px-3 text-left text-sm font-bold text-white/60 hover:text-white">Log out</button> : null}</aside>
+      <aside className="fixed inset-y-0 left-0 z-50 hidden w-56 flex-col gap-1 overflow-y-auto bg-[#111319] p-3 lg:flex"><a href="/" className="mb-3 flex items-center gap-2.5 px-2 pt-2 text-white"><img src="/brand/nightlifez-globe.png" alt="" className="size-8 rounded-lg" /><span><b className="block leading-tight">NIGHTLIFEZ</b><span className="text-xs text-white/60">{who?.kind === "investor" ? "Investor view" : who?.kind === "team" ? "Team view" : statsKey ? "Numbers" : who?.kind === "staff" ? "Team" : "Super admin"}</span></span></a><nav aria-label="Admin" className="space-y-0.5">{tabs.map((t) => link(t))}</nav>{full ? <button type="button" onClick={() => void out()} className="mt-auto min-h-11 rounded-xl px-3 text-left text-sm font-bold text-white/60 hover:text-white">Log out</button> : null}</aside>
       <header className="sticky top-0 z-40 border-b border-[#e4e6f0] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 lg:px-6"><h1 className="text-lg font-extrabold tracking-tight">{title}</h1><span className={`text-xs ${ink}`} role="status">{d ? <><b className={d.online ? "text-[#0a7a43]" : ""}>● {num(d.online)} online</b><span className="hidden sm:inline"> · {day(d.updated)}</span></> : ""}</span>{TIMED.includes(tab) ? <div className="ml-auto flex w-full gap-1 sm:w-auto" role="group" aria-label="Time">{PERIODS.map(([k, n]) => <button key={k} type="button" aria-pressed={period === k} onClick={() => setPeriod(k)} className={`min-h-10 flex-1 whitespace-nowrap rounded-full px-3 text-sm font-bold sm:flex-none ${period === k ? "bg-[#111319] text-white" : "bg-[#f1f2f8] text-[#4a5060]"}`}>{n}</button>)}</div> : null}</div></header>
 
       <main className="mx-auto max-w-6xl px-3 pb-28 pt-4 sm:px-4 lg:px-6 lg:pb-12">
         {!d ? <Wait state={ins.state} reload={ins.reload} /> : (<div className={ins.data?.period === period ? "" : "opacity-50"}><p className={`mb-3 px-1 text-sm ${ink}`}>{HELP[tab]}</p>
-          {tab === "home" ? <Home d={d} ads={ads.data} c={c} m={m} go={go} statsKey={statsKey} reload={async () => { await ctl.reload(); }} /> : null}
-          {tab === "behaviour" ? <Behaviour d={d} statsKey={statsKey} /> : null}
+          {tab === "home" ? <Home d={d} ads={ads.data} c={c} m={m} go={(t) => { if (tabs.some((x) => x[0] === t)) go(t); }} statsKey={statsKey} people={who?.kind !== "investor"} reload={async () => { await ctl.reload(); }} /> : null}
+          {tab === "behaviour" ? <Behaviour d={d} statsKey={statsKey} people={who?.kind !== "investor"} /> : null}
           {tab === "ads" ? (ads.data ? <Ads a={ads.data} d={d} /> : <Wait state={ads.state} reload={ads.reload} />) : null}
+          {tab === "results" ? (money.data ? <Results r={money.data} d={d} edit={Boolean(boss)} reload={money.reload} /> : <Wait state={money.state} reload={money.reload} />) : null}
+          {tab === "instagram" ? (insta.data ? <Instagram g={insta.data} /> : <Wait state={insta.state} reload={insta.reload} />) : null}
           {tab === "customers" ? (people.data ? <Customers p={people.data} reload={people.reload} /> : <Wait state={people.state} reload={people.reload} />) : null}
           {tab === "orders" ? (people.data ? <Orders p={people.data} /> : <Wait state={people.state} reload={people.reload} />) : null}
           {tab === "events" ? <Events d={d} c={c} m={m} reload={ctl.reload} reloadMarket={market.reload} /> : null}
           {tab === "money" ? (m ? <Money d={m} reload={market.reload} /> : <Wait state={market.state} reload={market.reload} />) : null}
           {tab === "organisers" ? (m ? <Organisers d={m} reload={market.reload} /> : <Wait state={market.state} reload={market.reload} />) : null}
           {tab === "whatsapp" ? (c ? <WhatsApp c={c} p={people.data} reload={ctl.reload} /> : <Wait state={ctl.state} reload={ctl.reload} />) : null}
-          {tab === "team" ? (old.data ? <Team o={old.data} reload={old.reload} /> : <Wait state={old.state} reload={old.reload} />) : null}
+          {tab === "team" ? (old.data ? <div className="space-y-4"><Share /><Team o={old.data} reload={old.reload} /></div> : <Wait state={old.state} reload={old.reload} />) : null}
           {tab === "settings" ? (old.data ? <Settings o={old.data} reload={old.reload} /> : <Wait state={old.state} reload={old.reload} />) : null}
         </div>)}
       </main>
 
-      <nav aria-label="Admin" className="fixed inset-x-0 bottom-0 z-[60] flex border-t border-[#e4e6f0] bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">{tabs.filter((t) => MAIN.includes(t[0])).map((t) => <button key={t[0]} type="button" aria-current={tab === t[0] ? "page" : undefined} onClick={() => go(t[0])} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${tab === t[0] ? "text-[#5b3df5]" : ink}`}><Icon d={t[2]} />{t[1]}</button>)}{full ? <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${more || !MAIN.includes(tab) ? "text-[#5b3df5]" : ink}`}><Icon d="M4 7h16M4 12h16M4 17h16" />More{waitOrg + ask ? <span className="absolute right-[22%] top-2 size-2 rounded-full bg-[#e0662f]" /> : null}</button> : null}</nav>
+      <nav aria-label="Admin" className="fixed inset-x-0 bottom-0 z-[60] flex border-t border-[#e4e6f0] bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">{(tabs.length > 5 ? tabs.filter((t) => MAIN.includes(t[0])) : tabs).map((t) => <button key={t[0]} type="button" aria-current={tab === t[0] ? "page" : undefined} onClick={() => go(t[0])} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${tab === t[0] ? "text-[#5b3df5]" : ink}`}><Icon d={t[2]} />{t[1]}</button>)}{tabs.length > 5 ? <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${more || !MAIN.includes(tab) ? "text-[#5b3df5]" : ink}`}><Icon d="M4 7h16M4 12h16M4 17h16" />More{waitOrg + ask ? <span className="absolute right-[22%] top-2 size-2 rounded-full bg-[#e0662f]" /> : null}</button> : null}</nav>
       {more ? <div className="fixed inset-0 z-[55] flex items-end bg-black/45 lg:hidden" onClick={() => setMore(false)}><div className="grid w-full grid-cols-2 gap-2 rounded-t-3xl bg-white p-4 pb-24" onClick={(e) => e.stopPropagation()}>{tabs.filter((t) => !MAIN.includes(t[0])).map((t) => link(t, true))}<button type="button" onClick={() => void out()} className={`min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold ${ink}`}>Log out</button></div></div> : null}
     </div>
   );
 }
 
-function Home({ d, ads, c, m, go, statsKey, reload }: { d: Insights; ads: AdsView | null; c: Control | null; m: Market | null; go: (t: string) => void; statsKey?: string; reload: () => Promise<void> }) {
+function Home({ d, ads, c, m, go, statsKey, people, reload }: { people: boolean; d: Insights; ads: AdsView | null; c: Control | null; m: Market | null; go: (t: string) => void; statsKey?: string; reload: () => Promise<void> }) {
   const s = d.steps, b = d.before, sales = d.events.reduce((a, e) => a + e.sales, 0), sold = d.events.reduce((a, e) => a + e.paid, 0), wait = m?.organisers.filter((o) => o.status === "PENDING" && o.has_details).length ?? 0, check = m?.money.orders.filter((o) => o.stage === "CHECKING").length ?? 0, refund = m?.money.orders.filter((o) => o.stage === "REFUND DUE").length ?? 0, failed = c?.days.at(-1)?.failed ?? 0, asks = (c?.bookings.length ?? 0) + (c?.areas.length ?? 0);
   const todo = ([[wait, wait === 1 ? "organiser waits for approval" : "organisers wait for approval", "organisers"], [check, `paid ${check === 1 ? "order" : "orders"} to check with your bank`, "money"], [refund, refund === 1 ? "buyer waits for a refund" : "buyers wait for a refund", "money"], [failed, `WhatsApp ${failed === 1 ? "message" : "messages"} failed today`, "whatsapp"]] as const).filter(([n]) => n);
   return (
@@ -90,7 +98,7 @@ function Home({ d, ads, c, m, go, statsKey, reload }: { d: Insights; ads: AdsVie
         <Card title="What the numbers say"><Findings list={findings(d, ads)} go={go} /></Card>
         <TimeCard d={d} />
         <FunnelCard d={d} />
-        <Card title="Latest visitors"><Visitors d={d} statsKey={statsKey} step={5} plain /></Card>
+        {people ? <Card title="Latest visitors"><Visitors d={d} statsKey={statsKey} step={5} plain /></Card> : null}
       </Grid>
       {d.notes.length && !statsKey ? <Card title="Messages for you" note="Paid bookings, requests and refunds of the last 7 days."><Notes d={d} /></Card> : null}
     </div>

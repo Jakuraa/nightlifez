@@ -15,7 +15,7 @@ import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 // Cached for every visitor (ISR): no cookies, headers or query string are read here. The
 // visitor's ref / utm_* reach /book through <BookLink> in the browser. Live stock and price are
 // rechecked on /book and by the quote API, never taken from this page.
-export const revalidate = 60;
+export const revalidate = 900;
 export const dynamicParams = true;
 
 /** Nothing is pre-built at deploy; each event renders on its first visit, then is cached. */

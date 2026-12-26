@@ -17,11 +17,19 @@ import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 import type { City, EventQueryInput, PulseEvent } from "@nightlifez/shared";
 import { HOUSE_ORG_ID, isMarketplaceMode } from "./marketplace/config.ts";
 import { getShopBridge, type ShopItem } from "./marketplace/bridge.ts";
+import { MARKET } from "./market.ts";
 import { buyerPrice } from "./marketplace/fee.ts";
 import { getEventDetail, listAllLocations, listCitiesAndEvents } from "./repository.ts";
 
 export const PUBLIC_CATALOG_TAG = "public-catalog";
-export const PUBLIC_CATALOG_TTL_S = 60;
+/**
+ * Database reads. The database sleeps when nobody asks it, and its free plan counts the hours it is awake, so pages must
+ * not wake it. These entries live a day; every change drops them at once (invalidatePublicCatalog), and the hourly job
+ * reads them again while the database is awake anyway (warmPublicCatalog). Pages themselves refresh every 15 minutes.
+ */
+export const PUBLIC_CATALOG_TTL_S = MARKET ? 86_400 : 60;
+/** The shop list comes from the WhatsApp assistant, not from the database. */
+const SHOP_TTL_S = MARKET ? 300 : 60;
 /** CDN cache for public JSON reads: fresh for 60s, then served stale while one refresh runs. */
 export const PUBLIC_CDN_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=300";
 const CITY_DIRECTORY_TTL_MS = 5 * 60 * 1000;
@@ -52,7 +60,7 @@ const cachedDetail = unstable_cache(
 const cachedShopItem = unstable_cache(
   async (slug: string): Promise<ShopItem | null> => (await getShopBridge()?.list())?.find((x) => x.slug === slug) ?? null,
   ["public-shop-item-v1"],
-  { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
+  { revalidate: SHOP_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
 );
 /** Nights, places and prices of one event from the one list. Checked again when the buyer books. */
 export const getPublicShopItem = (slug: string): Promise<ShopItem | null> => cachedShopItem(slug).catch(() => null);
@@ -69,7 +77,7 @@ function queryKey(query: EventQueryInput): string {
  * lowest of its own and its cached reads', so these pages need their own 300s entry; edits still
  * reach them at once through the tag and invalidatePublicCatalog's revalidatePath.
  */
-export const CITY_PAGE_TTL_S = 300;
+export const CITY_PAGE_TTL_S = MARKET ? 86_400 : 300;
 const cachedCityList = unstable_cache(
   publicList,
   ["public-cities-and-events-city-pages-v1"],
@@ -128,4 +136,12 @@ export function invalidatePublicCatalog(): void {
   } catch {
     // Outside a request scope (tests, scripts): the TTL still bounds staleness.
   }
+}
+
+/** Reads the pages' data once after a change, so visitors never have to wake the database for it. */
+export async function warmPublicCatalog(): Promise<number> {
+  const { events } = await getPublicCitiesAndEvents({ city: "all" }, { ttl: "city" }), slugs = events.map((e) => e.slug);
+  await Promise.all([getPublicCitiesAndEvents({}), getPublicCitiesAndEvents({}, { ttl: "city" }), ...[...new Set(events.map((e) => e.citySlug))].map((city) => getPublicCitiesAndEvents({ city }, { ttl: "city" }))]);
+  for (let i = 0; i < slugs.length; i += 8) await Promise.all(slugs.slice(i, i + 8).map((s) => getPublicEventDetail(s).catch(() => null)));
+  return slugs.length;
 }

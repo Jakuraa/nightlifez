@@ -37,11 +37,12 @@ export async function GET(request: Request) {
   });
   const market = isMarketplaceMode()
     ? await (async () => {
-        const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue }, { invalidatePublicCatalog }] = await Promise.all([
+        const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue }, { invalidatePublicCatalog, warmPublicCatalog }] = await Promise.all([
           import("@/lib/marketplace/orders"), import("@/lib/marketplace/events"), import("@/lib/marketplace/house"), import("@/lib/publicCatalog")]);
         const r = { orders: await syncPaidOrders(), organiserEvents: await publishOrganiserEvents(), own: await syncHouseCatalogue() };
+        if (!r.own.changed && !r.orders) return { ...r, pages: 0 };
         invalidatePublicCatalog();
-        return r;
+        return { ...r, pages: await warmPublicCatalog().catch(() => -1) };
       })().catch((err) => {
         console.error("[market] sweep failed", err instanceof Error ? err.message : err);
         return null;

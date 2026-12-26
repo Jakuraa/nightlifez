@@ -17,11 +17,11 @@ const PAGES: Record<string, string> = {
 };
 
 for (const [file, param] of Object.entries(PAGES)) {
-  test(`${file} is ISR (revalidate 60, on-demand params) with no per-request reads`, () => {
+  test(`${file} is ISR (on-demand params) with no per-request reads`, () => {
     const c = code(file);
     assert.doesNotMatch(c, /force-dynamic|force-no-store|revalidate = 0\b/);
     assert.doesNotMatch(c, /searchParams|\bcookies\(|\bheaders\(|getSession|serverSession|draftMode\(/);
-    assert.match(c, /export const revalidate = 60;/);
+    assert.match(c, file.includes("/events/") ? /export const revalidate = 900;/ : /export const revalidate = 60;/);
     assert.match(c, /export const dynamicParams = true;/);
     assert.match(c, new RegExp(`export function generateStaticParams\\(\\): \\{ ${param}: string \\}\\[\\] \\{\\n\\s*return \\[\\];`));
   });

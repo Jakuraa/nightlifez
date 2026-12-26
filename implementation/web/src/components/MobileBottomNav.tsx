@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cityEventsHref, cityFromPath, cityHomeHref } from "@/lib/cityRoutes";
 
-const PARTNER_OR_ADMIN_PREFIXES = ["/organiser", "/promoter", "/creator", "/venue-portal", "/staff", "/admin", "/stats"];
+const PARTNER_OR_ADMIN_PREFIXES = ["/organiser", "/promoter", "/creator", "/venue-portal", "/staff", "/admin", "/stats", "/share"];
 
 import { MARKET } from "@/lib/market";
 
