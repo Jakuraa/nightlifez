@@ -8,7 +8,7 @@ import { getPublicStorefront } from "@/lib/sellerGuestService";
 
 // Cached for every visitor (ISR, like the event page): no cookies, headers or query string are
 // read here. Dropped on any catalogue write by invalidatePublicCatalog().
-export const revalidate = 60;
+export const revalidate = 3600;
 export const dynamicParams = true;
 
 /** Nothing is pre-built at deploy; each organiser storefront page renders on its first visit, then is cached. */

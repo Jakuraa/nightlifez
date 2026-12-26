@@ -49,7 +49,10 @@ export function Panel({ title, close, children }: { title: ReactNode; close: () 
 }
 
 export type State = "load" | "login" | "closed" | "ok" | "error";
-/** Reads one address, keeps the last answer on screen while it reads again. */
+/** When somebody last touched the page. An admin page left open must not keep the database awake. */
+let touched = Date.now(); const REST = 5 * 60_000;
+if (typeof window !== "undefined") for (const e of ["pointerdown", "keydown", "scroll", "pointermove"]) window.addEventListener(e, () => { const rested = Date.now() - touched > REST; touched = Date.now(); if (rested) window.dispatchEvent(new Event("nz-awake")); }, { passive: true });
+/** Reads one address, keeps the last answer on screen while it reads again. Rests after 5 minutes without a touch, and reads at once when somebody is back. */
 export function useData<T>(url: string | null, key?: string, every?: number): { data: T | null; state: State; reload: () => Promise<void> } {
   const [data, setData] = useState<T | null>(null), [state, setState] = useState<State>("load"), live = useRef(url);
   const reload = useCallback(async () => {
@@ -61,7 +64,7 @@ export function useData<T>(url: string | null, key?: string, every?: number): { 
       const j = (await r.json()) as T; if (live.current !== url) return; setData(j); setState("ok");
     } catch { if (live.current === url) setState((s) => (s === "ok" ? s : "error")); }
   }, [url, key]);
-  useEffect(() => { live.current = url; void reload(); if (!every) return; const t = setInterval(() => { if (!document.hidden) void reload(); }, every); return () => clearInterval(t); }, [url, reload, every]);
+  useEffect(() => { live.current = url; void reload(); if (!every) return; const back = () => void reload(), t = setInterval(() => { if (!document.hidden && Date.now() - touched < REST) void reload(); }, every); window.addEventListener("nz-awake", back); return () => { clearInterval(t); window.removeEventListener("nz-awake", back); }; }, [url, reload, every]);
   return { data, state, reload };
 }
 export function Wait({ state, reload }: { state: State; reload: () => Promise<void> }) {
