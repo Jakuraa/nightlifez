@@ -88,8 +88,10 @@ export function getPublicCitiesAndEvents(query: EventQueryInput = {}, opts: { tt
   return opts.ttl === "city" ? cachedCityList(queryKey(query)) : cachedList(queryKey(query));
 }
 
-export function getPublicEventDetail(slug: string) {
-  return cachedDetail(slug);
+export async function getPublicEventDetail(slug: string) {
+  const d = await cachedDetail(slug);
+  if (d || !MARKET || !(await getPublicShopItem(slug))) return d;
+  return getEventDetail(slug).then((x) => (x ? { ...x, event: withFee(x.event) } : x)); // on sale, but "not found" was kept from before it was added
 }
 
 let cityDirectory: { at: number; value: Promise<City[]> } | null = null;

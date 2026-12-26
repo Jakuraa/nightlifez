@@ -14,6 +14,7 @@ export function MyPass() {
         <h1 className="text-2xl font-extrabold tracking-tight">My pass</h1>
         <Box title="Your pass is in WhatsApp" note="We send it in the same chat right after you pay. It has your name, the place, the time and the entry code."><a className={wa} href={CHAT}>Open my WhatsApp chat</a></Box>
         <Box title="Paid, but no pass yet?"><p className="text-sm text-[#3b4050]">Send the payment screenshot in the same chat. We check it and send your pass there.</p></Box>
+        <p className="text-center text-sm"><a className="inline-flex min-h-12 items-center font-bold text-[#5b3df5]" href="https://www.instagram.com/nightlifez_ai/" target="_blank" rel="noopener">Follow @nightlifez_ai on Instagram</a></p>
         <p className="text-center text-sm"><a className="font-bold text-[#5b3df5]" href="/policies/refunds">Refunds</a></p>
       </main>
     </div>

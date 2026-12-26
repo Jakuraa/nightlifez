@@ -50,7 +50,8 @@ export function MarketEvent({ event, address, item, cities, twins }: { event: Pu
           </section> : null}
           <section className={card}><h2 className="text-lg font-extrabold">People ask us</h2><div className="mt-2 divide-y divide-[#eef0f5]">{asked.map(([q, a], i) => <details key={q} open={i === 0} className="group py-1"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 font-bold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-[#5b3df5] transition-transform group-open:rotate-45">+</span></summary><p className="pb-3 leading-relaxed text-[#3b4050]">{a}</p></details>)}</div></section>
           <section className={card}><h2 className="text-lg font-extrabold">About</h2><p className="mt-2 leading-relaxed text-[#3b4050]">{event.summary}</p>
-            <dl className="mt-4 divide-y divide-[#eef0f5] border-t border-[#eef0f5] text-sm">{facts.map(([k, v]) => <div key={k} className="grid grid-cols-[4.5rem_1fr] gap-3 py-3"><dt className="font-bold text-[#5e6473]">{k}</dt><dd>{v}</dd></div>)}</dl></section>
+            <dl className="mt-4 divide-y divide-[#eef0f5] border-t border-[#eef0f5] text-sm">{facts.map(([k, v]) => <div key={k} className="grid grid-cols-[4.5rem_1fr] gap-3 py-3"><dt className="font-bold text-[#5e6473]">{k}</dt><dd>{v}</dd></div>)}</dl>
+            <a href="https://www.instagram.com/nightlifez_ai/" target="_blank" rel="noopener" className="mt-1 flex min-h-12 items-center font-bold text-[#5b3df5]">Follow @nightlifez_ai on Instagram</a></section>
         </div>
         <aside className="hidden lg:block"><div className="sticky top-32">{item ? <WhatsAppBooking item={item} plain /> : <Over />}</div></aside>
       </main>

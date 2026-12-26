@@ -35,7 +35,7 @@
   "observability": { "enabled": true },
   // The one shop: price, stock and orders live in the WhatsApp assistant's object "__shop".
   "durable_objects": { "bindings": [{ "name": "CHAT", "class_name": "Chat", "script_name": "nightlifez-wa-ai" }] },
-  "kv_namespaces": [{ "binding": "BOT", "id": "dbbc4a876ee44b8f8ebfb7fc478c609b" }, { "binding": "NEXT_INC_CACHE_KV", "id": "425885ba223e47a19949667d4f0465c7" }],
+  "kv_namespaces": [{ "binding": "BOT", "id": "dbbc4a876ee44b8f8ebfb7fc478c609b" }, { "binding": "NEXT_INC_CACHE_KV", "id": "425885ba223e47a19949667d4f0465c7" }, { "binding": "NEXT_TAG_CACHE_KV", "id": "425885ba223e47a19949667d4f0465c7" }],
   // scripts/cf-prod/hyperdrive.mjs replaces the placeholder with the created config's ID.
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "HYPERDRIVE_ID_PLACEHOLDER" }],
   // Non-secret settings. Every customer-facing automation switch is OFF here, so a plain

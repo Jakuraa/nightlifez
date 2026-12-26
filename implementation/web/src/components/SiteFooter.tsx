@@ -23,6 +23,9 @@ export function SiteFooter() {
           </span>
         </div>
         <nav aria-label="Footer legal and support" className="flex flex-wrap items-center gap-5 font-semibold">
+          <a href="https://www.instagram.com/nightlifez_ai/" target="_blank" rel="noopener" className="hover:text-[#111319]">
+            Instagram
+          </a>
           <Link href="/policies/support" className="hover:text-[#111319]">
             Help / Support
           </Link>
