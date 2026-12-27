@@ -49,6 +49,8 @@ try {
       ...process.env,
       NODE_ENV: "production",
       NIGHTLIFEZ_ENV: "production",
+      // next.config.ts bakes this into the browser code; without it the old home page and booking come back.
+      NIGHTLIFEZ_MARKETPLACE_MODE: "true",
       DATABASE_URL: "postgres://build:build@127.0.0.1:5544/nlz_build",
       NIGHTLIFEZ_AUTH_SECRET: "build-only-placeholder-with-32-bytes-min",
       NIGHTLIFEZ_SESSION_SECRET: "build-only-placeholder-session-32-bytes"
