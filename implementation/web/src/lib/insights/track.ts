@@ -2,6 +2,7 @@
  * Browser side of the visitor counter. Same storage keys as the light nightlifez.com, so a returning visitor stays one visitor.
  * nlzv = random visitor number + the ad they came from (7 days); nlzk = private key from a button in our WhatsApp chat (1 day).
  */
+import { sourceOf } from "./ads.ts";
 interface V { v: string; s?: string; t?: number; me?: 1; /** first day on the site */ f?: string }
 const read = <T,>(k: string): Partial<T> => { try { return JSON.parse(localStorage.getItem(k) || "{}") as Partial<T>; } catch { return {}; } };
 const save = (k: string, x: unknown) => { try { localStorage.setItem(k, JSON.stringify(x)); } catch { /* private window */ } };
@@ -22,7 +23,7 @@ export function arrive(): void {
   arrived = true;
   const v = visitor(), url = new URL(location.href), p = url.searchParams, k = p.get("k");
   if (k && /^[\w-]{16,24}$/.test(k)) { save("nlzk", { k, t: Date.now() }); p.delete("k"); history.replaceState(history.state, "", url.pathname + url.search + url.hash); }
-  const s = (p.get("utm_content") || (k ? "wa-chat" : p.get("fbclid") ? "instagram" : "")).toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
+  const s = sourceOf(p, k, document.referrer);
   if (s && !(s === "wa-chat" && v.s && Date.now() - (v.t ?? 0) < WEEK)) { v.s = s; v.t = Date.now(); }
   if (p.get("me") === "1") v.me = 1;
   v.f ??= today();

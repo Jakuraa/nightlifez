@@ -1447,7 +1447,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-27-organiser-tools-v1";
+export const SCHEMA_VERSION = "nlz-2026-12-27-organiser-pro-v2";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;

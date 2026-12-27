@@ -155,5 +155,88 @@ CREATE TABLE IF NOT EXISTS organiser_requests (
   status TEXT NOT NULL DEFAULT 'OPEN',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS sale_starts TIMESTAMPTZ;
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS sale_ends TIMESTAMPTZ;
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS min_per_order INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS after_key TEXT;
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS perks TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS extra_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS sales_end TIMESTAMPTZ;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'TICKET';
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS promo TEXT;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS off_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS answers_json JSONB;
+CREATE TABLE IF NOT EXISTS organiser_codes (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('P','R')),
+  value INTEGER NOT NULL CHECK (value >= 0),
+  max_uses INTEGER,
+  ends_at TIMESTAMPTZ,
+  types_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (event_id, code)
+);
+CREATE TABLE IF NOT EXISTS payout_requests (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  asked_inr INTEGER NOT NULL,
+  before_at TIMESTAMPTZ NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  done_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payout_requests_open ON payout_requests (organization_id) WHERE status = 'OPEN';
+ALTER TABLE market_payouts ADD COLUMN IF NOT EXISTS other_inr INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS organiser_adjustments (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  amount_inr INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  ref TEXT UNIQUE,
+  payout_id TEXT REFERENCES market_payouts(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS organiser_ads (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  paid_inr INTEGER NOT NULL CHECK (paid_inr > 0),
+  ads_inr INTEGER NOT NULL CHECK (ads_inr > 0),
+  pay_by TEXT NOT NULL CHECK (pay_by IN ('UPI','SALES')),
+  order_code TEXT,
+  setup_json JSONB NOT NULL,
+  status TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  campaign_id TEXT,
+  spend_inr NUMERIC(10,2) NOT NULL DEFAULT 0,
+  shown INTEGER NOT NULL DEFAULT 0,
+  reach INTEGER NOT NULL DEFAULT 0,
+  clicks INTEGER NOT NULL DEFAULT 0,
+  starts_at TIMESTAMPTZ NOT NULL,
+  ends_at TIMESTAMPTZ NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  checked_at TIMESTAMPTZ,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_organiser_ads_org ON organiser_ads (organization_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS organiser_spend (
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  src TEXT NOT NULL,
+  spend_inr INTEGER NOT NULL CHECK (spend_inr >= 0),
+  PRIMARY KEY (organization_id, src)
+);
+CREATE TABLE IF NOT EXISTS organiser_terms (
+  organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+  version TEXT NOT NULL,
+  agreed_by TEXT NOT NULL,
+  agreed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS market_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_bank_credits_open ON bank_credits (amount_inr, credited_on) WHERE order_code IS NULL;
 `;

@@ -13,12 +13,12 @@ async function ownEvent(orgId: string, eventId: string) {
 export async function getDoor(orgId: string, eventId: string): Promise<DoorView> {
   const e = await ownEvent(orgId, eventId), pool = await db();
   const [o, g, l] = await Promise.all([
-    pool.query("SELECT code, buyer, type_name, qty, admits, checked_in, is_test FROM market_orders WHERE event_id = $1 AND organization_id = $2 AND refund_state = 'NONE' ORDER BY LOWER(buyer), code", [eventId, orgId]),
+    pool.query("SELECT code, buyer, type_name, qty, admits, checked_in, is_test, answers_json FROM market_orders WHERE event_id = $1 AND organization_id = $2 AND refund_state = 'NONE' ORDER BY LOWER(buyer), code", [eventId, orgId]),
     pool.query("SELECT id, name, people, note, checked_in FROM organiser_guests WHERE event_id = $1 AND organization_id = $2 ORDER BY LOWER(name)", [eventId, orgId]),
     pool.query("SELECT at, guest, people, by_name FROM market_checkins WHERE event_id = $1 AND organization_id = $2 ORDER BY at DESC LIMIT 30", [eventId, orgId])
   ]);
   const guests: Guest[] = [
-    ...o.rows.map((r) => ({ ref: String(r.code), kind: "ticket" as const, name: String(r.buyer), type: String(r.type_name ?? "Entry pass"), people: r.qty * r.admits, inside: r.checked_in as number, note: r.is_test ? "Test order" : "", code: String(r.code) })),
+    ...o.rows.map((r) => ({ ref: String(r.code), kind: "ticket" as const, name: String(r.buyer), type: String(r.type_name ?? "Entry pass"), people: r.qty * r.admits, inside: r.checked_in as number, note: [r.is_test ? "Test order" : "", ...((r.answers_json ?? []) as { q: string; a: string }[]).map((a) => `${a.q}: ${a.a}`)].filter(Boolean).join(" · "), code: String(r.code) })),
     ...g.rows.map((r) => ({ ref: String(r.id), kind: "list" as const, name: String(r.name), type: "Guest list", people: r.people as number, inside: r.checked_in as number, note: String(r.note), code: "" }))
   ].sort((a, b) => a.name.localeCompare(b.name));
   return { event: { id: String(e.id), title: String(e.title), when: String(e.date_label), place: String(e.venue_name), status: String(e.lifecycle_status) }, guests, people: guests.reduce((a, x) => a + x.people, 0), inside: guests.reduce((a, x) => a + x.inside, 0), log: l.rows.map((r) => ({ at: new Date(r.at).toISOString(), guest: String(r.guest), people: r.people as number, by: String(r.by_name) })) };

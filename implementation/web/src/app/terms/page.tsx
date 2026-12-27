@@ -1,153 +1,67 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LegalDocument, LEGAL_CONTACT_EMAIL, type LegalSection } from "@/components/legal/LegalDocument";
+import { LegalDocument, Mail, Short, type LegalSection } from "@/components/legal/LegalDocument";
+import { COMPANY } from "@/lib/marketplace/config";
 
-const TERMS_EFFECTIVE_DATE = "27 December 2026";
-
-export const metadata: Metadata = {
-  title: "Terms of Service | nightlifez",
-  description: "The terms that apply when you use nightlifez to discover events, RSVP, book tickets, organise or promote events.",
-  alternates: { canonical: "https://nightlifez.com/terms" },
-  robots: { index: true, follow: true }
-};
-
-const mail = <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>;
+export const metadata: Metadata = { title: "Terms for buyers | nightlifez", description: "The rules when you book events on nightlifez: tickets, payment, age, refunds, entry and complaints.", alternates: { canonical: "https://nightlifez.com/terms" }, robots: { index: true, follow: true } };
 
 const sections: LegalSection[] = [
-  {
-    id: "service",
-    title: "The Service",
-    body: (
-      <p>
-        nightlifez.com is operated by NIGHTLIFEZ. It lets you discover events, RSVP to free events, join waitlists, book
-        tickets, buy Exclusive Access memberships, and lets organisers, venues, staff and promoters run and promote their
-        events. By using the Service you agree to these Terms and to our <Link href="/privacy">Privacy Policy</Link>.
-      </p>
-    )
-  },
-  {
-    id: "accounts",
-    title: "Accounts",
-    body: (
-      <ul>
-        <li>You sign in with your mobile number, verified by a one-time password sent over WhatsApp.</li>
-        <li>You must be 18 or older and must provide accurate information. Keep access to your phone secure; you are responsible for activity on your account.</li>
-        <li>We may suspend accounts used for fraud, abuse, ticket touting or breach of these Terms.</li>
-      </ul>
-    )
-  },
-  {
-    id: "organisers",
-    title: "Events are run by organisers",
-    body: (
-      <p>
-        Each event is organised by the organiser named on its page, not by NIGHTLIFEZ unless stated. The organiser is
-        responsible for the event, its content, venue, age and entry rules, pricing, cancellation and refund terms, and
-        compliance with laws that apply to the event. Entry may be refused under the organiser&apos;s or venue&apos;s rules.
-      </p>
-    )
-  },
-  {
-    id: "payments",
-    title: "Prices and payments",
-    body: (
-      <>
-        <p>
-          The price you see includes the organiser&apos;s ticket price and the NIGHTLIFEZ booking fee. You pay the full
-          amount to NIGHTLIFEZ by UPI inside our WhatsApp chat. NIGHTLIFEZ keeps the booking fee and passes the ticket
-          price on to the organiser. Your pass comes in the same chat after the payment.
-        </p>
-        <ul>
-          <li>Pay only the exact amount shown, and only in our WhatsApp chat or on our website.</li>
-          <li>A booking that is not paid within the time shown can expire, and its place is sold to somebody else.</li>
-          <li>We check payments with our bank. A pass without a real payment is not valid.</li>
-        </ul>
-      </>
-    )
-  },
-  {
-    id: "tickets",
-    title: "RSVPs, tickets and check-in",
-    body: (
-      <ul>
-        <li>Tickets and RSVPs are personal QR passes shown in your ticket wallet and are valid for one entry each.</li>
-        <li>Duplicating, reselling or altering tickets is not allowed; a scanned ticket cannot be used again.</li>
-        <li>Free RSVPs may be cancelled from your wallet to release the place to waitlisted guests.</li>
-      </ul>
-    )
-  },
-  {
-    id: "refunds",
-    title: "Cancellations and refunds",
-    body: (
-      <p>
-        Refunds follow the organiser&apos;s published cancellation window and our{" "}
-        <Link href="/policies/refunds">Refund and Cancellation Policy</Link>. If an event is cancelled,
-        you get the full amount back, and NIGHTLIFEZ pays the refund. When a refund is approved, the related tickets and access links are
-        cancelled.
-      </p>
-    )
-  },
-  {
-    id: "partners",
-    title: "Organisers, venues, staff and promoters",
-    body: (
-      <ul>
-        <li>Organisers must give true details about themselves, their bank account and their events, and may sell only events they really run.</li>
-        <li>NIGHTLIFEZ settles the ticket price to the organiser&apos;s bank account the day after the sale, once the payment shows in our bank. If an event is cancelled, the organiser gives back the ticket money, and we may take it from the next settlement.</li>
-        <li>Organisers are responsible for the staff logins they create.</li>
-        <li>Partners may use attendee data only to run the relevant event and must respect attendees&apos; marketing consent choices.</li>
-        <li>Promoter commissions are earned only on genuine, verified bookings attributed to the promoter&apos;s link and may be reversed if a booking is refunded or found fraudulent.</li>
-        <li>Access to partner and admin consoles is limited to the roles granted; do not attempt to access other organisations&apos; data.</li>
-      </ul>
-    )
-  },
-  {
-    id: "acceptable-use",
-    title: "Acceptable use",
-    body: (
-      <p>
-        Do not misuse the Service: no fake bookings or payment references, automated scraping, attempts to bypass
-        security or rate limits, impersonation, harassment, or unlawful, misleading or infringing content.
-      </p>
-    )
-  },
-  {
-    id: "liability",
-    title: "Disclaimers and liability",
-    body: (
-      <p>
-        The Service is provided on an &quot;as is&quot; and &quot;as available&quot; basis. To the extent permitted by law,
-        NIGHTLIFEZ is not liable for events run by organisers, or for indirect or
-        consequential losses. Nothing in these Terms limits rights you have under applicable consumer protection law.
-      </p>
-    )
-  },
-  {
-    id: "changes",
-    title: "Changes and governing law",
-    body: (
-      <p>
-        We may update these Terms and will show the new effective date on this page. These Terms are governed by the laws
-        of India.
-      </p>
-    )
-  },
-  {
-    id: "contact",
-    title: "Contact",
-    body: <p>Questions about these Terms: {mail}.</p>
-  }
+  { id: "service", title: "What NIGHTLIFEZ does", body: <>
+    <p>NIGHTLIFEZ runs nightlifez.com, partner.nightlifez.com and the NIGHTLIFEZ WhatsApp number {COMPANY.whatsapp} (together “the Service”). You find events there, book tickets and get your pass. By booking or using the Service you agree to these terms and to our <Link href="/privacy">Privacy Policy</Link> and <Link href="/policies/refunds">Refund Policy</Link>.</p>
+    <p>Most events belong to other organisers. The name after “By” on the event page tells you who runs the event. If it says NIGHTLIFEZ, we run it ourselves.</p></> },
+  { id: "organisers", title: "Who is responsible for the event", body: <>
+    <p>When an organiser runs the event, your contract for the event is with that organiser. The organiser is responsible for the event itself: what happens there, the place, the artists, permissions, safety, entry rules and the truth of the event page.</p>
+    <p>NIGHTLIFEZ is the platform between you and the organiser. We check organisers before they may sell, show their events, collect the ticket money for them, send your pass and help when something goes wrong. We do not control the event. Paying us counts as paying the organiser.</p></> },
+  { id: "age", title: "Age and ID", body: <ul>
+    <li>You must be 21 or older to book or enter an event, unless the event page says something else that the law allows.</li>
+    <li>Bring a valid photo ID. Without it, the door can refuse you, and there is no refund for that.</li>
+    <li>Alcohol, if a place serves it, is sold by the place under its own licence and the age limit of the state. NIGHTLIFEZ does not sell alcohol.</li></ul> },
+  { id: "booking", title: "Your booking", body: <ul>
+    <li>Give your real name, age, gender and WhatsApp number. They are needed for your pass and for entry.</li>
+    <li>A booking is complete only when we confirm it and send your pass on WhatsApp. Until then your place can go to somebody else.</li>
+    <li>Early prices, ticket phases and codes end at the time or number shown. An early price is kept for a short time while you pay.</li>
+    <li>Free tickets: one booking for one WhatsApp number. Please cancel by message if you can&apos;t come, so somebody else can.</li>
+    <li>If a price or a detail is clearly a mistake, we can cancel the booking and pay back the full amount.</li></ul> },
+  { id: "payment", title: "Price and payment", body: <ul>
+    <li>The price you see is the full price. For events of other organisers it includes their ticket price and our booking fee of 10% with GST.</li>
+    <li>You pay by UPI in our WhatsApp chat. Pay only the exact amount, only to the UPI ID shown in our chat.</li>
+    <li>We never ask for your UPI PIN, a one-time password or a card number. Nobody from NIGHTLIFEZ will ask you to pay to another account.</li>
+    <li>We compare every payment with our bank. A false, changed or reused payment proof makes the pass invalid, and we can report it to the police.</li></ul> },
+  { id: "pass", title: "Your pass and entry", body: <ul>
+    <li>Your pass is personal. Its QR code works once for each person on it. Do not post it in public.</li>
+    <li>You may not sell a pass for more than you paid, and not copy or change it.</li>
+    <li>The place and the organiser decide about entry under their house rules, for example for dress, drunkenness, behaviour, safety or a full house. If you break a rule shown on the event page or the law, there is no refund.</li>
+    <li>If you followed all shown rules and were still refused, write to us the same night. We check it with the organiser. If you are right, you get your money back.</li></ul> },
+  { id: "changes", title: "If an event changes or is cancelled", body: <>
+    <p>Line-up, times and small details can change. If the date or the city changes, or the event is cancelled, you can get the full amount back, including our fee. Details are in the <Link href="/policies/refunds">Refund Policy</Link>.</p>
+    <p>If your own plan changes, the refund rule on the event page counts.</p></> },
+  { id: "behaviour", title: "How we treat each other", body: <>
+    <p>Our events are for meeting people in a friendly, public place. Respect is a condition for entry:</p>
+    <ul>
+      <li>No means no. No touching, filming or following anybody without their clear consent.</li>
+      <li>No harassment, hate, violence, drugs, weapons or paid sexual services. We report crimes to the police.</li>
+      <li>At Speed Meets and other social events nobody can promise you a match, a date or a friendship, and we never do. We keep places for women and men in equal numbers; who really comes can differ.</li>
+      <li>We share your number with another guest only if you both chose each other.</li>
+      <li>Meet new people in public places first and take care of yourself. We do not check the past of guests.</li></ul>
+    <p>Who breaks these rules must leave without a refund and can be blocked.</p></> },
+  { id: "risk", title: "Your safety and your things", body: <p>You come to an event by your own choice. Please take care of your health, your way home and your belongings. Do not drink and drive. The organiser and the place are responsible for safety at the event.</p> },
+  { id: "photos", title: "Photos at events", body: <p>Organisers often take photos and videos. If you don&apos;t want to be in them, tell the team at the door or write to us, and we ask the organiser to remove them.</p> },
+  { id: "misuse", title: "What is not allowed", body: <p>Fake bookings, fake payments, false complaints to get money, copying our site, automatic reading of our pages, attacks on our systems, or using our name or pictures without permission. We can cancel such bookings, block the person and claim our real damage.</p> },
+  { id: "liability", title: "What we are liable for", body: <>
+    <p>We do our own work with care: showing the event as the organiser gave it to us, collecting your money safely, sending your pass and paying refunds that are due.</p>
+    <p>As far as the law allows, NIGHTLIFEZ is not liable for what an organiser, a place, an artist or another guest does or fails to do, for reasons outside our control (such as weather, power, strikes, orders of authorities, or faults of WhatsApp, UPI or the internet), or for indirect loss such as travel and hotel costs. For everything else, our liability for one booking is limited to the amount you paid for it.</p>
+    <p>Nothing here limits rights that the law does not allow to be limited, for example under the Consumer Protection Act, 2019, or for our own fraud or gross negligence.</p></> },
+  { id: "complaints", title: "Complaints", body: <>
+    <p>Write to <Mail /> or on WhatsApp {COMPANY.whatsapp}, with your order code and what happened. Please do it within 7 days after the event, so we can still check it well.</p>
+    <ul>
+      <li>We confirm your complaint within 48 hours and settle it within one month.</li>
+      <li>Grievance Officer, NIGHTLIFEZ, {COMPANY.office}. Email: <Mail />, subject “Grievance”.</li>
+      <li>We answer every matter fully once. We can stop replying to insults, threats or the same matter again and again. Your legal rights stay the same.</li></ul>
+    <p>You can also call the National Consumer Helpline on 1915.</p></> },
+  { id: "law", title: "Law and courts", body: <p>Indian law applies. Let us first try to solve a dispute by talking for 30 days. After that the courts in Bengaluru, Karnataka are responsible. As a consumer you can also go to the consumer commission of your own place.</p> },
+  { id: "updates", title: "Changes to these terms", body: <p>We can change these terms and show the new date here. For a booking, the terms of the day you booked count. If one part is not valid, the rest stays valid.</p> },
+  { id: "contact", title: "Contact", body: <p>NIGHTLIFEZ, corporate office: {COMPANY.office}. Email <Mail />, WhatsApp {COMPANY.whatsapp}.</p> }
 ];
-
 export default function TermsPage() {
-  return (
-    <LegalDocument
-      testId="terms-of-service"
-      title="nightlifez Terms of Service"
-      effectiveDate={TERMS_EFFECTIVE_DATE}
-      intro={<p>Please read these Terms before using nightlifez. They explain how bookings, payments and accounts work.</p>}
-      sections={sections}
-    />
-  );
+  return <LegalDocument testId="terms-of-service" title="nightlifez Terms for buyers" effectiveDate="27 December 2026" intro={<Short items={["We are the platform. The organiser named on the page runs the event.", "21+ with a valid ID. Your pass comes on WhatsApp after you pay.", "Event cancelled? You get the full amount back.", "Respect everybody. No means no.", "A problem? Write to us. We confirm it within 48 hours."]} />} sections={sections} />;
 }

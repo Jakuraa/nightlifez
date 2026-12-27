@@ -48,7 +48,7 @@ export async function getInsights(period: Period, host: string | null, now = Dat
   const back = period === "month" ? [] : DAYS[period].map((i) => ist(now - (i + days.length) * 864e5).slice(0, 10));
   let [visits, old, hits, list, allOrders, notes] = await Promise.all([web?.visits(days) ?? [], back.length ? web?.visits(back) ?? [] : [], hitsByDay(web), shop?.list() ?? [], shop?.orders() ?? [], scope ? [] : getOwnerNotes()]);
   if (scope) {
-    allOrders = allOrders.filter((o) => o.oid === scope.oid).map((o) => ({ ...o, total: o.tickets ?? o.total, buyer: "" }));
+    allOrders = allOrders.filter((o) => o.oid === scope.oid && !o.kind).map((o) => ({ ...o, total: o.tickets ?? o.total, buyer: "" }));
     const codes = new Set(allOrders.map((o) => o.code)), mine = (p: string) => { const s = slugOf(p); return s ? scope.slugs.has(s) : false; };
     const cut = (l: Visit[]) => l.filter((v) => v.p.some(mine) || (v.fp && mine(v.fp)) || v.o?.some((c) => codes.has(c))).map((v) => { const { f, fp, o, er, fl, ty, ...rest } = v, own = Boolean(fp && mine(fp)), os = o?.filter((c) => codes.has(c)); return { ...rest, p: v.p.filter((p) => !p.startsWith("/events/") || mine(p)), ...(own ? { f, fp, er, fl, ty } : {}), ...(os?.length ? { o: os } : {}) } as Visit; });
     visits = cut(visits); old = cut(old); list = list.filter((x) => scope.slugs.has(x.slug));
@@ -57,7 +57,7 @@ export async function getInsights(period: Period, host: string | null, now = Dat
     notes = [];
   }
   const nameOf = (raw: string | undefined | null) => { const c = cleanSource(raw), n = sourceName(c); return !scope ? n : scope.links[c] ?? (n.includes(" · ") ? "NIGHTLIFEZ ad" : /^l[0-9a-f]{10}$/.test(c) ? "Another link" : n); };
-  const items = new Map(list.map((x) => [x.slug, x])), orders = allOrders.filter((o) => !o.test), byCode = new Map(orders.map((o) => [o.code, o]));
+  const items = new Map(list.map((x) => [x.slug, x])), orders = allOrders.filter((o) => !o.test && !o.kind), byCode = new Map(orders.map((o) => [o.code, o]));
   const toRow = (v: Visit): Row => {
     const os = (v.o ?? []).map((c) => byCode.get(c)).filter((o): o is AnyOrder => Boolean(o)), paid = os.filter((o) => o.status === "paid");
     const slugs = [...new Set([...v.p.map(slugOf), v.fp ? slugOf(v.fp) : null, ...os.map((o) => o.slug)].filter((s): s is string => Boolean(s)))];

@@ -5,30 +5,38 @@
  */
 export interface ShopEvent {
   slug: string; n: string; s: string; t: string; e: string; p: number; tp: number; org: string; oid: string; eid: string;
-  types?: { id: string; n: string; p: number; tp: number; cap: number; ad: number }[];
+  types?: { id: string; n: string; p: number; tp: number; cap: number; ad: number; min?: number; max?: number; /** selling time, Indian time */ f?: string; u?: string; /** opens when this type is sold out */ af?: string; hid?: true; x?: string }[];
+  /** booking closes (else at the start) */ cl?: string; /** only by link */ un?: true; qs?: Question[]; /** has discount codes */ cd?: true; /** message that comes with the pass */ nt?: string;
   cap: number; v: string; a: string; c: string; ci: string; img: string | null; x: string;
 }
 export interface ShopNight { id: string; d: string; p: number; left: number; door?: boolean; ask?: boolean; v?: string; a?: string; m?: string }
 /** One kind of ticket of an organiser event. ad = how many people one ticket lets in. */
-export interface TicketType { id: string; n: string; p: number; tp: number; ad: number; left: number }
+export interface TicketType { id: string; n: string; p: number; tp: number; ad: number; left: number; st?: "on" | "soon" | "over" | "after"; min?: number; max?: number; f?: string; u?: string; af?: string; x?: string; /** price before the code */ full?: number; hid?: true }
+/** A question the organiser asks in the booking form. o = the answers to choose from. */
+export interface Question { id: string; q: string; must?: boolean; o?: string[] }
+/** k: P = percent, R = rupees off one ticket. ty = only these ticket types. */
+export interface ShopCode { c: string; k: "P" | "R"; v: number; max?: number; u?: string; ty?: string[] }
 export interface ShopItem {
   id: string; slug: string; name: string; cat: string; pic: string | null; img?: string | null; price: number; was?: number; unit?: string; fix?: number;
   ask?: boolean; date: string; d?: string; iso?: string; place: string; what: string; left?: number; nights?: ShopNight[]; hidden?: boolean; org?: string;
-  tp?: number; oid?: string; eid?: string; start?: string; city?: string; town?: string; theme?: string; speed?: boolean; test?: boolean; pass?: boolean; types?: TicketType[];
+  tp?: number; oid?: string; eid?: string; start?: string; city?: string; town?: string; theme?: string; speed?: boolean; test?: boolean; pass?: boolean; types?: TicketType[]; qs?: Question[]; codes?: boolean;
 }
 export interface PaidOrder {
   code: string; name: string; when: string; iso: string; place: string; qty: number; total: number; tickets?: number; fee?: number; oid?: string; eid?: string;
-  buyer: string; age: number | null; gender: string; wa: string | null; paidAt: number; pass?: string; proof?: string; test?: boolean; tid?: string; tn?: string; admits?: number; src?: string;
+  buyer: string; age: number | null; gender: string; wa: string | null; paidAt: number; pass?: string; proof?: string; test?: boolean; tid?: string; tn?: string; admits?: number; src?: string; kind?: "ad"; adId?: string; promo?: string; off?: number; ans?: { q: string; a: string }[];
 }
 /** Every order of the last weeks, paid or not (for the visitor steps). */
-export interface AnyOrder { code: string; slug: string; name: string; cat?: string; qty: number; total: number; status: string; buyer: string; at: number; paidAt?: number; wa: string | null; src?: string; test?: boolean; oid?: string; age?: number | null; gender?: string; /** the organiser's part, without our fee */ tickets?: number; tn?: string }
-export interface PlaceInput { slug: string; night?: string | null; type?: string; qty: number; buyer: string; age: number; gender: string; total: number; ip: string; tel?: string; chat?: string; src?: string }
+export interface AnyOrder { code: string; slug: string; name: string; cat?: string; qty: number; total: number; status: string; buyer: string; at: number; paidAt?: number; wa: string | null; src?: string; test?: boolean; oid?: string; age?: number | null; gender?: string; /** the organiser's part, without our fee */ tickets?: number; tn?: string; kind?: "ad"; eid?: string; promo?: string }
+export interface PlaceInput { slug: string; night?: string | null; type?: string; qty: number; buyer: string; age: number; gender: string; total: number; ip: string; tel?: string; chat?: string; src?: string; promo?: string; ans?: Record<string, string> }
 export type PlaceResult = { code: string; total: number; sent?: boolean; end?: string } | { error: string; reload?: boolean; field?: string };
 export interface ShopBridge {
   list(): Promise<ShopItem[]>;
   place(o: PlaceInput & { web: true }): Promise<PlaceResult>;
   paidSince(ts: number): Promise<PaidOrder[]>;
   publish(items: ShopEvent[]): Promise<void>;
+  publishCodes(codes: Record<string, ShopCode[]>): Promise<void>;
+  code(o: { slug: string; code: string; ip: string }): Promise<{ code: string; types: TicketType[] } | { error: string }>;
+  placeAd(o: { id: string; oid: string; org: string; name: string; total: number }): Promise<{ code: string; total: number } | { error: string }>;
   /** Phone number for a login link the assistant sent, or null. Works once. */
   redeemLogin(token: string): Promise<string | null>;
   /** The same with the phone number and the 6 digits from the chat (for a computer). */
@@ -75,13 +83,16 @@ export function getShopBridge(): ShopBridge | null {
       redeemLogin: (t) => shop.redeemLogin(t),
       redeemCode: (wa, c) => shop.redeemCode(wa, c),
       orders: () => shop.orders(),
-      publish: async (items) => { await env.BOT!.put("orgshop", JSON.stringify(items)); }
+      publish: async (items) => { await env.BOT!.put("orgshop", JSON.stringify(items)); },
+      publishCodes: async (codes) => { await env.BOT!.put("orgcodes", JSON.stringify(codes)); },
+      code: (o) => shop.code(o),
+      placeAd: (o) => shop.placeAd(o)
     };
   }
   const url = process.env.NIGHTLIFEZ_SHOP_DEV_URL?.trim(); // local development only
   if (url && /^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) {
     const call = async <T>(m: string, body: unknown): Promise<T> => (await fetch(`${url}/${m}`, { method: "POST", body: JSON.stringify(body ?? null) })).json() as Promise<T>;
-    return { list: () => call("list", null), place: (o) => call("place", o), paidSince: (ts) => call("paidSince", ts), publish: (i) => call("publish", i), redeemLogin: (t) => call("redeemLogin", t), redeemCode: (wa, c) => callBot("__shop", "redeemCode", wa, c), orders: () => call("orders", null) };
+    return { list: () => call("list", null), place: (o) => call("place", o), paidSince: (ts) => call("paidSince", ts), publish: (i) => call("publish", i), redeemLogin: (t) => call("redeemLogin", t), redeemCode: (wa, c) => callBot("__shop", "redeemCode", wa, c), orders: () => call("orders", null), publishCodes: (c) => call("codes", c), code: (o) => callBot("__shop", "code", o), placeAd: (o) => callBot("__shop", "placeAd", o) };
   }
   return null;
 }

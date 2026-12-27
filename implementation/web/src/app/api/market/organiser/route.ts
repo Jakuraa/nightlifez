@@ -3,9 +3,12 @@ import { getSessionFromRequest } from "@/lib/authStore";
 import { asPeriod, getEventViews, getInsights } from "@/lib/insights/service";
 import { buyersHost } from "@/lib/marketplace/bridge";
 import { addGuest, checkIn, getDoor, removeGuest, undoCheckIn } from "@/lib/marketplace/door";
-import { cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listOrganiserEvents, pauseOrganiserEvent, saveOrganiserEvent } from "@/lib/marketplace/events";
-import { askForAds, CHANNELS, customerSummary, getTags, linkNames, listLinks, makeLink, removeLink, saveTags, setSpend } from "@/lib/marketplace/links";
-import { getStatement, syncPaidOrders } from "@/lib/marketplace/orders";
+import { getSales } from "@/lib/insights/sales";
+import { listAds, orderAd, stopAd } from "@/lib/marketplace/adrun";
+import { TERMS_VERSION } from "@/lib/marketplace/config";
+import { cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listCodes, listOrganiserEvents, pauseOrganiserEvent, removeCode, saveCode, saveOrganiserEvent } from "@/lib/marketplace/events";
+import { CHANNELS, customerSummary, getTags, linkNames, listSources, makeLink, removeLink, saveTags, setSpend } from "@/lib/marketplace/links";
+import { askForMoney, getStatement, organiserBalance, syncPaidOrders } from "@/lib/marketplace/orders";
 import { db, saveFile, submitVerification, type Actor } from "@/lib/marketplace/organisers";
 import { listTeam, markSeen, pickSeat, removeMember, saveMember, seatsOf, teamHistory, type Power, type Seat } from "@/lib/marketplace/team";
 import { createOrganization } from "@/lib/operationsStore";
@@ -38,13 +41,13 @@ export async function GET(request: Request) {
       await sync();
       const pool = await db(), may = (p: Power) => seat.powers.includes(p);
       const [v, events, money] = await Promise.all([
-        pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, review_note, payouts_paused FROM organiser_verifications WHERE organization_id = $1", [seat.orgId]),
+        pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, review_note, payouts_paused, COALESCE((SELECT t.version FROM organiser_terms t WHERE t.organization_id = organiser_verifications.organization_id), agreed_terms_version) AS terms FROM organiser_verifications WHERE organization_id = $1", [seat.orgId]),
         listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null
       ]);
       const views = may("insights") ? await getEventViews(events.map((e) => e.slug), host).catch(() => ({} as Awaited<ReturnType<typeof getEventViews>>)) : {};
       const d = v.rows[0] ?? null, details = !d ? null : may("owner") ? d : { status: d.status, payouts_paused: d.payouts_paused };
       // The organiser sees his own ticket money. Our fee is between the buyer and us, and buyers' phone numbers stay with us.
-      return ok({ ...base, organiser: { id: seat.orgId, name: seat.name, status: seat.status, role: seat.role, powers: seat.powers, details },
+      return ok({ ...base, organiser: { id: seat.orgId, name: seat.name, status: seat.status, role: seat.role, powers: seat.powers, details, ...(d && may("owner") && d.terms !== TERMS_VERSION ? { newTerms: true } : {}) },
         events: events.map((e) => ({ ...e, money: may("money") || may("events") ? e.money : null, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), ...(money ? { money } : {}) });
     }
     if (view === "door") { const x = need(seat, "door"); if (q.get("fresh") === "1") await sync(); return ok(await getDoor(x.orgId, q.get("event") ?? "")); }
@@ -53,7 +56,9 @@ export async function GET(request: Request) {
       const [d, customers] = await Promise.all([getInsights(asPeriod(q.get("period")), host, Date.now(), { oid: x.orgId, slugs: new Set(mine.map((e) => e.slug)), links: await linkNames(x.orgId) }), customerSummary(x.orgId)]);
       return ok({ ...d, visitors: d.visitors.slice(0, 60).map((r) => ({ ...r, id: "", name: "" })), notes: [], customers });
     }
-    if (view === "ads") { const x = need(seat, "ads"); await sync(); const [links, tags] = await Promise.all([listLinks(x.orgId, host), getTags(x.orgId)]); return ok({ links, tags }); }
+    if (view === "sales") { const x = need(seat, "insights"), n = Number(q.get("days")); await sync(); return ok(await getSales(x.orgId, q.get("event") || null, [7, 30, 90].includes(n) ? n : 30)); }
+    if (view === "codes") { const x = need(seat, "events"); return ok({ codes: await listCodes(x.orgId, q.get("event") ?? "") }); }
+    if (view === "ads") { const x = need(seat, "ads"); await sync(); const [sources, tags, ads, b] = await Promise.all([listSources(x.orgId, host), getTags(x.orgId), listAds(x.orgId), organiserBalance(x.orgId)]); return ok({ sources, tags, ads: ads.map(({ organiser: _o, ...a }) => { void _o; return a; }), fromSales: x.powers.includes("money") ? b.sure : 0 }); }
     if (view === "team") { const x = need(seat, "owner"); const [team, history] = await Promise.all([listTeam(x.orgId), teamHistory(x.orgId)]); return ok({ team, history }); }
     return fail("Unknown view.", 404);
   } catch (e) { return fail(e, 500); }
@@ -98,7 +103,13 @@ export async function POST(request: Request) {
       case "spend": await setSpend(need(seat, "ads").orgId, String(b.code ?? ""), b.spend); return ok({ ok: true });
       case "linkOff": await removeLink(need(seat, "ads").orgId, String(b.code ?? "")); return ok({ ok: true });
       case "tags": { const r = await saveTags(need(seat, "ads").orgId, b, actor); invalidatePublicCatalog(); return ok(r); }
-      case "askAds": await askForAds(need(seat, "ads").orgId, b); return ok({ ok: true });
+      case "code": await saveCode(need(seat, "events").orgId, event, b, actor); invalidatePublicCatalog(); return ok({ ok: true });
+      case "codeOff": await removeCode(need(seat, "events").orgId, String(b.id ?? "")); invalidatePublicCatalog(); return ok({ ok: true });
+      // spending ticket money needs the owner; an ad paid by UPI is paid by whoever orders it
+      case "ad": return ok(await orderAd(need(seat, b.payBy === "SALES" ? "owner" : "ads").orgId, b, actor));
+      case "adStop": await stopAd(need(seat, "ads").orgId, String(b.id ?? ""), actor); return ok({ ok: true });
+      case "askMoney": await syncPaidOrders().catch(() => 0); return ok(await askForMoney(need(seat, "owner").orgId, actor));
+      case "terms": await (await db()).query("INSERT INTO organiser_terms (organization_id, version, agreed_by) VALUES ($1,$2,$3) ON CONFLICT (organization_id) DO UPDATE SET version = $2, agreed_by = $3, agreed_at = NOW()", [need(seat, "owner").orgId, TERMS_VERSION, actor.id]); return ok({ ok: true });
       case "member": await saveMember(need(seat, "owner").orgId, b, actor); return ok({ ok: true });
       case "memberOff": await removeMember(need(seat, "owner").orgId, String(b.id ?? ""), actor); return ok({ ok: true });
       default: return fail("Unknown action.");

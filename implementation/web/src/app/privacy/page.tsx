@@ -30,7 +30,7 @@ const sections: LegalSection[] = [
           Event organisers who list events on the Service decide how they run their events. For booking and attendee information they receive to run their events, organisers
           are responsible for their own use of that information.
         </p>
-        <p>Privacy and grievance contact: {mail}.</p>
+        <p>Privacy and grievance contact: Grievance Officer, NIGHTLIFEZ, Prestige Atlanta, 80 Feet Road, Koramangala 1A Block, Bengaluru, Karnataka 560034. Email: {mail}.</p>
       </>
     )
   },
@@ -100,7 +100,7 @@ const sections: LegalSection[] = [
         <li>To create and secure your account and sign you in.</li>
         <li>To process RSVPs, waitlists, bookings and tickets, and to let organisers check you in at the door.</li>
         <li>To check your payment, issue your pass, and settle the ticket price to the organiser.</li>
-        <li>To show organisers how their own event pages are used. They see numbers, not your phone number.</li>
+        <li>To show organisers how their own event pages are used and which ad or link brought buyers. They see numbers, not your phone number.</li>
         <li>To attribute bookings to promoter links and calculate, pay or reverse promoter commissions.</li>
         <li>To send transactional WhatsApp messages about your account, bookings, tickets and events.</li>
         <li>To send promotional messages only where you have given separate, specific consent.</li>
@@ -140,7 +140,7 @@ const sections: LegalSection[] = [
       <>
         <p>
           <strong>Organisers</strong> of events you RSVP to or book see your name, ticket type, order code and check-in
-          status, and age and gender as group numbers. They do not get your phone number from us. <strong>Promoters</strong> see
+          status, your answers to the organiser&apos;s own booking questions, and age and gender as group numbers. They do not get your phone number from us. <strong>Promoters</strong> see
           aggregated attribution and commission data, not your contact details.
         </p>
         <p>We use the following service providers (Data Processors) to run the Service:</p>

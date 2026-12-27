@@ -1,31 +1,40 @@
 import crypto from "node:crypto";
 import { recordAuditLog } from "../authStore.ts";
+import { cleanSource, sourceKind, sourceName } from "../insights/ads.ts";
 import { getCounter, getShopBridge } from "./bridge.ts";
 import { db, type Actor } from "./organisers.ts";
 
 export const CHANNELS = ["Instagram ad", "Facebook ad", "Google ad", "Instagram post or story", "WhatsApp group", "Influencer", "Other"] as const;
-export interface LinkRow { code: string; name: string; channel: string; eventId: string; event: string; url: string; spend: number; visitors: number; booked: number; sent: number; tickets: number; sales: number }
 const SITE = "https://nightlifez.com";
 export const linkUrl = (slug: string, code: string) => `${SITE}/events/${slug}?utm_content=${code}`;
 
 export async function linkNames(orgId: string): Promise<Record<string, string>> {
-  return Object.fromEntries((await (await db()).query("SELECT code, name FROM organiser_links WHERE organization_id = $1", [orgId])).rows.map((r) => [String(r.code), String(r.name)]));
+  return Object.fromEntries((await (await db()).query("SELECT code, name FROM organiser_links WHERE organization_id = $1 UNION ALL SELECT 'ad-' || a.id, 'Instagram ad for ' || e.title FROM organiser_ads a JOIN events e ON e.id = a.event_id WHERE a.organization_id = $1", [orgId])).rows.map((r) => [String(r.code), String(r.name)]));
 }
-/** Every link with what it brought: visitors of the last 30 days, and all paid tickets since the link was made. */
-export async function listLinks(orgId: string, host: string | null, now = Date.now()): Promise<LinkRow[]> {
-  const pool = await db();
-  const [l, paid] = await Promise.all([
-    pool.query("SELECT l.*, e.slug, e.title FROM organiser_links l JOIN events e ON e.id = l.event_id WHERE l.organization_id = $1 ORDER BY l.created_at DESC LIMIT 200", [orgId]),
-    pool.query("SELECT src, SUM(qty)::int AS n, SUM(tickets_inr)::int AS inr FROM market_orders WHERE organization_id = $1 AND src IS NOT NULL AND refund_state = 'NONE' AND NOT is_test GROUP BY src", [orgId])
+/**
+ * Every source of visitors and buyers, found by itself: Meta ads, Google ads, ads we run, special links, Instagram, search, direct.
+ * Visitors of the last 30 days; tickets and money since the start.
+ */
+export interface SourceRow { src: string; name: string; kind: ReturnType<typeof sourceKind>; events: string; visitors: number; booked: number; sent: number; orders: number; tickets: number; sales: number; spend: number; auto: boolean; url: string | null }
+export async function listSources(orgId: string, host: string | null, now = Date.now()): Promise<SourceRow[]> {
+  const pool = await db(), days = [...Array(30).keys()].map((i) => new Date(now + 330 * 6e4 - i * 864e5).toISOString().slice(0, 10));
+  const [l, ev, paid, typed, ads, visits, orders] = await Promise.all([
+    pool.query("SELECT l.*, e.slug, e.title FROM organiser_links l JOIN events e ON e.id = l.event_id WHERE l.organization_id = $1 LIMIT 200", [orgId]),
+    pool.query("SELECT slug, title FROM events WHERE organization_id = $1", [orgId]),
+    pool.query("SELECT COALESCE(src,'') AS src, COUNT(*)::int AS o, SUM(qty)::int AS n, SUM(tickets_inr)::int AS inr, STRING_AGG(DISTINCT event_name, ', ') AS ev FROM market_orders WHERE organization_id = $1 AND refund_state = 'NONE' AND NOT is_test GROUP BY 1", [orgId]),
+    pool.query("SELECT src, spend_inr FROM organiser_spend WHERE organization_id = $1", [orgId]),
+    pool.query("SELECT a.id, a.spend_inr, e.title FROM organiser_ads a JOIN events e ON e.id = a.event_id WHERE a.organization_id = $1", [orgId]),
+    getCounter(host)?.visits(days).catch(() => []) ?? [], getShopBridge()?.orders().catch(() => []) ?? []
   ]);
-  if (!l.rowCount) return [];
-  const days = [...Array(30).keys()].map((i) => new Date(now + 330 * 6e4 - i * 864e5).toISOString().slice(0, 10));
-  const [visits, orders] = await Promise.all([getCounter(host)?.visits(days).catch(() => []) ?? [], getShopBridge()?.orders().catch(() => []) ?? []]);
-  const by = new Map(paid.rows.map((r) => [String(r.src), r]));
-  return l.rows.map((r) => {
-    const code = String(r.code), v = visits.filter((x) => x.s === code), o = orders.filter((x) => x.oid === orgId && x.src === code && !x.test);
-    return { code, name: String(r.name), channel: String(r.channel), eventId: String(r.event_id), event: String(r.title), url: linkUrl(String(r.slug), code), spend: r.spend_inr as number, visitors: new Set(v.map((x) => x.v)).size, booked: v.filter((x) => x.f || x.o).length, sent: o.filter((x) => x.wa).length, tickets: by.get(code)?.n ?? 0, sales: by.get(code)?.inr ?? 0 };
-  });
+  const mine = new Map(ev.rows.map((e) => [`/events/${e.slug}`, String(e.title)])), rows = new Map<string, SourceRow>(), links = new Map(l.rows.map((r) => [String(r.code), r])), ad = new Map(ads.rows.map((a) => [`ad-${a.id}`, a])), spent = new Map(typed.rows.map((r) => [String(r.src), r.spend_inr as number]));
+  const row = (raw: string): SourceRow => { const c = cleanSource(raw), k = sourceKind(c), k2 = sourceName(c).includes(" · ") ? "nightlifez" : k === "Link" && !links.has(c) ? "other-link" : c, was = rows.get(k2); if (was) return was;
+    const link = links.get(c), a = ad.get(c), x: SourceRow = { src: k2, name: link ? String(link.name) : a ? `Instagram ad for ${a.title}` : k2 === "nightlifez" ? "NIGHTLIFEZ website and ads" : k2 === "other-link" ? "A deleted link" : sourceName(c), kind: k2 === c ? k : "Free", events: link ? String(link.title) : "", visitors: 0, booked: 0, sent: 0, orders: 0, tickets: 0, sales: 0, spend: a ? Math.round(Number(a.spend_inr) * 1.18) : link ? link.spend_inr : spent.get(c) ?? 0, auto: Boolean(a), url: link ? linkUrl(String(link.slug), c) : null };
+    rows.set(k2, x); return x; };
+  for (const c of links.keys()) row(c);
+  for (const v of visits) { const p = v.p.find((q) => mine.has(q)) ?? (v.fp && mine.has(v.fp) ? v.fp : null); if (!p) continue; const r = row(v.s); r.visitors++; if (v.fp && mine.has(v.fp)) r.booked++; }
+  for (const o of orders) if (o.oid === orgId && !o.kind && !o.test && o.wa) row(o.src ?? "").sent++;
+  for (const p of paid.rows) { const r = row(String(p.src)); r.orders += p.o; r.tickets += p.n; r.sales += p.inr; r.events ||= String(p.ev ?? "").slice(0, 80); }
+  return [...rows.values()].sort((x, y) => y.sales - x.sales || y.tickets - x.tickets || y.visitors - x.visitors);
 }
 export async function makeLink(orgId: string, raw: Record<string, unknown>, actor: Actor): Promise<{ code: string; url: string }> {
   const name = String(raw.name ?? "").trim().slice(0, 40), channel = String(raw.channel ?? "");
@@ -42,7 +51,9 @@ export async function makeLink(orgId: string, raw: Record<string, unknown>, acto
 export async function setSpend(orgId: string, code: string, spend: unknown): Promise<void> {
   const n = Number(spend);
   if (!Number.isInteger(n) || n < 0 || n > 10_000_000) throw new Error("Please type the money spent in whole rupees.");
-  if (!(await (await db()).query("UPDATE organiser_links SET spend_inr = $3 WHERE code = $1 AND organization_id = $2", [code, orgId, n])).rowCount) throw new Error("Link not found.");
+  if (/^l[0-9a-f]{10}$/.test(code)) { if (!(await (await db()).query("UPDATE organiser_links SET spend_inr = $3 WHERE code = $1 AND organization_id = $2", [code, orgId, n])).rowCount) throw new Error("Link not found."); return; }
+  if (!/^[mg]-[a-z0-9-]{1,36}$|^google-ad$|^instagram$/.test(code)) throw new Error("This source has no cost.");
+  await (await db()).query("INSERT INTO organiser_spend (organization_id, src, spend_inr) VALUES ($1,$2,$3) ON CONFLICT (organization_id, src) DO UPDATE SET spend_inr = $3", [orgId, code, n]);
 }
 export async function removeLink(orgId: string, code: string): Promise<void> {
   if (!(await (await db()).query("DELETE FROM organiser_links WHERE code = $1 AND organization_id = $2", [code, orgId])).rowCount) throw new Error("Link not found.");
@@ -55,7 +66,12 @@ export async function getTags(orgId: string): Promise<Tags> {
   return { meta: String(r?.meta_pixel ?? ""), google: String(r?.google_tag ?? ""), label: String(r?.google_label ?? "") };
 }
 export async function saveTags(orgId: string, raw: Record<string, unknown>, actor: Actor): Promise<Tags> {
-  const meta = String(raw.meta ?? "").replace(/\s/g, ""); let google = String(raw.google ?? "").replace(/\s/g, "").toUpperCase(), label = String(raw.label ?? "").trim();
+  let meta = String(raw.meta ?? "").replace(/\s/g, ""), google = String(raw.google ?? "").replace(/\s/g, "").toUpperCase(), label = String(raw.label ?? "").trim();
+  if (typeof raw.paste === "string") { // the whole code from Meta or Google, or only the number: we find what we need in it
+    const x = raw.paste, was = await getTags(orgId), m = /fbq\(\s*['"]init['"]\s*,\s*['"](\d{10,20})['"]/.exec(x)?.[1] ?? /facebook\.com\/tr\?id=(\d{10,20})/.exec(x)?.[1] ?? /(?<![\d-])(\d{14,20})(?!\d)/.exec(x)?.[1], send = /(AW-\d{6,15})\/([\w-]{6,40})/i.exec(x), g = send?.[1] ?? /\b(AW-\d{6,15}|G-[A-Z0-9]{6,14}|GT-[A-Z0-9]{6,14})\b/i.exec(x)?.[1];
+    if (!m && !g) throw new Error("We found no Meta pixel and no Google tag in this text. Please copy the whole code again.");
+    meta = m ?? was.meta; google = (g ?? was.google).toUpperCase(); label = send?.[2] ?? (g && g.toUpperCase() !== was.google ? "" : was.label);
+  }
   const both = /^(AW-\d+)\/([\w-]+)$/i.exec(String(raw.google ?? "").trim()); if (both) { google = both[1]!.toUpperCase(); label = both[2]!; }
   if (meta && !/^\d{10,20}$/.test(meta)) throw new Error("The Meta pixel is only a number, for example 1234567890123456.");
   if (google && !/^(AW-\d{6,15}|G-[A-Z0-9]{6,14}|GT-[A-Z0-9]{6,14})$/.test(google)) throw new Error("The Google tag starts with AW- or G-, for example AW-1234567890.");
@@ -65,15 +81,6 @@ export async function saveTags(orgId: string, raw: Record<string, unknown>, acto
   await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_TRACKING_SAVED", targetType: "organization", targetId: orgId, afterJson: { meta: Boolean(meta), google: Boolean(google) } });
   return { meta, google, label };
 }
-/** "Please run ads for my event": it shows in the owner's organiser page. */
-export async function askForAds(orgId: string, raw: Record<string, unknown>): Promise<void> {
-  const budget = Number(raw.budget), pool = await db();
-  if (!Number.isInteger(budget) || budget < 100 || budget > 1_000_000) throw new Error("Please type your ad budget, at least ₹100.");
-  if (!(await pool.query("SELECT 1 FROM events WHERE id = $1 AND organization_id = $2 AND lifecycle_status = 'PUBLISHED'", [raw.eventId, orgId])).rowCount) throw new Error("Please choose an event that is on sale.");
-  if ((await pool.query("SELECT COUNT(*)::int AS n FROM organiser_requests WHERE organization_id = $1 AND status = 'OPEN'", [orgId])).rows[0].n >= 5) throw new Error("We already have your requests. We answer you on WhatsApp.");
-  await pool.query("INSERT INTO organiser_requests (id, organization_id, event_id, budget_inr, note) VALUES ($1,$2,$3,$4,$5)", [`rq_${crypto.randomUUID().slice(0, 12)}`, orgId, raw.eventId, budget, String(raw.note ?? "").trim().slice(0, 300)]);
-}
-
 /** Who buys from this organiser: numbers only. Coming back is counted by phone number, which the organiser never sees. */
 export async function customerSummary(orgId: string) {
   const pool = await db(), W = "organization_id = $1 AND refund_state = 'NONE' AND NOT is_test";

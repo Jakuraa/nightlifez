@@ -23,8 +23,8 @@ const TABS: { id: Tab; name: string; power: Power | null; d: string }[] = [
   { id: "home", name: "Home", power: null, d: "M3 11l9-8 9 8v10h-6v-6H9v6H3z" },
   { id: "events", name: "Events", power: "events", d: "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4" },
   { id: "door", name: "Door", power: "door", d: "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8" },
-  { id: "numbers", name: "Buyers", power: "insights", d: "M4 20V10m6 10V4m6 16v-7m4 7H2" },
-  { id: "ads", name: "Links and ads", power: "ads", d: "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3" },
+  { id: "numbers", name: "Analytics", power: "insights", d: "M4 20V10m6 10V4m6 16v-7m4 7H2" },
+  { id: "ads", name: "Ads and links", power: "ads", d: "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3" },
   { id: "money", name: "Money", power: "money", d: "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8" },
   { id: "team", name: "Team", power: "owner", d: "M9 11a4 4 0 100-8 4 4 0 000 8zm-7 9c0-4 3-6 7-6s7 2 7 6m1-9a3 3 0 100-6m5 15c0-3-2-5-4-5.500" },
   { id: "account", name: "Account", power: "owner", d: "M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6" }

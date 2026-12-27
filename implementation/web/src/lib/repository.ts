@@ -395,7 +395,7 @@ export async function listCitiesAndEvents(
           // Public catalogue: visibility filter in SQL and bounded, and tiers/offers only for
           // those events (was: three full-table reads on every public page). Still one round.
           pool.query(`${PUBLIC_EVENTS_SQL}`, [PUBLIC_EVENT_LIST_LIMIT]),
-          pool.query(`SELECT * FROM ticket_tiers WHERE event_id IN (SELECT id FROM (${PUBLIC_EVENTS_SQL}) pe) ORDER BY price_inr ASC`, [
+          pool.query(`SELECT * FROM ticket_tiers WHERE event_id IN (SELECT id FROM (${PUBLIC_EVENTS_SQL}) pe) AND NOT hidden AND (sale_ends IS NULL OR sale_ends > NOW()) ORDER BY price_inr ASC`, [
             PUBLIC_EVENT_LIST_LIMIT
           ]),
           pool.query(`SELECT * FROM offers WHERE event_id IN (SELECT id FROM (${PUBLIC_EVENTS_SQL}) pe) ORDER BY min_order_inr ASC`, [

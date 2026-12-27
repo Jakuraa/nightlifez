@@ -14,10 +14,10 @@ const memoryBuckets = new Map<string, MemoryRateBucket>();
  * Prefers Vercel/CDN edge headers that cannot be spoofed by arbitrary X-Forwarded-For chains.
  */
 export function getTrustedClientIp(request: Request): string {
-  const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
-  if (vercelIp) return vercelIp;
   const cfIp = request.headers.get("cf-connecting-ip")?.trim();
   if (cfIp) return cfIp;
+  const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelIp) return vercelIp;
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
   return "local";

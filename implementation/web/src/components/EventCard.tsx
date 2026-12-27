@@ -61,7 +61,7 @@ export function EventCard({ event, compact = false }: EventCardProps) {
             </div>
           ) : null}
           <div className="flex items-center justify-between border-t border-[#e4e6f0] pt-2.5 text-sm">
-            <span className="font-extrabold text-[#111319]">{formatInr(minPrice)}{MARKET ? "" : " onwards"}</span>
+            <span className="font-extrabold text-[#111319]">{MARKET && !event.tiers.length ? "See tickets" : MARKET && minPrice === 0 ? "Free" : formatInr(minPrice)}{MARKET ? "" : " onwards"}</span>
             <span className="text-xs font-bold text-[#5b3df5]">Book →</span>
           </div>
         </div>

@@ -1,7 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export const LEGAL_CONTACT_EMAIL = "nightlifezofficial@gmail.com";
+export const LEGAL_CONTACT_EMAIL = "contact@nightlifez.com";
+/** Links, headings and the plain summary look the same on all legal pages. */
+export const Mail = () => <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>;
+export const Short = ({ items }: { items: string[] }) => <div className="rounded-3xl bg-[#f1eeff] p-5"><p className="font-extrabold text-[#111319]">In short</p><ul className="mt-2 list-disc space-y-1 pl-5">{items.map((x) => <li key={x}>{x}</li>)}</ul></div>;
 export const LEGAL_SERVICE_NAME = "NIGHTLIFEZ";
 export const LEGAL_SITE_URL = "https://nightlifez.com";
 
@@ -30,11 +33,20 @@ export function LegalDocument({
         <Link href="/" className="hover:underline">
           ← nightlifez home
         </Link>
+        <Link href="/how-it-works" className="hover:underline">
+          How it works
+        </Link>
         <Link href="/privacy" className="hover:underline">
           Privacy Policy
         </Link>
         <Link href="/terms" className="hover:underline">
-          Terms of Service
+          Terms for buyers
+        </Link>
+        <Link href="/organiser-terms" className="hover:underline">
+          Terms for organisers
+        </Link>
+        <Link href="/policies/refunds" className="hover:underline">
+          Refunds
         </Link>
         <Link href="/data-deletion" className="hover:underline">
           Data Deletion

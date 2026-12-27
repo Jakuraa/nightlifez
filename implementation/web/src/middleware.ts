@@ -12,7 +12,7 @@ import { setSignedInHint, SIGNED_IN_HINT_COOKIE } from "@/lib/signedInHint";
 const SESSION_COOKIE_NAME = "nlz_session";
 const DEMO_SESSION_COOKIE_NAME = "nlz_demo_session";
 
-const LEGAL_PAGE_PREFIXES = ["/privacy", "/terms", "/data-deletion"];
+const LEGAL_PAGE_PREFIXES = ["/privacy", "/terms", "/organiser-terms", "/how-it-works", "/data-deletion"];
 
 const ADMIN_ALLOWED_PREFIXES = [
   "/admin",

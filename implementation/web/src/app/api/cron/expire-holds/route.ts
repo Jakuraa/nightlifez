@@ -39,7 +39,9 @@ export async function GET(request: Request) {
     ? await (async () => {
         const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue }, { invalidatePublicCatalog, warmPublicCatalog }] = await Promise.all([
           import("@/lib/marketplace/orders"), import("@/lib/marketplace/events"), import("@/lib/marketplace/house"), import("@/lib/publicCatalog")]);
-        const r = { orders: await syncPaidOrders(), organiserEvents: await publishOrganiserEvents(), own: await syncHouseCatalogue() };
+        const { readAds, runAds } = await import("@/lib/marketplace/adrun");
+        const ads = await (async () => ({ started: await runAds(), read: await readAds() }))().catch((e) => { console.error("[ads] sweep", e instanceof Error ? e.message : e); return null; });
+        const r = { ads, orders: await syncPaidOrders(), organiserEvents: await publishOrganiserEvents(), own: await syncHouseCatalogue() };
         if (!r.own.changed && !r.orders) return { ...r, pages: 0 };
         invalidatePublicCatalog();
         return { ...r, pages: await warmPublicCatalog().catch(() => -1) };
