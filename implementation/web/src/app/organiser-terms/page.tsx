@@ -19,6 +19,8 @@ const sections: LegalSection[] = [
       <li>you have the place, and all permissions the event needs, for example from the police, the municipality, fire safety, excise for alcohol, food safety, and music licences;</li>
       <li>the event is safe, has enough staff, keeps to the allowed number of people and lets in only people of the right age;</li>
       <li>you own the photos, texts, logos and music you upload, or may use them.</li></ul>
+    <p>The same rules count for classes, calls, memberships, guides and recordings. A buyer must get what the page says, for the whole time he paid for.</p>
+    <p>You choose a phone number that everybody can see on your event page. Answer it, and send callers to your event link to book. If a caller pays you directly, he has no pass and no refund from us.</p>
     <p>Not allowed: fake or copied events, invented guests or discounts, sexual services, drugs, gambling, weapons, hate, political or religious campaigning, get-rich offers, sale of alcohol through us, and anything against the law. We can change, hide or stop an event that breaks these rules.</p></> },
   { id: "fee", title: "What it costs", body: <ul>
     <li>Listing, tickets, door check, team, analytics and codes are free for you. Free tickets cost nobody anything.</li>
@@ -43,7 +45,8 @@ const sections: LegalSection[] = [
   { id: "tax", title: "Tax and invoices", body: <p>You are the seller of the ticket. You are responsible for GST on it, your income tax and your invoices. If you have a GST number, enter it in your account. Where the law tells a platform to collect or deduct tax (such as TCS under GST or TDS on e-commerce sales), we do it and show it to you. We are responsible for GST on our own fee.</p> },
   { id: "tickets", title: "Tickets, codes and the door", body: <ul>
     <li>Tickets sold with us and elsewhere together must never be more than the place allows.</li>
-    <li>You honour every valid NIGHTLIFEZ pass and code. Scan each pass; it works once.</li>
+    <li>You honour every valid NIGHTLIFEZ pass and code. Scan each pass; it works once, or once a day for memberships and events over some days.</li>
+    <li>If a part of the price is paid at the venue, you collect exactly the amount shown on the page. You give that part back yourself if the event is cancelled.</li>
     <li>Do not cancel cheap tickets to sell them again for more, and do not send our buyers to another payment for the same ticket.</li>
     <li>Free tickets are for real guests. Do not use them to collect phone numbers or to make an event look full.</li></ul> },
   { id: "data", title: "Buyer data", body: <p>You see names, tickets, age groups, answers to your questions and who came. Phone numbers stay with us. Use this data only to run your event, keep it safe, do not sell it, and delete it when you don&apos;t need it any more. If you add your own Meta pixel or Google tag, you are responsible for it under your own agreement with Meta or Google and under the data protection law.</p> },

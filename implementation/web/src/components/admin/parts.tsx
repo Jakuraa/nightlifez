@@ -5,7 +5,7 @@ import { Box } from "@/components/market/ui";
 
 export const ink = "text-[#5e6473]";
 export function Card({ title, note, children, wide, action }: { title: string; note?: ReactNode; children: ReactNode; wide?: boolean; action?: ReactNode }) {
-  return <section className={`min-w-0 rounded-3xl border border-[#e4e6f0] bg-white p-4 sm:p-5 ${wide ? "lg:col-span-2" : ""}`}><div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-[1_1_12rem]"><h2 className="text-base font-extrabold tracking-tight sm:text-lg">{title}</h2>{note ? <p className={`mt-0.5 text-sm ${ink}`}>{note}</p> : null}</div>{action}</div>{children}</section>;
+  return <section className={`@container min-w-0 rounded-3xl border border-[#e4e6f0] bg-white p-4 sm:p-5 ${wide ? "lg:col-span-2" : ""}`}><div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-[1_1_12rem]"><h2 className="text-base font-extrabold tracking-tight sm:text-lg">{title}</h2>{note ? <p className={`mt-0.5 text-sm ${ink}`}>{note}</p> : null}</div>{action}</div>{children}</section>;
 }
 export const Grid = ({ children }: { children: ReactNode }) => <div className="grid gap-4 lg:grid-cols-2">{children}</div>;
 export function Pick<T extends string>({ items, value, set, label }: { items: readonly (readonly [T, string])[]; value: T; set: (v: T) => void; label: string }) {

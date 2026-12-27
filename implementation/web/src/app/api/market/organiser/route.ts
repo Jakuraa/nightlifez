@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { asPeriod, getEventViews, getInsights } from "@/lib/insights/service";
+import { readFilter } from "@/lib/insights/dims";
 import { buyersHost } from "@/lib/marketplace/bridge";
-import { addGuest, checkIn, getDoor, removeGuest, undoCheckIn } from "@/lib/marketplace/door";
+import { addGuest, checkIn, getDoor, importGuests, removeGuest, undoCheckIn } from "@/lib/marketplace/door";
 import { getSales } from "@/lib/insights/sales";
 import { listAds, orderAd, stopAd } from "@/lib/marketplace/adrun";
 import { asRange, COSTS, getAccounts, getSettlement, INCOMES, removeEntry, saveEntry } from "@/lib/marketplace/accounts";
 import { TERMS_VERSION } from "@/lib/marketplace/config";
-import { cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listCodes, listOrganiserEvents, pauseOrganiserEvent, removeCode, saveCode, saveOrganiserEvent } from "@/lib/marketplace/events";
-import { CHANNELS, customerSummary, getTags, linkNames, listSources, makeLink, removeLink, saveTags, setSpend } from "@/lib/marketplace/links";
+import { decideAsks, listAsks } from "@/lib/marketplace/requests";
+import { getSettings, saveSettings } from "@/lib/marketplace/settings";
+import { savePhotosLink, cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listCodes, listOrganiserEvents, pauseOrganiserEvent, removeCode, saveCode, saveOrganiserEvent } from "@/lib/marketplace/events";
+import { CHANNELS, customerSummary, getTags, linkNames, listSources, makeLink, paidPromoter, removeLink, saveTags, setSpend } from "@/lib/marketplace/links";
 import { askForMoney, getStatement, organiserBalance, syncPaidOrders } from "@/lib/marketplace/orders";
 import { checkBrandName, db, saveContact, saveFile, saveUpi, submitVerification, type Actor } from "@/lib/marketplace/organisers";
 import { noteStep } from "@/lib/marketplace/leads";
@@ -29,9 +32,9 @@ const fail = (e: unknown, status = 400) => {
 };
 const need = (seat: Seat | null, p: Power): Seat => { if (!seat) throw new Closed("Please create your organiser account first."); if (!seat.powers.includes(p)) throw new Closed("The organiser has not opened this for you."); return seat; };
 
-const PAGES: Record<string, string> = { home: "Home", events: "Events", door: "Door", numbers: "Analytics", ads: "Ads and links", money: "Money", team: "Team", account: "Account" };
+const PAGES: Record<string, string> = { home: "Home", events: "Events", door: "Door", numbers: "Analytics", ads: "Ads and links", money: "Money", team: "Team", account: "Settings", help: "Help" };
 /** The names the owner reads. The door scanner is left out: it would fill the list on every event night. */
-const DID: Record<string, string> = { start: "Create brand", verify: "Send details", contact: "Change contact", upi: "Change UPI ID", book: "Add own cost or income", event: "Save event", pause: "Pause or resume event", cancel: "Cancel event", guest: "Add guest", link: "Make tracking link", tags: "Save ad pixels", code: "Make discount code", ad: "Order an ad", askMoney: "Request money", terms: "Accept terms", member: "Add team member" };
+const DID: Record<string, string> = { start: "Create brand", verify: "Send details", contact: "Change contact", upi: "Change UPI ID", book: "Add own cost or income", event: "Save event", pause: "Pause or resume event", cancel: "Cancel event", guest: "Add guest", link: "Make tracking link", tags: "Save ad pixels", code: "Make discount code", ad: "Order an ad", askMoney: "Request money", terms: "Accept terms", member: "Add team member", settings: "Save settings", guests: "Paste guest list", asks: "Answer guest requests", photos: "Send photos", promoterPaid: "Pay promoter" };
 
 /** ?view=home (default) | door | insights | ads | money | team. Each view needs its own power. &org= for people who work for more than one organiser. */
 export async function GET(request: Request) {
@@ -46,25 +49,26 @@ export async function GET(request: Request) {
       if (!seat) return ok({ ...base, organiser: null });
       await sync();
       const pool = await db(), may = (p: Power) => seat.powers.includes(p);
-      const [v, events, money] = await Promise.all([
+      const [v, events, money, settings] = await Promise.all([
         pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, upi_shown, review_note, payouts_paused, COALESCE((SELECT t.version FROM organiser_terms t WHERE t.organization_id = organiser_verifications.organization_id), agreed_terms_version) AS terms FROM organiser_verifications WHERE organization_id = $1", [seat.orgId]),
-        listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null
+        listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null, getSettings(seat.orgId)
       ]);
       const views = may("insights") ? await getEventViews(events.map((e) => e.slug), host).catch(() => ({} as Awaited<ReturnType<typeof getEventViews>>)) : {};
       const d = v.rows[0] ?? null, details = !d ? null : may("owner") ? d : { status: d.status, payouts_paused: d.payouts_paused };
       // The organiser sees his own ticket money. Our fee is between the buyer and us, and buyers' phone numbers stay with us.
       return ok({ ...base, organiser: { id: seat.orgId, name: seat.name, status: seat.status, role: seat.role, powers: seat.powers, details, ...(d && may("owner") && d.terms !== TERMS_VERSION ? { newTerms: true } : {}) },
-        events: events.map((e) => ({ ...e, money: may("money") || may("events") ? e.money : null, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), ...(money ? { money } : {}) });
+        events: events.map((e) => ({ ...e, money: may("money") || may("events") ? e.money : null, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), ...(money ? { money } : {}), settings });
     }
     if (view === "door") { const x = need(seat, "door"); if (q.get("fresh") === "1") await sync(); return ok(await getDoor(x.orgId, q.get("event") ?? "")); }
     if (view === "insights") {
       const x = need(seat, "insights"), only = q.get("event"), all = await listOrganiserEvents(x.orgId), mine = only ? all.filter((e) => e.id === only) : all;
-      const [d, customers] = await Promise.all([getInsights(asPeriod(q.get("period")), host, Date.now(), { oid: x.orgId, slugs: new Set(mine.map((e) => e.slug)), links: await linkNames(x.orgId) }), customerSummary(x.orgId)]);
+      const [d, customers] = await Promise.all([getInsights(asPeriod(q.get("period")), host, Date.now(), { oid: x.orgId, slugs: new Set(mine.map((e) => e.slug)), links: await linkNames(x.orgId) }, readFilter(q)), customerSummary(x.orgId)]);
       return ok({ ...d, visitors: d.visitors.slice(0, 60).map((r) => ({ ...r, id: "", name: "" })), notes: [], customers });
     }
     if (view === "sales") { const x = need(seat, "insights"), n = Number(q.get("days")); await sync(); return ok(await getSales(x.orgId, q.get("event") || null, [7, 30, 90].includes(n) ? n : 30)); }
     if (view === "accounts") { const x = need(seat, "money"), r = asRange(q.get("from"), q.get("to")); await sync(); return ok({ ...(await getAccounts(x.orgId, r.from, r.to)), costKinds: COSTS, incomeKinds: INCOMES }); }
     if (view === "settlement") { const x = need(seat, "money"), r = await getSettlement(x.orgId, q.get("id") ?? ""); return r ? ok(r) : fail("Settlement not found.", 404); }
+    if (view === "asks") { const x = need(seat, "events"); return ok({ asks: await listAsks(x.orgId, q.get("event") || null) }); }
     if (view === "codes") { const x = need(seat, "events"); return ok({ codes: await listCodes(x.orgId, q.get("event") ?? "") }); }
     if (view === "ads") { const x = need(seat, "ads"); await sync(); const [sources, tags, ads, b] = await Promise.all([listSources(x.orgId, host), getTags(x.orgId), listAds(x.orgId), organiserBalance(x.orgId)]); return ok({ sources, tags, ads: ads.map(({ organiser: _o, ...a }) => { void _o; return a; }), fromSales: x.powers.includes("money") ? b.sure : 0 }); }
     if (view === "team") { const x = need(seat, "owner"); const [team, history] = await Promise.all([listTeam(x.orgId), teamHistory(x.orgId)]); return ok({ team, history }); }
@@ -107,7 +111,13 @@ export async function POST(request: Request) {
       case "upi": await saveUpi(need(seat, "owner").orgId, b.upiId, actor); return ok({ ok: true });
       case "book": await saveEntry(need(seat, "money").orgId, b, actor); return ok({ ok: true });
       case "bookOff": await removeEntry(need(seat, "money").orgId, String(b.id ?? ""), actor); return ok({ ok: true });
-      case "event": { const r = await saveOrganiserEvent(need(seat, "events").orgId, b.event, actor); invalidatePublicCatalog(); return ok(r); }
+      case "settings": await saveSettings(need(seat, "owner").orgId, b.settings, actor, b.everywhere === true); invalidatePublicCatalog(); return ok({ ok: true });
+      case "guests": return ok({ added: await importGuests(need(seat, "events").orgId, event, b.text, actor) });
+      case "asks": return ok({ done: await decideAsks(need(seat, "events").orgId, (Array.isArray(b.ids) ? b.ids : []).map(String), b.yes === true, actor) });
+      case "photos": await savePhotosLink(need(seat, "events").orgId, event, b.link); invalidatePublicCatalog(); return ok({ ok: true });
+      case "promoterPaid": await paidPromoter(need(seat, "ads").orgId, String(b.code ?? ""), b.amount, actor); return ok({ ok: true });
+      case "event": { const e = (b.event ?? {}) as { publish?: boolean; extras?: { phone?: string } }; if (e.publish && !e.extras?.phone) return fail("Please add a phone number buyers can call. New buyers trust an event more when somebody answers.");
+        const r = await saveOrganiserEvent(need(seat, "events").orgId, b.event, actor); invalidatePublicCatalog(); return ok(r); }
       case "pause": { const r = await pauseOrganiserEvent(need(seat, "events").orgId, String(b.id ?? ""), b.on === true, actor); invalidatePublicCatalog(); return ok(r); }
       // a cancelled event costs money, so only the owner can do it
       case "cancel": { const r = await cancelOrganiserEvent(need(seat, "owner").orgId, String(b.id ?? ""), String(b.reason ?? ""), actor); invalidatePublicCatalog(); return ok(r); }

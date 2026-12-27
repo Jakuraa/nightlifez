@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatInr, getMinTierPrice, getTierAvailability, type PulseEvent } from "@nightlifez/shared";
 
 import { MARKET } from "@/lib/market";
+import { categoryOf } from "@/lib/marketplace/kinds";
 
 interface EventCardProps {
   event: PulseEvent;
@@ -29,7 +30,7 @@ export function EventCard({ event, compact = false }: EventCardProps) {
         />
         <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3">
           <span className="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur">
-            {event.category}
+            {(MARKET ? categoryOf(event.tag)?.label : null) ?? event.category}
           </span>
           {MARKET ? event.id.startsWith("nlz-") ? <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">{event.organizerName === "NIGHTLIFEZ" ? "NIGHTLIFEZ Original" : "NIGHTLIFEZ Pick"}</span> : null : <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase text-white">
             {event.activePhase.replace("_", " ")}
@@ -49,7 +50,7 @@ export function EventCard({ event, compact = false }: EventCardProps) {
             {event.title}
           </h3>
           <p className="truncate text-xs text-[#5e6473]">
-            {event.venueName}
+            {event.online ? "Online" : event.venueName}
             {event.distanceKm ? ` · ${event.distanceKm} km` : ""}
           </p>
         </div>

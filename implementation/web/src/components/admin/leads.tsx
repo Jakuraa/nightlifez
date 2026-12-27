@@ -8,6 +8,7 @@ import { call, day, Field, Go, inputCls } from "@/components/market/ui";
 import { CopyButton } from "@/components/organiser/Share";
 import { saveCsv } from "@/components/organiser/csv";
 import { Bars, C, num, pct, Tile } from "./charts";
+import { type Def, TimePick, useFilters } from "./filters";
 import { Card, Chip, Grid, ink, List, Panel, Pick, useData, Wait, type State } from "./parts";
 import { Organisers, type Market } from "./tools";
 
@@ -32,17 +33,20 @@ export function OrganiserDesk({ m, state, reload }: { m: Market | null; state: S
   );
 }
 
+const NONE: Lead[] = [];
+const LEAD_DEFS: Def<Lead>[] = [{ key: "last", name: "Last seen", kind: "date", get: (x) => x.last }, { key: "first", name: "First seen", kind: "date", get: (x) => x.first }, { key: "next", name: "Call again on", kind: "date", ahead: true, get: (x) => x.nextOn || null }, { key: "city", name: "City", kind: "pick", get: (x) => x.city }, { key: "step", name: "Reached", kind: "pick", order: STEP, get: (x) => STEP[x.step]! }, { key: "from", name: "Came from", kind: "pick", get: (x) => x.source }, { key: "calls", name: "Calls", kind: "pick", get: (x) => (x.calls > 2 ? "3 or more" : String(x.calls)) }];
 function Leads() {
-  const { data, state, reload } = useData<{ leads: Lead[]; sheet: SheetState }>(`${MARKET}?view=leads`), [f, setF] = useState<"all" | "due" | LeadStatus>("all"), [at, setAt] = useState<Lead | "new" | null>(null);
+  const { data, state, reload } = useData<{ leads: Lead[]; sheet: SheetState }>(`${MARKET}?view=leads`), [f, setF] = useState<"all" | "due" | LeadStatus>("all"), [at, setAt] = useState<Lead | "new" | null>(null), flt = useFilters(data?.leads ?? NONE, LEAD_DEFS, "leads");
   if (!data) return <Wait state={state} reload={reload} />;
-  const l = data.leads, count = (s: LeadStatus) => l.filter((x) => x.status === s).length, late = l.filter(due), rows = f === "all" ? l : f === "due" ? late : l.filter((x) => x.status === f);
+  const l = flt.list, count = (s: LeadStatus) => l.filter((x) => x.status === s).length, late = l.filter(due), rows = f === "all" ? l : f === "due" ? late : l.filter((x) => x.status === f);
   const csv = () => saveCsv("organiser-leads", [["Phone", "Name", "Brand", "City", "Status", "Reached", "Note", "Call again on", "Calls", "Last call", "Came from", "First seen", "Last seen"], ...rows.map((x) => [x.phone, x.name, x.brand, x.city, STATUS[x.status][0], STEP[x.step]!, x.note, x.nextOn, x.calls, day(x.calledAt), x.source, day(x.first), day(x.last)])]);
   return (
     <div className="space-y-4">
+      {flt.bar}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Tile label="Not spoken yet" value={num(count("NOT_SPOKEN"))} sub="call these first" onClick={() => setF("NOT_SPOKEN")} /><Tile label="Pending" value={num(count("PENDING"))} sub={late.length ? `${num(late.length)} to call today` : "waiting for an answer"} onClick={() => setF("PENDING")} /><Tile label="Converted" value={num(count("CONVERTED"))} sub={pct(count("CONVERTED"), l.length)} onClick={() => setF("CONVERTED")} /><Tile label="Not converted" value={num(count("NOT_CONVERTED"))} onClick={() => setF("NOT_CONVERTED")} /></div>
       <Card title="Organiser leads" note="Every organiser who wrote on WhatsApp or logged in. Tap one, call, then set the status yourself." action={<div className="flex shrink-0 flex-wrap justify-end gap-2"><button type="button" onClick={() => setAt("new")} className="min-h-11 rounded-full bg-[#5b3df5] px-4 text-sm font-bold text-white">Add a lead</button>{rows.length ? <button type="button" onClick={csv} className="min-h-11 rounded-full border border-[#d5d8e6] px-4 text-sm font-bold">Download</button> : null}</div>}>
         <div className="mb-3"><Pick label="Which leads" value={f} set={setF} items={[["all", `All ${l.length}`], ...(late.length || f === "due" ? [["due", `Call today ${late.length}`] as const] : []), ...KEYS.map((k) => [k, `${STATUS[k][0]} ${count(k)}`] as const)]} /></div>
-        <List key={f} rows={rows} id={(x) => x.phone} step={15} open={setAt} search={(x) => `${x.name} ${x.brand} ${x.city} ${x.phone} ${x.note}`} empty={f === "all" ? "No organiser has written yet." : "Nobody in this group."} cols={[
+        <List key={f + flt.key} rows={rows} id={(x) => x.phone} step={15} open={setAt} search={(x) => `${x.name} ${x.brand} ${x.city} ${x.phone} ${x.note}`} empty={f === "all" ? "No organiser has written yet." : "Nobody in this group."} cols={[
           { name: "Organiser", main: true, get: (x) => <>{nameOf(x)}<span className={`block text-xs font-medium ${ink}`}>{shown(x.phone)}{x.city ? ` · ${x.city}` : ""}</span></> },
           { name: "Status", left: true, get: (x) => <Chip tone={STATUS[x.status][1]}>{STATUS[x.status][0]}</Chip> },
           { name: "Reached", left: true, get: (x) => STEP[x.step], sort: (x) => x.step },
@@ -118,7 +122,7 @@ function OrgBehaviour() {
   const s = b?.site, rows = (l: { name: string; people: number; times: number }[]) => l.slice(0, 12).map((x) => ({ name: x.name, value: x.people, note: `${num(x.times)} times` }));
   return (
     <div className="space-y-4">
-      <Pick<Period> label="Time" value={p} set={setP} items={[["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"], ["month", "30 days"]]} />
+      <TimePick value={p} set={setP} />
       {!b ? <Wait state={state} reload={reload} /> : <>
         <Card title="How far organisers come" note="All leads until today. The biggest drop is where they need your help."><Bars rows={b.reached.map((x) => ({ name: x.name, value: x.people, note: pct(x.people, b.reached[0]!.people) }))} /></Card>
         <Card title="Offer page, before the login" note="partner.nightlifez.com. Visitors have no name here.">{s ? <><div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Tile label="Visitors" value={num(s.visitors)} /><Tile label="Asked for the login code" value={num(s.asked)} sub={pct(s.asked, s.visitors)} /><Tile label="Left within 10 seconds" value={pct(s.quick, s.measured)} /><Tile label="Usual time on the page" value={secs(s.seconds)} /></div>

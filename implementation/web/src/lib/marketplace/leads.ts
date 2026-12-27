@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { daysOf } from "../insights/dims.ts";
 import { recordAuditLog } from "../authStore.ts";
 import { getInsights, type Period } from "../insights/service.ts";
 import { HOUSE_ORG_ID } from "./config.ts";
@@ -76,7 +77,6 @@ export async function leadStory(phoneRaw: string): Promise<StepLine[]> {
     OR a.organization_id IN (SELECT g.id FROM organizations g JOIN users u ON u.id = g.created_by WHERE u.phone IS NOT NULL AND ${P("u.phone")} = $1) ORDER BY a.at DESC, a.id DESC LIMIT 100`, [leadPhone(phoneRaw)]);
   return r.rows.map((x) => ({ at: iso(x.at)!, kind: x.kind, what: String(x.what) }));
 }
-const DAYS: Record<Period, [number, number]> = { today: [0, 0], yesterday: [1, 1], week: [6, 0], month: [29, 0] };
 export interface OrganiserBehaviour {
   /** partner.nightlifez.com before the login. null: the counter could not be read */
   site: { visitors: number; seconds: number | null; quick: number; measured: number; deep: number; asked: number; from: { name: string; visitors: number; asked: number }[]; cities: { name: string; visitors: number }[]; phones: { name: string; visitors: number }[]; taps: { name: string; count: number }[] } | null;
@@ -85,7 +85,7 @@ export interface OrganiserBehaviour {
   active: number; opens: { name: string; people: number; times: number }[]; did: { name: string; people: number; times: number }[]; errors: { name: string; people: number; times: number }[];
 }
 export async function organiserBehaviour(period: Period, leads: Lead[]): Promise<OrganiserBehaviour> {
-  const [a, b] = DAYS[period], pool = await db(), when = "(at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN (NOW() AT TIME ZONE 'Asia/Kolkata')::date - $1::int AND (NOW() AT TIME ZONE 'Asia/Kolkata')::date - $2::int";
+  const l = daysOf(period), a = l.at(-1)!, b = l[0]!, pool = await db(), when = "(at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date";
   const [rows, active, d] = await Promise.all([
     pool.query(`SELECT kind, what, COUNT(DISTINCT COALESCE(organization_id, user_id))::int AS people, COUNT(*)::int AS times FROM organiser_activity WHERE ${when} GROUP BY 1, 2 ORDER BY 3 DESC, 4 DESC LIMIT 200`, [a, b]),
     pool.query(`SELECT COUNT(DISTINCT COALESCE(organization_id, user_id))::int AS n FROM organiser_activity WHERE ${when}`, [a, b]),

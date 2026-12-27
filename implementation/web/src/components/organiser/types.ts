@@ -3,10 +3,11 @@ import type { AdRow } from "@/lib/marketplace/adrun";
 import type { Extras } from "@/lib/marketplace/events";
 import type { Tags, SourceRow } from "@/lib/marketplace/links";
 import type { Insights } from "@/lib/insights/service";
+import type { Settings } from "@/lib/marketplace/settings";
 
-export interface EvType { id: string; name: string; price: number; buyerPays: number; tickets: number; admits: number; sold: number; from: string; until: string; min: number; max: number; hidden: boolean; after: string; perks: string }
+export interface EvType { id: string; name: string; price: number; buyerPays: number; tickets: number; admits: number; sold: number; from: string; until: string; min: number; max: number; hidden: boolean; after: string; perks: string; /** paid at the door */ rest: number; validDays: number | null }
 export type EvExtras = Extras;
-export interface Ev { extras: Extras; codes: number; views: { views: number; visitors: number; form: number }; slug: string; id: string; title: string; status: string; photo: string; photoId: string; venueName: string; venueAddress: string; about: string; category: string; city: string; types: EvType[]; price: number; buyerPays: number; tickets: number; sold: number; money: number | null; over: boolean; starts: string; ends: string; when: string }
+export interface Ev { who: { people: number; men: number; women: number }; asks: number; extras: Extras; codes: number; views: { views: number; visitors: number; form: number }; slug: string; id: string; title: string; status: string; photo: string; photoId: string; venueName: string; venueAddress: string; about: string; category: string; city: string; types: EvType[]; price: number; buyerPays: number; tickets: number; sold: number; money: number | null; over: boolean; starts: string; ends: string; when: string }
 export interface Details { status: string; contact_name?: string; contact_phone?: string; address?: string; social_link?: string | null; gstin?: string | null; pan_last4?: string; account_last4?: string; upi_shown?: string | null; review_note?: string | null; payouts_paused: boolean }
 export interface Money {
   totals: { sold: number; passes: number; toCome: number; paidOut: number; owes: number };
@@ -15,7 +16,7 @@ export interface Money {
   payouts: { id: string; amount: number; deductions: number; other: number; orders: number; status: string; reference: string | null; createdAt: string; paidAt: string | null }[];
 }
 export interface Organiser { id: string; name: string; status: string; role: TeamRole; powers: Power[]; details: Details | null; newTerms?: boolean }
-export interface Home { phone: string | null; categories: { id: string; label: string }[]; cities: { id: string; label: string }[]; channels: string[]; seats: { orgId: string; name: string; role: TeamRole }[]; organiser: Organiser | null; events?: Ev[]; money?: Money }
+export interface Home { phone: string | null; categories: { id: string; label: string; group: string }[]; cities: { id: string; label: string }[]; channels: string[]; seats: { orgId: string; name: string; role: TeamRole }[]; organiser: Organiser | null; events?: Ev[]; money?: Money; settings?: Settings & { slug: string } }
 export interface AdsData { sources: SourceRow[]; tags: Tags; ads: Omit<AdRow, "organiser">[]; fromSales: number }
 export interface TeamData { team: { id: string; name: string; phone: string; role: TeamRole; addedAt: string; lastSeen: string | null }[]; history: { at: string; who: string; what: string }[] }
 export type Numbers = Insights & { customers: { buyers: number; back: number; each: number; groups: { name: string; people: number }[]; came: number; sold: number } };

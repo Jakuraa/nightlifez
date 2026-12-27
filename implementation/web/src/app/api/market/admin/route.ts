@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { assertAuthorized } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { publishOrganiserEvents, cancelOrganiserEvent } from "@/lib/marketplace/events";
-import { listAds, runAds, saveSetting, setting, stopAd } from "@/lib/marketplace/adrun";
+import { AUTO_KEY, editAd, listAds, runAds, saveSetting, setting, stopAd } from "@/lib/marketplace/adrun";
 import { callBot } from "@/lib/marketplace/bridge";
 import { asRange, getAccounts, getOwnerAccounts, getSettlement, removeEntry, saveEntry } from "@/lib/marketplace/accounts";
 import { HOUSE_ORG_ID } from "@/lib/marketplace/config";
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
       pool.query(`SELECT e.id, e.title, e.date_label, e.venue_name, e.lifecycle_status AS status, e.organization_id, (SELECT MIN(t.price_inr) FROM ticket_tiers t WHERE t.event_id = e.id) AS price_inr, (SELECT SUM(t.total_quota)::int FROM ticket_tiers t WHERE t.event_id = e.id) AS total_quota FROM events e JOIN organiser_verifications v ON v.organization_id = e.organization_id
         WHERE e.starts_at > NOW() - INTERVAL '7 days' AND e.lifecycle_status <> 'DRAFT' ORDER BY e.starts_at LIMIT 200`),
       getAdminMoney(o.actor),
-      listAds(null), setting("auto_ads", "on"), callBot<{ connected: boolean; manage: boolean; active?: boolean; money?: number | null; error?: string }>("__ads", "adReady").catch(() => null)
+      listAds(null), setting(AUTO_KEY, "off"), callBot<{ connected: boolean; manage: boolean; active?: boolean; money?: number | null; error?: string }>("__ads", "adReady").catch(() => null)
     ]);
     return NextResponse.json({ organisers: orgs.rows, events: events.rows, ads, autoAds: autoAds === "on", meta, money, syncError }, { headers: no });
   } catch (e) { return fail(e, 500); }
@@ -74,7 +74,8 @@ export async function POST(request: Request) {
       }
       case "adStart": return NextResponse.json({ started: await runAds(b.id ?? "") }, { headers: no });
       case "adStop": await stopAd(null, b.id ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
-      case "autoAds": await saveSetting("auto_ads", b.on === "yes" ? "on" : "off", actor); return NextResponse.json({ ok: true }, { headers: no });
+      case "adEdit": await editAd(b.id ?? "", b as Record<string, unknown>, actor); return NextResponse.json({ ok: true }, { headers: no });
+      case "autoAds": await saveSetting(AUTO_KEY, b.on === "yes" ? "on" : "off", actor); return NextResponse.json({ ok: true }, { headers: no });
       // money that the bank confirmed moves on by itself: open requests become settlements, paid ads start
       case "bank": { const r = await importBankStatement(b.csv ?? "", actor); await settleRequests(actor); await runAds().catch((e) => console.error("[ads]", e)); return NextResponse.json(r, { headers: no }); }
       case "money": await confirmMoney(b.code ?? "", b.reference ?? "", actor); await settleRequests(actor); await runAds().catch((e) => console.error("[ads]", e)); return NextResponse.json({ ok: true }, { headers: no });

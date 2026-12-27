@@ -41,7 +41,7 @@ export async function syncPaidOrders(): Promise<number> {
   lastSkipped = skipped; if (skipped.length) console.error("[market] orders not taken into the accounts", skipped.join(" | ").slice(0, 500));
   for (const org of new Set(fresh.map((o) => o.oid!))) { // the organiser hears about a sale in WhatsApp, if his free 24 hours are open
     const mine = fresh.filter((o) => o.oid === org), qty = mine.reduce((a, o) => a + o.qty, 0), sum = mine.reduce((a, o) => a + (o.tickets ?? 0), 0);
-    await tellOrganiser(org, `🎉 ${qty} new ${qty === 1 ? "ticket" : "tickets"} ${sum ? "sold" : "booked"}\n${[...new Set(mine.map((o) => o.name))].join("\n")}${sum ? `\n\n₹${sum.toLocaleString("en-IN")} is yours. Ask for it from tomorrow in your account.` : ""}`);
+    if (((await (await db()).query("SELECT settings_json->>'tellSales' AS t FROM organiser_settings WHERE organization_id = $1", [org])).rows[0]?.t ?? "true") !== "false") await tellOrganiser(org, `🎉 ${qty} new ${qty === 1 ? "ticket" : "tickets"} ${sum ? "sold" : "booked"}\n${[...new Set(mine.map((o) => o.name))].join("\n")}${sum ? `\n\n₹${sum.toLocaleString("en-IN")} is yours. Ask for it from tomorrow in your account.` : ""}`);
   }
   return n;
 }

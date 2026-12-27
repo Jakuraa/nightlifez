@@ -4,7 +4,7 @@ import { cleanSource, sourceKind, sourceName } from "../insights/ads.ts";
 import { getCounter, getShopBridge } from "./bridge.ts";
 import { db, type Actor } from "./organisers.ts";
 
-export const CHANNELS = ["Instagram ad", "Facebook ad", "Google ad", "Instagram post or story", "WhatsApp group", "Influencer", "Other"] as const;
+export const CHANNELS = ["Instagram ad", "Facebook ad", "Google ad", "Instagram post or story", "WhatsApp group", "Promoter", "Influencer", "Other"] as const;
 const SITE = "https://nightlifez.com";
 export const linkUrl = (slug: string, code: string) => `${SITE}/events/${slug}?utm_content=${code}`;
 
@@ -15,7 +15,7 @@ export async function linkNames(orgId: string): Promise<Record<string, string>> 
  * Every source of visitors and buyers, found by itself: Meta ads, Google ads, ads we run, special links, Instagram, search, direct.
  * Visitors of the last 30 days; tickets and money since the start.
  */
-export interface SourceRow { src: string; name: string; kind: ReturnType<typeof sourceKind>; events: string; visitors: number; booked: number; sent: number; orders: number; tickets: number; sales: number; spend: number; auto: boolean; url: string | null }
+export interface SourceRow { src: string; name: string; kind: ReturnType<typeof sourceKind>; events: string; visitors: number; booked: number; sent: number; orders: number; tickets: number; sales: number; spend: number; auto: boolean; url: string | null; /** a promoter: rupees for each ticket, and what he got already */ pay: number; paidOut: number }
 export async function listSources(orgId: string, host: string | null, now = Date.now()): Promise<SourceRow[]> {
   const pool = await db(), days = [...Array(30).keys()].map((i) => new Date(now + 330 * 6e4 - i * 864e5).toISOString().slice(0, 10));
   const [l, ev, paid, typed, ads, visits, orders] = await Promise.all([
@@ -28,7 +28,7 @@ export async function listSources(orgId: string, host: string | null, now = Date
   ]);
   const mine = new Map(ev.rows.map((e) => [`/events/${e.slug}`, String(e.title)])), rows = new Map<string, SourceRow>(), links = new Map(l.rows.map((r) => [String(r.code), r])), ad = new Map(ads.rows.map((a) => [`ad-${a.id}`, a])), spent = new Map(typed.rows.map((r) => [String(r.src), r.spend_inr as number]));
   const row = (raw: string): SourceRow => { const c = cleanSource(raw), k = sourceKind(c), k2 = sourceName(c).includes(" · ") ? "nightlifez" : k === "Link" && !links.has(c) ? "other-link" : c, was = rows.get(k2); if (was) return was;
-    const link = links.get(c), a = ad.get(c), x: SourceRow = { src: k2, name: link ? String(link.name) : a ? `Instagram ad for ${a.title}` : k2 === "nightlifez" ? "NIGHTLIFEZ website and ads" : k2 === "other-link" ? "A deleted link" : sourceName(c), kind: k2 === c ? k : "Free", events: link ? String(link.title) : "", visitors: 0, booked: 0, sent: 0, orders: 0, tickets: 0, sales: 0, spend: a ? Math.round(Number(a.spend_inr) * 1.18) : link ? link.spend_inr : spent.get(c) ?? 0, auto: Boolean(a), url: link ? linkUrl(String(link.slug), c) : null };
+    const link = links.get(c), a = ad.get(c), x: SourceRow = { src: k2, name: link ? String(link.name) : a ? `Instagram ad for ${a.title}` : k2 === "nightlifez" ? "NIGHTLIFEZ website and ads" : k2 === "other-link" ? "A deleted link" : sourceName(c), kind: k2 === c ? k : "Free", events: link ? String(link.title) : "", visitors: 0, booked: 0, sent: 0, orders: 0, tickets: 0, sales: 0, spend: a ? Math.round(Number(a.spend_inr) * 1.18) : link ? link.spend_inr : spent.get(c) ?? 0, auto: Boolean(a), pay: link?.pay_inr ?? 0, paidOut: link?.paid_out_inr ?? 0, url: link ? linkUrl(String(link.slug), c) : null };
     rows.set(k2, x); return x; };
   for (const c of links.keys()) row(c);
   for (const v of visits) { const p = v.p.find((q) => mine.has(q)) ?? (v.fp && mine.has(v.fp) ? v.fp : null); if (!p) continue; const r = row(v.s); r.visitors++; if (v.fp && mine.has(v.fp)) r.booked++; }
@@ -41,10 +41,11 @@ export async function makeLink(orgId: string, raw: Record<string, unknown>, acto
   if (name.length < 2) throw new Error("Please give the link a name, for example Reel 1.");
   if (!(CHANNELS as readonly string[]).includes(channel)) throw new Error("Please choose where you will use the link.");
   const pool = await db(), e = (await pool.query("SELECT slug FROM events WHERE id = $1 AND organization_id = $2", [raw.eventId, orgId])).rows[0];
+  const pay = Number(raw.pay ?? 0); if (!Number.isInteger(pay) || pay < 0 || pay > 10_000) throw new Error("Please type the promoter's money for each ticket in whole rupees.");
   if (!e) throw new Error("Please choose your event.");
   if ((await pool.query("SELECT COUNT(*)::int AS n FROM organiser_links WHERE organization_id = $1", [orgId])).rows[0].n >= 200) throw new Error("200 links are the most. Please delete old ones first.");
   const code = `l${crypto.randomBytes(5).toString("hex")}`;
-  await pool.query("INSERT INTO organiser_links (code, organization_id, event_id, name, channel) VALUES ($1,$2,$3,$4,$5)", [code, orgId, raw.eventId, name, channel]);
+  await pool.query("INSERT INTO organiser_links (code, organization_id, event_id, name, channel, pay_inr) VALUES ($1,$2,$3,$4,$5,$6)", [code, orgId, raw.eventId, name, channel, pay]);
   await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_LINK_MADE", targetType: "organization", targetId: orgId, afterJson: { code, name, channel } });
   return { code, url: linkUrl(String(e.slug), code) };
 }
@@ -54,6 +55,12 @@ export async function setSpend(orgId: string, code: string, spend: unknown): Pro
   if (/^l[0-9a-f]{10}$/.test(code)) { if (!(await (await db()).query("UPDATE organiser_links SET spend_inr = $3 WHERE code = $1 AND organization_id = $2", [code, orgId, n])).rowCount) throw new Error("Link not found."); return; }
   if (!/^[mg]-[a-z0-9-]{1,36}$|^google-ad$|^instagram$/.test(code)) throw new Error("This source has no cost.");
   await (await db()).query("INSERT INTO organiser_spend (organization_id, src, spend_inr) VALUES ($1,$2,$3) ON CONFLICT (organization_id, src) DO UPDATE SET spend_inr = $3", [orgId, code, n]);
+}
+/** The organiser paid his promoter from his own UPI app and notes it here. We never touch this money. */
+export async function paidPromoter(orgId: string, code: string, amount: unknown, actor: Actor): Promise<void> {
+  const n = Number(amount); if (!Number.isInteger(n) || n < 1 || n > 1_000_000) throw new Error("Please type the amount in whole rupees.");
+  if (!(await (await db()).query("UPDATE organiser_links SET paid_out_inr = paid_out_inr + $3 WHERE code = $1 AND organization_id = $2 AND pay_inr > 0", [code, orgId, n])).rowCount) throw new Error("Promoter not found.");
+  await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "PROMOTER_PAID", targetType: "organization", targetId: orgId, afterJson: { code, n } });
 }
 export async function removeLink(orgId: string, code: string): Promise<void> {
   if (!(await (await db()).query("DELETE FROM organiser_links WHERE code = $1 AND organization_id = $2", [code, orgId])).rowCount) throw new Error("Link not found.");

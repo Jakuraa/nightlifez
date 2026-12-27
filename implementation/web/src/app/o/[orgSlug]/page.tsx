@@ -5,6 +5,9 @@ import { AppHeader } from "@/components/AppHeader";
 import { CopyShareButton } from "@/components/CopyShareButton";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { getPublicStorefront } from "@/lib/sellerGuestService";
+import { EventCard } from "@/components/EventCard";
+import { MARKET } from "@/lib/market";
+import { HOUSE_ORG_ID } from "@/lib/marketplace/config";
 
 // Cached for every visitor (ISR, like the event page): no cookies, headers or query string are
 // read here. Dropped on any catalogue write by invalidatePublicCatalog().
@@ -32,6 +35,27 @@ export default async function OrganiserStorefrontPage({
   }
 
   const { organization, upcomingEvents, promotedEvents } = storefront;
+  if (MARKET) {
+    const { events } = await getPublicCitiesAndEvents({ city: "all" }, { ttl: "city" }), mine = events.filter((e) => e.organizationId === organization.id), phone = (organization.publicContactPhone ?? "").replace(/\D/g, ""), insta = (organization.instagramHandle ?? "").replace(/^@/, "");
+    if (organization.id === HOUSE_ORG_ID) notFound();
+    return (
+      <div className="min-h-screen pb-16">
+        <AppHeader cities={cities.length > 0 ? cities : SEED_CITIES} />
+        <main className="mx-auto max-w-5xl space-y-6 px-3 py-4 sm:px-6">
+          <section className="overflow-hidden rounded-3xl border border-[#e4e6f0] bg-white">
+            {organization.coverArtworkUrl ? <img src={organization.coverArtworkUrl} alt="" className="aspect-[5/2] w-full object-cover sm:aspect-[4/1]" /> : null}
+            <div className="p-5 sm:p-8">
+              <div className="flex flex-wrap items-center gap-3"><h1 className="break-words text-2xl font-extrabold tracking-tight sm:text-3xl">{organization.name}</h1><span className="rounded-xl bg-[#e3f7ec] px-3 py-1.5 text-sm font-bold text-[#0a6b3b]">✓ Checked by NIGHTLIFEZ</span></div>
+              {organization.bioIntro ? <p className="mt-3 max-w-prose whitespace-pre-line leading-relaxed text-[#3b4050]">{organization.bioIntro}</p> : null}
+              <div className="mt-5 flex flex-wrap gap-2 text-sm font-bold">{/^[6-9]\d{9}$/.test(phone) ? <a href={`tel:+91${phone}`} className="inline-flex min-h-12 items-center rounded-full bg-[#5b3df5] px-6 text-white">Call {phone.slice(0, 5)} {phone.slice(5)}</a> : null}{insta ? <a href={`https://www.instagram.com/${insta}/`} target="_blank" rel="noopener nofollow" className="inline-flex min-h-12 items-center rounded-full border border-[#d5d8e6] px-5">@{insta}</a> : null}<CopyShareButton path={`/o/${organization.slug}`} label="Copy the link" /></div>
+              <p className="mt-4 text-sm text-[#5e6473]">Call with your questions, and book here. Your pass and your refund come from NIGHTLIFEZ.</p>
+            </div>
+          </section>
+          <section><h2 className="mb-3 px-1 text-lg font-extrabold">{mine.length ? "Coming events" : "No events right now"}</h2>{mine.length ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{mine.map((e) => <EventCard key={e.id} event={e} />)}</div> : <p className="px-1 text-[#5e6473]">New events show here. <Link href="/events" className="font-bold text-[#5b3df5]">See all events</Link></p>}</section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f6f7fb] pb-16">

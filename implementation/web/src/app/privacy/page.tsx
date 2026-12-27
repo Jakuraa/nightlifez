@@ -57,7 +57,7 @@ const sections: LegalSection[] = [
         </p>
         <p>
           <strong>Organisers, venues and staff.</strong> Organisation name and legal name, contact email, address, the
-          organiser&apos;s PAN, ID photo, bank account and UPI ID (stored encrypted), pages opened and actions in the organiser account, names, phone numbers and roles of team members and invitations, and records of actions taken
+          organiser&apos;s PAN, ID photo, bank account and UPI ID (stored encrypted), pages opened and actions in the organiser account, names, phone numbers and roles of team members and invitations, the phone number and Instagram name the organiser chooses to show in public on his pages, and records of actions taken
           in the partner and admin consoles (audit logs).
         </p>
         <p>
@@ -140,7 +140,7 @@ const sections: LegalSection[] = [
       <>
         <p>
           <strong>Organisers</strong> of events you RSVP to or book see your name, ticket type, order code and check-in
-          status, your answers to the organiser&apos;s own booking questions, and age and gender as group numbers. They do not get your phone number from us. <strong>Promoters</strong> see
+          status, your answers to the organiser&apos;s own booking questions, and age and gender as group numbers. If you ask to join an event where the organiser approves every guest, he sees the name, age, gender, Instagram name and note you typed. They do not get your phone number from us; if you call an organiser, he sees your number like in any call. <strong>Promoters</strong> see
           aggregated attribution and commission data, not your contact details.
         </p>
         <p>We use the following service providers (Data Processors) to run the Service:</p>

@@ -26,9 +26,11 @@ const sections: LegalSection[] = [
     <li>The price you see is the full price. For events of other organisers it includes their ticket price and our booking fee of 10% with GST.</li>
     <li>You pay by UPI in our WhatsApp chat. Pay only the exact amount, only to the UPI ID shown in our chat.</li>
     <li>We never ask for your UPI PIN, a one-time password or a card number. Nobody from NIGHTLIFEZ will ask you to pay to another account.</li>
+    <li>An organiser&apos;s phone number on the page is for questions. Money you send to an organiser directly is not a NIGHTLIFEZ booking: there is no pass and no refund from us.</li>
+    <li>For some tickets you pay a part now and the rest at the venue. The page shows both amounts. Our booking fee is counted on the part you pay now.</li>
     <li>We compare every payment with our bank. A false, changed or reused payment proof makes the pass invalid, and we can report it to the police.</li></ul> },
   { id: "pass", title: "Your pass and entry", body: <ul>
-    <li>Your pass is personal. Its QR code works once for each person on it. Do not post it in public.</li>
+    <li>Your pass is personal. Its QR code works once for each person on it, or once a day for a membership or an event over some days. Do not post it in public.</li>
     <li>You may not sell a pass for more than you paid, and not copy or change it.</li>
     <li>The place and the organiser decide about entry under their house rules, for example for dress, drunkenness, behaviour, safety or a full house. If you break a rule shown on the event page or the law, there is no refund.</li>
     <li>If you followed all shown rules and were still refused, write to us the same night. We check it with the organiser. If you are right, you get your money back.</li></ul> },

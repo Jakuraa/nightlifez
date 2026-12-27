@@ -22,6 +22,7 @@ import { buyerPrice } from "./marketplace/fee.ts";
 import { getEventDetail, listAllLocations, listCitiesAndEvents } from "./repository.ts";
 
 export const PUBLIC_CATALOG_TAG = "public-catalog";
+const EXTRAS_TAG = "public-event-extras";
 /**
  * Database reads. The database sleeps when nobody asks it, and its free plan counts the hours it is awake, so pages must
  * not wake it. These entries live a day; every change drops them at once (invalidatePublicCatalog), and the hourly job
@@ -41,7 +42,9 @@ function withFee(e: PulseEvent): PulseEvent {
 }
 async function publicList(queryJson: string) {
   const r = await listCitiesAndEvents(JSON.parse(queryJson) as EventQueryInput, { includeNonPublished: false });
-  return { ...r, events: r.events.map(withFee) };
+  // a finished event must not stay in the list until the next clean-up
+  const now = Date.now(), open = isMarketplaceMode() ? r.events.filter((e) => new Date(e.endsAt).getTime() > now) : r.events;
+  return { ...r, events: open.map(withFee) };
 }
 
 const cachedList = unstable_cache(
@@ -61,7 +64,9 @@ const cachedDetail = unstable_cache(
 export const getPublicTags = unstable_cache(async (orgId: string) => { const { getTags } = await import("./marketplace/links.ts"); return getTags(orgId); }, ["public-organiser-tags-v1"], { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] });
 
 /** Line-up, rules, photos and questions of an organiser's event. */
-export const getPublicExtras = unstable_cache(async (eventId: string) => { const { getEventExtras } = await import("./marketplace/events.ts"); return getEventExtras(eventId); }, ["public-event-extras-v1"], { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] });
+export const getPublicExtras = unstable_cache(async (eventId: string) => { const { getEventExtras } = await import("./marketplace/events.ts"); return getEventExtras(eventId); }, ["public-event-extras-v2"], { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG, EXTRAS_TAG] });
+/** After sales: "12 people are coming" and "3 more needed" are counted again. The pages follow within 15 minutes. */
+export function invalidateCounts(): void { try { revalidateTag(EXTRAS_TAG); } catch { /* outside a request */ } }
 
 const cachedShopItem = unstable_cache(
   async (slug: string): Promise<ShopItem | null> => (await getShopBridge()?.list())?.find((x) => x.slug === slug) ?? null,

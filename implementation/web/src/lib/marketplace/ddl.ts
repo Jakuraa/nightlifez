@@ -294,4 +294,33 @@ CREATE TABLE IF NOT EXISTS organiser_activity (
 CREATE INDEX IF NOT EXISTS idx_organiser_activity_at ON organiser_activity (at);
 CREATE INDEX IF NOT EXISTS idx_organiser_activity_org ON organiser_activity (organization_id, at DESC);
 CREATE INDEX IF NOT EXISTS idx_organiser_activity_user ON organiser_activity (user_id, at DESC);
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS rest_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS valid_days INTEGER;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS goal_told_at TIMESTAMPTZ;
+ALTER TABLE organiser_links ADD COLUMN IF NOT EXISTS pay_inr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE organiser_links ADD COLUMN IF NOT EXISTS paid_out_inr INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS organiser_settings (
+  organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+  settings_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS join_requests (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  secret TEXT NOT NULL,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  age INTEGER NOT NULL,
+  gender TEXT NOT NULL,
+  instagram TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'WAITING' CHECK (status IN ('WAITING','YES','NO')),
+  code TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  decided_at TIMESTAMPTZ,
+  UNIQUE (event_id, phone)
+);
+CREATE INDEX IF NOT EXISTS idx_join_requests_org ON join_requests (organization_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_market_checkins_ref ON market_checkins (ref, at DESC);
 `;

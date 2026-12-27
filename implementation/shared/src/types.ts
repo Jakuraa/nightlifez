@@ -874,6 +874,10 @@ export interface PulseEvent {
   activePhase: SalesPhaseStatus;
   partialReservePercent: number | null;
   isFeatured: boolean;
+  /** the finer category an organiser chose, what is listed (event, class, call, member, guide), and whether it runs online */
+  tag?: string;
+  listing?: string;
+  online?: boolean;
   accentColor: string;
   tiers: TicketTier[];
   offers: Offer[];

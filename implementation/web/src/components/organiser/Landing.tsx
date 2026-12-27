@@ -10,7 +10,9 @@ const WHAT: [string, string, string][] = [
   ["Door check", "Scan the QR with any phone. A ticket works only once.", "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8"],
   ["Your team", "Door staff, marketing and accounts get their own login and see only their part.", "M9 11a4 4 0 100-8 4 4 0 000 8zm-7 9c0-4 3-6 7-6s7 2 7 6m1-9a3 3 0 100-6m5 15c0-3-2-5-4-5.500"],
   ["Analytics and forecast", "Sales by day and hour, who buys, where they stop, and how many tickets you will likely sell.", "M4 20V10m6 10V4m6 16v-7m4 7H2"],
-  ["Ads that run by themselves", "Choose a budget, we make and run the Instagram ad. Your own Meta and Google ads are found and counted without any set-up.", "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3"],
+  ["Ads that run by themselves", "Say who should see it and how much to spend. We approve it, and the Instagram ad runs by itself. Your own Meta and Google ads are found and counted without any set-up.", "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3"],
+  ["You decide who comes", "Approve each guest, keep men and women in balance, set a minimum number, or hide the address until they book.", "M12 21s-8-5-8-11a8 8 0 0116 0c0 6-8 11-8 11zM9 10l2 2 4-4"],
+  ["Buyers can call you", "Your number shows on your event page, so new people can ask first and then book.", "M6.6 10.8a15 15 0 006.6 6.6l2.2-2.2 4.6 1V20A17 17 0 013 4h4z"],
   ["Accounts built in", "Every sale, refund, ad and settlement with its balance. Add your costs and see the profit of each event.", "M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"],
   ["Money on request", "Tap “Request my money” from the day after the sale. Every sale and settlement with its bank reference.", "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8"]
 ];
@@ -20,9 +22,9 @@ const ASK: [string, string][] = [
   ["When do I get my money?", "From the day after the sale you tap “Request my money”. We check it with our bank and send it; it usually arrives 2 to 3 hours after that. You don't wait until your event is over."],
   ["Who can see my buyers?", "You see names, ticket types, age groups and who came. Phone numbers stay with NIGHTLIFEZ, so your buyers don't get spam."],
   ["What if I cancel?", "Buyers get their full money back. If we already settled that ticket to you, we take it from your next settlement."],
-  ["Do you help with Instagram ads?", "Yes. Choose the event and the budget in your account. The ad is made and started by itself, and you see views, taps and tickets. You pay only the ad budget."],
+  ["Do you help with Instagram ads?", "Yes. Choose the event and the budget in your account. We approve it, then it starts by itself, and you see views, taps and tickets. You pay only the ad budget."],
   ["Can I give free tickets?", "Yes. Free tickets have no fee for you or your guests. The pass comes at once on WhatsApp."],
-  ["Which events can I sell?", "Real events in India for people aged 21 and above: club nights, parties, live music, comedy, meetups, games, trips and workshops."]
+  ["Which events can I sell?", "Real events in India for people aged 21 and above: club nights, parties, live music, comedy, meetups, games, trips and workshops. Also classes, 1-to-1 calls, memberships, and guides or recordings."]
 ];
 const POINTS = ["No setup fee, no monthly fee", "You keep 100% of your ticket price", "Tickets, door, team and accounts", "Works on your phone"];
 const Point = ({ x }: { x: string }) => <li className="flex items-center gap-2.5"><span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-[#7ef0b0] text-sm font-black text-[#0b3d22]">✓</span>{x}</li>;

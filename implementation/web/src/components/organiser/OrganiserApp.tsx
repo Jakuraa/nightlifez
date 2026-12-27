@@ -6,7 +6,6 @@ import { Box, call, Field, Go, inputCls } from "@/components/market/ui";
 import { Chip, useData, Wait } from "@/components/admin/parts";
 import { resetClientSession } from "@/lib/clientSession";
 import type { Power } from "@/lib/marketplace/team";
-import { Account } from "./Account";
 import { Events } from "./Events";
 import { HomeTab } from "./HomeTab";
 import { Login } from "./Login";
@@ -16,9 +15,11 @@ import { API, api, ROLE, type Home } from "./types";
 const Door = dynamic(() => import("./Door").then((m) => m.Door), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Numbers = dynamic(() => import("./Numbers").then((m) => m.NumbersTab), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Ads = dynamic(() => import("./Ads").then((m) => m.Ads), { loading: () => <Wait state="load" reload={async () => {}} /> });
+const load = { loading: () => <Wait state="load" reload={async () => {}} /> };
+const Help = dynamic(() => import("./Help").then((m) => m.Help), load), SettingsTab = dynamic(() => import("./Settings").then((m) => m.SettingsTab), load);
 const Team = dynamic(() => import("./Team").then((m) => m.Team), { loading: () => <Wait state="load" reload={async () => {}} /> });
 
-export type Tab = "home" | "events" | "door" | "numbers" | "ads" | "money" | "team" | "account";
+export type Tab = "home" | "events" | "door" | "numbers" | "ads" | "money" | "team" | "account" | "help";
 const TABS: { id: Tab; name: string; power: Power | null; d: string }[] = [
   { id: "home", name: "Home", power: null, d: "M3 11l9-8 9 8v10h-6v-6H9v6H3z" },
   { id: "events", name: "Events", power: "events", d: "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4" },
@@ -27,7 +28,8 @@ const TABS: { id: Tab; name: string; power: Power | null; d: string }[] = [
   { id: "numbers", name: "Analytics", power: "insights", d: "M4 20V10m6 10V4m6 16v-7m4 7H2" },
   { id: "ads", name: "Ads and links", power: "ads", d: "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3" },
   { id: "team", name: "Team", power: "owner", d: "M9 11a4 4 0 100-8 4 4 0 000 8zm-7 9c0-4 3-6 7-6s7 2 7 6m1-9a3 3 0 100-6m5 15c0-3-2-5-4-5.500" },
-  { id: "account", name: "Account", power: "owner", d: "M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6" }
+  { id: "account", name: "Settings", power: "owner", d: "M4 7h10m4 0h2M4 17h2m4 0h10M16 4.500v5M8 14.500v5" },
+  { id: "help", name: "Help", power: null, d: "M12 21a9 9 0 100-18 9 9 0 000 18zM9.500 9.500a2.500 2.500 0 114 2c-1 .700-1.500 1.200-1.500 2.300M12 17h.010" }
 ];
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const Logo = () => <div className="flex min-w-0 items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><div><div className="font-extrabold leading-tight tracking-tight">NIGHTLIFEZ</div><div className="text-sm text-[#5e6473]">Organisers</div></div></div>;
@@ -68,7 +70,7 @@ export function OrganiserApp() {
       <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-4 lg:px-8 lg:pb-16 lg:pt-8">
         <header className="mb-4 flex items-start justify-between gap-3 lg:hidden"><Logo /><div className="max-w-[50%] text-right [&_p]:justify-end">{who}</div></header>
         <h1 className="mb-4 text-2xl font-extrabold tracking-tight sm:text-3xl">{TABS.find((t) => t.id === now)!.name}</h1>
-        {now === "home" ? <HomeTab {...props} /> : now === "events" ? <Events {...props} openId={eventId} /> : now === "door" ? <Door {...props} openId={eventId} /> : now === "numbers" ? <Numbers {...props} openId={eventId} /> : now === "ads" ? <Ads {...props} openId={eventId} /> : now === "money" ? <MoneyTab {...props} /> : now === "team" ? <Team {...props} /> : <Account {...props} />}
+        {now === "home" ? <HomeTab {...props} /> : now === "events" ? <Events {...props} openId={eventId} /> : now === "door" ? <Door {...props} openId={eventId} /> : now === "numbers" ? <Numbers {...props} openId={eventId} /> : now === "ads" ? <Ads {...props} openId={eventId} /> : now === "money" ? <MoneyTab {...props} /> : now === "team" ? <Team {...props} /> : now === "help" ? <Help {...props} /> : <SettingsTab key={o.id} {...props} />}
       </main>
       <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e4e6f0] bg-white nlz-safe-bottom lg:hidden">
         {more ? <div className="grid grid-cols-2 gap-2 border-b border-[#eef0f5] p-3">{rest.map((t) => <button key={t.id} type="button" onClick={() => go(t.id)} className={`flex min-h-12 items-center gap-3 rounded-2xl border px-4 text-left font-bold ${now === t.id ? "border-[#5b3df5] bg-[#f5f3ff]" : "border-[#e4e6f0]"}`}><Icon d={t.d} />{t.name}</button>)}<button type="button" onClick={() => void out()} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold text-[#5e6473]">Log out</button></div> : null}

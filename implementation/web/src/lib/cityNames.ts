@@ -1,0 +1,2 @@
+/** City names of the marketplace, for lists in the browser. The server keeps the same list as EVENT_CITIES. */
+export const EVENT_CITY_NAMES: Record<string, string> = { bengaluru: "Bengaluru", chennai: "Chennai", hyderabad: "Hyderabad", coimbatore: "Coimbatore", mumbai: "Mumbai", goa: "Goa", pune: "Pune", "new-delhi": "Delhi NCR", kochi: "Kochi", kolkata: "Kolkata", ahmedabad: "Ahmedabad", jaipur: "Jaipur", chandigarh: "Chandigarh", gurugram: "Gurugram" };

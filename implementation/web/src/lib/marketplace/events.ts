@@ -1,19 +1,16 @@
 import crypto from "node:crypto";
 import { z } from "zod";
+import { EVENT_CITY_NAMES } from "../cityNames.ts";
 import { recordAuditLog } from "../authStore.ts";
 import { getShopBridge, type ShopCode, type ShopEvent } from "./bridge.ts";
 import { HOUSE_ORG_ID } from "./config.ts";
 import { buyerPrice } from "./fee.ts";
+import { advanceOk, CATEGORIES, categoryOf, type Kind } from "./kinds.ts";
 import { markRefundDue, syncPaidOrders } from "./orders.ts";
 import { assertOrganiserApproved, db, tx, type Actor } from "./organisers.ts";
 
-const CATS = { club: "nightlife", party: "parties", meet: "meetups", trips: "experiences", games: "meetups", music: "concerts", comedy: "comedy", fun: "workshops" } as const;
-type Cat = keyof typeof CATS;
-export const EVENT_CATEGORIES: { id: Cat; label: string }[] = [
-  { id: "club", label: "Club night" }, { id: "party", label: "Party" }, { id: "meet", label: "Meetup" }, { id: "music", label: "Live music" },
-  { id: "comedy", label: "Comedy" }, { id: "games", label: "Games" }, { id: "trips", label: "Trip" }, { id: "fun", label: "Workshop" }
-];
-export const EVENT_CITIES = [["bengaluru", "Bengaluru"], ["chennai", "Chennai"], ["hyderabad", "Hyderabad"], ["coimbatore", "Coimbatore"], ["mumbai", "Mumbai"], ["goa", "Goa"], ["pune", "Pune"], ["new-delhi", "Delhi NCR"], ["kochi", "Kochi"], ["kolkata", "Kolkata"], ["ahmedabad", "Ahmedabad"], ["jaipur", "Jaipur"], ["chandigarh", "Chandigarh"], ["gurugram", "Gurugram"]].map(([id, label]) => ({ id: id!, label: label! }));
+export const EVENT_CATEGORIES: { id: string; label: string; group: string }[] = CATEGORIES.map(({ id, label, group }) => ({ id, label, group }));
+export const EVENT_CITIES = Object.entries(EVENT_CITY_NAMES).map(([id, label]) => ({ id, label }));
 const at = z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/, "Please choose the date and time.");
 const ticketType = z.object({
   id: z.string().regex(/^[a-z0-9]{0,8}$/).default(""),
@@ -27,8 +24,12 @@ const ticketType = z.object({
   hidden: z.boolean().default(false),
   /** opens when the ticket with this name is sold out */
   after: z.string().trim().max(40).default(""),
-  perks: z.string().trim().max(200, "The ticket text can have 200 letters.").default("")
-}).refine((t) => !t.from || !t.until || t.until > t.from, "A ticket must stop selling after it starts selling.").refine((t) => t.max >= t.min, "The most tickets in one booking must be at least the fewest.");
+  perks: z.string().trim().max(200, "The ticket text can have 200 letters.").default(""),
+  /** advance now, this much at the door */
+  rest: z.number().int("Please use whole rupees.").min(0).max(100_000).default(0),
+  /** memberships: how many days after the booking the pass works */
+  validDays: z.number().int().min(1).max(400).nullable().default(null)
+}).refine((t) => !t.rest || (t.price > 0 && advanceOk(t.price, t.rest)), "At least 30% of the full price must be paid online.").refine((t) => !t.from || !t.until || t.until > t.from, "A ticket must stop selling after it starts selling.").refine((t) => t.max >= t.min, "The most tickets in one booking must be at least the fewest.");
 const line = (n: number) => z.string().trim().min(1).max(n);
 const url = (rx: RegExp, msg: string) => z.string().trim().max(400).refine((u) => !u || rx.test(u), msg).default("");
 export const extrasSchema = z.object({
@@ -45,14 +46,35 @@ export const extrasSchema = z.object({
   questions: z.array(z.object({ id: z.string().regex(/^[a-z0-9]{1,8}$/), q: line(100), must: z.boolean().default(false), options: z.array(line(40)).max(8).default([]) })).max(3, "3 questions are the most. More questions mean fewer bookings.").default([]),
   unlisted: z.boolean().default(false),
   closes: z.enum(["start", "1h", "3h", "end"]).default("start"),
-  message: z.string().trim().max(300).default("")
+  message: z.string().trim().max(300).default(""),
+  kind: z.enum(["event", "class", "call", "member", "guide"]).default("event"),
+  online: z.boolean().default(false),
+  /** shown on the event page, so buyers can call before they book */
+  phone: z.string().trim().transform((p) => p.replace(/[\s-]/g, "").replace(/^(\+?91|0)(?=\d{10}$)/, "")).pipe(z.string().regex(/^([6-9]\d{9})?$/, "The phone number needs 10 digits.")).default(""),
+  /** the exact address goes only to people with a pass */
+  hideAddress: z.boolean().default(false), secretAddress: z.string().trim().max(200).default(""),
+  /** runs only with this many guests; decided this many hours before the start */
+  minGuests: z.number().int().min(0).max(5000).default(0), decideHours: z.number().int().min(3).max(168).default(24),
+  /** men and women: one side waits when it is this many ahead. 0 = off */
+  balance: z.number().int().min(0).max(200).default(0),
+  pickups: z.array(z.object({ place: line(28), time: z.union([z.string().regex(/^\d\d:\d\d$/), z.literal("")]).default("") })).max(8, "8 pickup points are the most.").default([]),
+  /** the same pass works once on every day */
+  daily: z.boolean().default(false),
+  /** the organiser says yes to every guest before they can pay */
+  approve: z.boolean().default(false),
+  noindex: z.boolean().default(false), showCount: z.boolean().default(false),
+  /** photos after the event */
+  photosLink: url(/^https:\/\/[^\s]+\.[^\s]+/, "The photo link must start with https://").default("")
 });
 export type Extras = z.infer<typeof extrasSchema>;
+const clockText = (t: string) => { const [h = 0, m = 0] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+export const PICKUP_Q = "Where do you get in?", pickupText = (p: { place: string; time: string }) => `${p.place}${p.time ? `, ${clockText(p.time)}` : ""}`;
+export const PICKUP_ID = "pickup", HIDDEN_ADDRESS = "The exact address comes with your pass.";
 export const readExtras = (raw: unknown): Extras => { const r = extrasSchema.safeParse(raw ?? {}); return r.success ? r.data : extrasSchema.parse({}); };
 export const organiserEventSchema = z.object({
   id: z.string().trim().optional(),
   title: z.string().trim().min(4, "Please type the event name.").max(90),
-  category: z.enum(Object.keys(CATS) as [Cat, ...Cat[]]),
+  category: z.string().refine((x) => Boolean(categoryOf(x)), "Please choose the category."),
   starts: at, ends: at,
   city: z.string().refine((c) => EVENT_CITIES.some((x) => x.id === c), "Please choose the city.").default("bengaluru"),
   venueName: z.string().trim().min(3, "Please type the place name.").max(80),
@@ -66,14 +88,17 @@ export const organiserEventSchema = z.object({
   publish: z.boolean()
 }).refine((v) => v.ends > v.starts, { message: "The end time must be after the start time.", path: ["ends"] })
   .refine((v) => new Set(v.types.map((t) => t.name.toLowerCase())).size === v.types.length, { message: "Two tickets have the same name.", path: ["types"] })
+  .refine((v) => v.extras.kind !== "member" || v.types.every((t) => t.validDays), { message: "Please choose how long each membership works.", path: ["types"] })
+  .refine((v) => !v.extras.minGuests || v.extras.minGuests <= v.types.reduce((a, t) => a + t.tickets * t.admits, 0), { message: "The minimum number of guests is higher than your tickets.", path: ["extras"] })
+  .refine((v) => new Set(v.extras.pickups.map(pickupText)).size === v.extras.pickups.length, { message: "Two pickup points are the same.", path: ["extras"] })
   .refine((v) => v.types.some((t) => !t.hidden), { message: "At least one ticket must be open for everybody.", path: ["types"] })
   .refine((v) => v.types.every((t) => !t.after || (t.after.toLowerCase() !== t.name.toLowerCase() && v.types.some((x) => x.name.toLowerCase() === t.after.toLowerCase() && !x.after))), { message: "Please check which ticket opens after which.", path: ["types"] })
   .refine((v) => v.types.every((t) => (!t.until || t.until <= v.ends) && (!t.from || t.from < v.ends)), { message: "A ticket cannot sell after the event is over.", path: ["types"] });
 
 const tierId = (event: string, key: string) => `tier_${event}_${key}`, tierKey = (id: string, event: string) => id.slice(`tier_${event}_`.length);
-interface TierRow { id: string; name: string; price_inr: number; total_quota: number; admits: number; f: string | null; u: string | null; min: number; max: number; hidden: boolean; af: string | null; perks: string }
+interface TierRow { id: string; name: string; price_inr: number; total_quota: number; admits: number; f: string | null; u: string | null; min: number; max: number; hidden: boolean; af: string | null; perks: string; rest: number; days: number | null }
 const IST = (c: string) => `to_char(${c} AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI')`;
-const TIERS = `(SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'price_inr', t.price_inr, 'total_quota', t.total_quota, 'admits', t.admits, 'f', ${IST("t.sale_starts")}, 'u', ${IST("t.sale_ends")}, 'min', t.min_per_order, 'max', t.max_per_order, 'hidden', t.hidden, 'af', t.after_key, 'perks', t.perks) ORDER BY t.section_id) FROM ticket_tiers t WHERE t.event_id = e.id) AS tiers`;
+const TIERS = `(SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'price_inr', t.price_inr, 'total_quota', t.total_quota, 'admits', t.admits, 'f', ${IST("t.sale_starts")}, 'u', ${IST("t.sale_ends")}, 'min', t.min_per_order, 'max', t.max_per_order, 'hidden', t.hidden, 'af', t.after_key, 'perks', t.perks, 'rest', t.rest_inr, 'days', t.valid_days) ORDER BY t.section_id) FROM ticket_tiers t WHERE t.event_id = e.id) AS tiers`;
 const toUtc = (s: string) => new Date(`${s}:00+05:30`);
 /** When booking ends, from the organiser's choice. */
 const closing = (v: { starts: string; ends: string; extras: Extras }) => (v.extras.closes === "end" ? toUtc(v.ends) : new Date(toUtc(v.starts).getTime() - ({ start: 0, "1h": 1, "3h": 3 } as const)[v.extras.closes] * 36e5));
@@ -82,6 +107,9 @@ const slugOf = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-
 function dateLabel(s: string): string {
   return new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(toUtc(s));
 }
+
+/** What stands where a date stands. A guide or a membership has no single evening. */
+const labelOf = (v: { starts: string; ends: string; extras: Extras }): string => { const d = (x: string) => new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" }).format(toUtc(x)), k = v.extras.kind; return k === "guide" ? `Any time until ${d(v.ends)}` : k === "member" ? `Open from ${d(v.starts)}` : v.starts.slice(0, 10) !== v.ends.slice(0, 10) && toUtc(v.ends).getTime() - toUtc(v.starts).getTime() > 20 * 36e5 ? `${dateLabel(v.starts)} to ${d(v.ends)}` : dateLabel(v.starts); };
 
 const later = (s: string, weeks: number) => (s ? new Date(Date.parse(`${s}:00Z`) + weeks * 7 * 864e5).toISOString().slice(0, 16) : s);
 /** Creates or changes an organiser's event, with its place, tickets and photos, in one step. A new event can repeat every week. */
@@ -96,7 +124,8 @@ export async function saveOrganiserEvent(orgId: string, raw: unknown, actor: Act
   return { ...first, made: v.id ? 1 : v.weeks };
 }
 async function saveOne(orgId: string, v: z.infer<typeof organiserEventSchema>, actor: Actor): Promise<{ id: string; slug: string; published: boolean }> {
-  if (toUtc(v.starts).getTime() < Date.now()) throw new Error("The start time is already over.");
+  // a membership or a guide sells until its end, so it may have started already; so may anything that is only being corrected
+  if (toUtc(v.extras.kind === "member" || v.extras.kind === "guide" ? v.ends : v.starts).getTime() < Date.now()) throw new Error("The start time is already over.");
   if (v.publish) await assertOrganiserApproved(orgId);
   const out = await tx(async (c) => {
     const org = (await c.query("SELECT name, rating, tenure_label, approval_status FROM organizations WHERE id = $1 FOR UPDATE", [orgId])).rows[0];
@@ -127,21 +156,22 @@ async function saveOne(orgId: string, v: z.infer<typeof organiserEventSchema>, a
     await c.query(
       `INSERT INTO venues (slug, name, city_slug, address, headline, summary, open_status_label, timings_json, facilities_json, sections_json, organization_id, approval_status, capacity_total)
        VALUES ($1,$2,$6,$3,$2,$3,'','[]','[]','[]',$4,'APPROVED',$5)
-       ON CONFLICT (slug) DO UPDATE SET name=$2, city_slug=$6, address=$3, headline=$2, summary=$3, capacity_total=$5`, [venueSlug, v.venueName, v.venueAddress, orgId, total, v.city]);
+       ON CONFLICT (slug) DO UPDATE SET name=$2, city_slug=$6, address=$3, headline=$2, summary=$3, capacity_total=$5`, [venueSlug, v.venueName, v.extras.hideAddress ? HIDDEN_ADDRESS : v.venueAddress, orgId, total, v.city]);
     const keyOf = (name: string) => types.find((t) => t.name.toLowerCase() === name.toLowerCase())?.id ?? null, refund = REFUND_TEXT[v.extras.refund];
+    const x: Extras = { ...v.extras, secretAddress: v.extras.hideAddress ? v.venueAddress : "", ...(v.extras.kind === "member" || v.extras.kind === "guide" ? { closes: "end" as const } : {}), ...(v.extras.kind === "member" ? { daily: true } : {}) };
     const status = v.publish ? "PUBLISHED" : "DRAFT", art = `/api/media/${v.photoId}`;
     await c.query(
       `INSERT INTO events (id, slug, title, category, city_slug, venue_slug, venue_name, starts_at, ends_at, date_label, artwork_url, extra_json, sales_end, visibility, age_limit, organizer_name, organizer_rating, organizer_tenure, summary,
          highlights_json, facilities_json, policies_json, lineup_json, sales_timeline_json, active_phase, accent_color, organization_id, lifecycle_status, created_by, shop_category, updated_at)
        VALUES ($1,$2,$3,$4,$20,$5,$6,$7,$8,$9,$10,$21,$22,$23,'21+',$11,$12,$13,$14,'[]','[]',$16,'[]','[]','GENERAL_SALE','#5B3DF5',$17,$18,$19,$15,NOW())
-       ON CONFLICT (id) DO UPDATE SET title=$3, category=$4, city_slug=$20, venue_name=$6, starts_at=$7, ends_at=$8, date_label=$9, artwork_url=$10, extra_json=$21, sales_end=$22, visibility=$23, policies_json=$16, summary=$14, shop_category=$15, lifecycle_status=$18, updated_at=NOW()`,
-      [id, slug, v.title, CATS[v.category], venueSlug, v.venueName, toUtc(v.starts), toUtc(v.ends), dateLabel(v.starts), art, org.name, org.rating, org.tenure_label, v.about,
-        v.category, JSON.stringify(["21+ only. Please carry a valid ID.", refund, ...v.extras.rules]), orgId, status, actor.id, v.city, JSON.stringify(v.extras), closing(v), v.extras.unlisted ? "UNLISTED" : "PUBLIC"]);
+       ON CONFLICT (id) DO UPDATE SET title=$3, category=$4, city_slug=$20, venue_name=$6, starts_at=$7, ends_at=$8, date_label=$9, artwork_url=$10, extra_json=$21, sales_end=$22, visibility=$23, policies_json=$16, summary=$14, shop_category=$15, lifecycle_status=$18, goal_told_at = CASE WHEN events.starts_at = $7 THEN events.goal_told_at END, updated_at=NOW()`,
+      [id, slug, v.title, categoryOf(v.category)!.page, venueSlug, v.venueName, toUtc(v.starts), toUtc(v.ends), labelOf(v), art, org.name, org.rating, org.tenure_label, v.about,
+        v.category, JSON.stringify(["21+ only. Please carry a valid ID.", refund, ...v.extras.rules]), orgId, status, actor.id, v.city, JSON.stringify(x), closing({ ...v, extras: x }), v.extras.unlisted ? "UNLISTED" : "PUBLIC"]);
     await c.query("DELETE FROM ticket_tiers WHERE event_id = $1 AND NOT (id = ANY($2::text[]))", [id, types.map((t) => tierId(id, t.id))]);
     for (const [i, t] of types.entries()) await c.query(
-      `INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase, admits, sale_starts, sale_ends, min_per_order, hidden, after_key, perks)
-       VALUES ($1,$2,$7,$3,$4,$5,$6,$6,$9,'GENERAL_SALE',$8,$10,$11,$12,$13,$14,$15) ON CONFLICT (id) DO UPDATE SET section_id=$7, name=$3, description=$4, price_inr=$5, total_quota=$6, remaining_quota=$6, admits=$8, max_per_order=$9, sale_starts=$10, sale_ends=$11, min_per_order=$12, hidden=$13, after_key=$14, perks=$15`,
-      [tierId(id, t.id), id, t.name, t.admits > 1 ? `Entry for ${t.admits} people` : "Entry for one person", t.price, t.tickets, `ga${i}`, t.admits, t.max, t.from ? toUtc(t.from) : null, t.until ? toUtc(t.until) : null, t.min, t.hidden, t.after ? keyOf(t.after) : null, t.perks]);
+      `INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase, admits, sale_starts, sale_ends, min_per_order, hidden, after_key, perks, rest_inr, valid_days)
+       VALUES ($1,$2,$7,$3,$4,$5,$6,$6,$9,'GENERAL_SALE',$8,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET section_id=$7, name=$3, description=$4, price_inr=$5, total_quota=$6, remaining_quota=$6, admits=$8, max_per_order=$9, sale_starts=$10, sale_ends=$11, min_per_order=$12, hidden=$13, after_key=$14, perks=$15, rest_inr=$16, valid_days=$17`,
+      [tierId(id, t.id), id, t.name, t.admits > 1 ? `Entry for ${t.admits} people` : "Entry for one person", t.price, t.tickets, `ga${i}`, t.admits, t.max, t.from ? toUtc(t.from) : null, t.until ? toUtc(t.until) : null, t.min, t.hidden, t.after ? keyOf(t.after) : null, t.perks, t.rest, t.validDays]);
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: old ? "EVENT_UPDATED" : "EVENT_CREATED", targetType: "event", targetId: id, afterJson: { title: v.title, types: types.map((t) => [t.name, t.price, t.tickets]), status } }, c);
     return { id, slug, published: v.publish };
   });
@@ -161,6 +191,11 @@ export async function cancelOrganiserEvent(orgId: string, eventId: string, reaso
   return codes.length ? markRefundDue(codes, `Event cancelled: ${reason.trim()}`, actor) : { marked: 0, undone: 0 };
 }
 
+const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+/** The line under a ticket: what is still to pay at the door, how long it works, what comes with it. */
+const typeText = (t: TierRow) => [t.rest ? `${rs(t.rest)} more at the venue` : "", t.days ? `Works for ${t.days} days` : "", t.perks].filter(Boolean).join(". ");
+/** Comes on WhatsApp after the payment. The secret address goes first. */
+const noteOf = (x: Extras) => [x.hideAddress && x.secretAddress ? `📍 Address: ${x.secretAddress}` : "", x.message].filter(Boolean).join("\n\n");
 const PUBLIC_ORIGIN = () => process.env.NIGHTLIFEZ_PUBLIC_MEDIA_ORIGIN?.trim() || "https://partner.nightlifez.com";
 /** Writes every published event of an approved organiser into the shared list (website + WhatsApp read the same one). */
 export async function publishOrganiserEvents(): Promise<number> {
@@ -172,8 +207,8 @@ export async function publishOrganiserEvents(): Promise<number> {
      WHERE e.lifecycle_status = 'PUBLISHED' AND e.visibility IN ('PUBLIC','UNLISTED') AND g.approval_status = 'APPROVED' AND g.id <> $1 AND COALESCE(e.sales_end, e.starts_at) > NOW() ORDER BY e.starts_at LIMIT 1000`, [HOUSE_ORG_ID])).rows;
   const items: ShopEvent[] = rows.filter((r) => r.tiers?.length).map((r) => { const tiers = r.tiers as TierRow[], low = Math.min(...tiers.filter((t) => !t.hidden).map((t) => t.price_inr)), x = readExtras(r.extra_json); return {
     slug: String(r.slug), n: String(r.title), s: String(r.s).slice(0, 10), t: String(r.s).slice(11, 16), e: String(r.x), p: buyerPrice(low), tp: low, org: String(r.org), oid: String(r.oid), eid: String(r.id),
-    cap: tiers.reduce((a, t) => a + t.total_quota, 0), types: tiers.map((t) => ({ id: tierKey(t.id, String(r.id)), n: t.name, p: buyerPrice(t.price_inr), tp: t.price_inr, cap: t.total_quota, ad: t.admits, min: t.min, max: t.max, ...(t.f ? { f: t.f } : {}), ...(t.u ? { u: t.u } : {}), ...(t.af ? { af: t.af } : {}), ...(t.hidden ? { hid: true as const } : {}), ...(t.perks ? { x: t.perks } : {}) })),
-    ...(r.cl ? { cl: String(r.cl) } : {}), ...(r.visibility === "UNLISTED" ? { un: true as const } : {}), ...(x.questions.length ? { qs: x.questions.map((q) => ({ id: q.id, q: q.q, ...(q.must ? { must: true } : {}), ...(q.options.length ? { o: q.options } : {}) })) } : {}), ...(r.cd ? { cd: true as const } : {}), ...(x.message ? { nt: x.message } : {}), v: String(r.venue_name), a: String(r.address), c: String(r.shop_category ?? "party"), ci: EVENT_CITIES.find((x) => x.id === r.city_slug)?.label ?? "Bengaluru", img: r.artwork_url ? new URL(String(r.artwork_url), PUBLIC_ORIGIN()).href : null, x: String(r.summary)
+    cap: tiers.reduce((a, t) => a + t.total_quota, 0), types: tiers.map((t) => ({ id: tierKey(t.id, String(r.id)), n: t.name, p: buyerPrice(t.price_inr), tp: t.price_inr, cap: t.total_quota, ad: t.admits, min: t.min, max: t.max, ...(t.f ? { f: t.f } : {}), ...(t.u ? { u: t.u } : {}), ...(t.af ? { af: t.af } : {}), ...(t.hidden || x.approve ? { hid: true as const } : {}), ...(typeText(t) ? { x: typeText(t) } : {}) })),
+    ...(r.cl ? { cl: String(r.cl) } : {}), ...(r.visibility === "UNLISTED" ? { un: true as const } : {}), ...(x.questions.length || x.pickups.length ? { qs: [...(x.pickups.length ? [{ id: PICKUP_ID, q: PICKUP_Q, must: true, o: x.pickups.map(pickupText) }] : []), ...x.questions.map((q) => ({ id: q.id, q: q.q, ...(q.must ? { must: true } : {}), ...(q.options.length ? { o: q.options } : {}) }))] } : {}), ...(r.cd && !x.approve ? { cd: true as const } : {}), ...(noteOf(x) ? { nt: noteOf(x) } : {}), v: String(r.venue_name), a: String(r.address), c: categoryOf(r.shop_category)?.base ?? "party", ci: EVENT_CITIES.find((x) => x.id === r.city_slug)?.label ?? "Bengaluru", img: r.artwork_url ? new URL(String(r.artwork_url), PUBLIC_ORIGIN()).href : null, x: String(r.summary)
   }; });
   if (shop) { await shop.publish(items); await shop.publishCodes(await allCodes()); }
   return items.length;
@@ -196,7 +231,7 @@ export async function saveCode(orgId: string, eventId: string, raw: Record<strin
   if (!tiers.length) throw new Error("Event not found.");
   if (types.some((t) => !tiers.some((x) => x.id === t))) throw new Error("This ticket type is not in the event any more.");
   if (value === 0 && !tiers.some((t) => t.hidden && (!types.length || types.includes(t.id)))) throw new Error("Please type a discount. 0 works only for a code that opens a hidden ticket.");
-  if ((await pool.query("SELECT COUNT(*)::int AS n FROM organiser_codes WHERE event_id = $1", [eventId])).rows[0].n >= 50) throw new Error("50 codes are the most for one event.");
+  if ((await pool.query("SELECT COUNT(*)::int AS n FROM organiser_codes k WHERE event_id = $1 AND NOT EXISTS (SELECT 1 FROM join_requests j WHERE j.event_id = k.event_id AND j.code = k.code)", [eventId])).rows[0].n >= 50) throw new Error("50 codes are the most for one event.");
   const r = await pool.query("INSERT INTO organiser_codes (id, organization_id, event_id, code, kind, value, max_uses, ends_at, types_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (event_id, code) DO NOTHING", [`cd_${crypto.randomUUID().slice(0, 12)}`, orgId, eventId, code, kind, value, max, until ? toUtc(until) : null, JSON.stringify(types)]);
   if (!r.rowCount) throw new Error("This code is already there.");
   await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "CODE_MADE", targetType: "event", targetId: eventId, afterJson: { code, kind, value, max } });
@@ -210,19 +245,22 @@ export interface CodeRow { id: string; code: string; kind: "P" | "R"; value: num
 export async function listCodes(orgId: string, eventId: string): Promise<CodeRow[]> {
   return (await (await db()).query(`SELECT k.*, ${IST("k.ends_at")} AS u, COALESCE(o.n,0)::int AS used, COALESCE(o.q,0)::int AS tickets, COALESCE(o.off,0)::int AS off, COALESCE(o.inr,0)::int AS inr FROM organiser_codes k
     LEFT JOIN (SELECT event_id, promo, COUNT(*) AS n, SUM(qty) AS q, SUM(off_inr) AS off, SUM(tickets_inr) AS inr FROM market_orders WHERE refund_state = 'NONE' AND NOT is_test GROUP BY 1,2) o ON o.event_id = k.event_id AND o.promo = k.code
-    WHERE k.organization_id = $1 AND k.event_id = $2 ORDER BY k.created_at DESC`, [orgId, eventId])).rows.map((r) => ({ id: String(r.id), code: String(r.code), kind: r.kind, value: r.value, max: r.max_uses, until: r.u, types: r.types_json ?? [], used: r.used, tickets: r.tickets, off: r.off, sales: r.inr }));
+    WHERE k.organization_id = $1 AND k.event_id = $2 AND NOT EXISTS (SELECT 1 FROM join_requests j WHERE j.event_id = k.event_id AND j.code = k.code) ORDER BY k.created_at DESC`, [orgId, eventId])).rows.map((r) => ({ id: String(r.id), code: String(r.code), kind: r.kind, value: r.value, max: r.max_uses, until: r.u, types: r.types_json ?? [], used: r.used, tickets: r.tickets, off: r.off, sales: r.inr }));
 }
 
 export async function listOrganiserEvents(orgId: string) {
   const r = await (await db()).query(
     `SELECT e.id, e.slug, e.title, e.lifecycle_status, e.artwork_url, e.venue_name, e.city_slug, e.summary, e.shop_category, v.address, ${TIERS},
-       to_char(e.starts_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS s, to_char(e.ends_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS x, e.date_label, e.ends_at < NOW() AS over, e.extra_json, (SELECT COUNT(*)::int FROM organiser_codes k WHERE k.event_id = e.id) AS codes,
+       to_char(e.starts_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS s, to_char(e.ends_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS x, e.date_label, e.ends_at < NOW() AS over, e.extra_json, (SELECT COUNT(*)::int FROM organiser_codes k WHERE k.event_id = e.id AND NOT EXISTS (SELECT 1 FROM join_requests j WHERE j.event_id = k.event_id AND j.code = k.code)) AS codes,
        (SELECT jsonb_object_agg(k, n) FROM (SELECT COALESCE(o.type_id,'') AS k, SUM(o.qty)::int AS n FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test GROUP BY 1) z) AS sold_by,
-       (SELECT COALESCE(SUM(o.tickets_inr),0)::int FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS money
+       (SELECT COALESCE(SUM(o.tickets_inr),0)::int FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS money,
+       (SELECT jsonb_build_object('people', COALESCE(SUM(o.qty * o.admits),0), 'men', COALESCE(SUM(o.qty) FILTER (WHERE o.gender = 'Man' AND o.admits = 1),0), 'women', COALESCE(SUM(o.qty) FILTER (WHERE o.gender = 'Woman' AND o.admits = 1),0)) FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS who,
+       (SELECT COUNT(*)::int FROM join_requests j WHERE j.event_id = e.id AND j.status = 'WAITING') AS asks
      FROM events e JOIN venues v ON v.slug = e.venue_slug WHERE e.organization_id = $1 ORDER BY e.starts_at DESC LIMIT 100`, [orgId]);
   return r.rows.map((e) => {
-    const soldBy = (e.sold_by ?? {}) as Record<string, number>, types = ((e.tiers ?? []) as TierRow[]).map((t) => { const id = tierKey(t.id, String(e.id)); return { id, name: t.name, price: t.price_inr, buyerPays: buyerPrice(t.price_inr), tickets: t.total_quota, admits: t.admits, sold: soldBy[id] ?? 0, from: t.f ?? "", until: t.u ?? "", min: t.min, max: t.max, hidden: t.hidden, after: ((e.tiers ?? []) as TierRow[]).find((y) => t.af && tierKey(y.id, String(e.id)) === t.af)?.name ?? "", perks: t.perks }; }), seen = types.filter((t) => !t.hidden), low = Math.min(...(seen.length ? seen : types).map((t) => t.price));
-    return { id: String(e.id), slug: String(e.slug), title: String(e.title), status: String(e.lifecycle_status), photo: String(e.artwork_url ?? ""), photoId: String(e.artwork_url ?? "").split("/").pop() ?? "", venueName: String(e.venue_name), venueAddress: String(e.address), about: String(e.summary), category: String(e.shop_category ?? "party"), city: String(e.city_slug), types, price: low, buyerPays: buyerPrice(low), tickets: types.reduce((a, t) => a + t.tickets, 0), sold: Object.values(soldBy).reduce((a, n) => a + n, 0), money: e.money as number, over: Boolean(e.over), starts: String(e.s), ends: String(e.x), when: String(e.date_label), extras: readExtras(e.extra_json), codes: e.codes as number };
+    const soldBy = (e.sold_by ?? {}) as Record<string, number>, types = ((e.tiers ?? []) as TierRow[]).map((t) => { const id = tierKey(t.id, String(e.id)); return { id, name: t.name, price: t.price_inr, buyerPays: buyerPrice(t.price_inr), tickets: t.total_quota, admits: t.admits, sold: soldBy[id] ?? 0, from: t.f ?? "", until: t.u ?? "", min: t.min, max: t.max, hidden: t.hidden, after: ((e.tiers ?? []) as TierRow[]).find((y) => t.af && tierKey(y.id, String(e.id)) === t.af)?.name ?? "", perks: t.perks, rest: t.rest, validDays: t.days }; }), seen = types.filter((t) => !t.hidden), low = Math.min(...(seen.length ? seen : types).map((t) => t.price));
+    const extras = readExtras(e.extra_json);
+    return { who: e.who as { people: number; men: number; women: number }, asks: e.asks as number, id: String(e.id), slug: String(e.slug), title: String(e.title), status: String(e.lifecycle_status), photo: String(e.artwork_url ?? ""), photoId: String(e.artwork_url ?? "").split("/").pop() ?? "", venueName: String(e.venue_name), venueAddress: extras.hideAddress && extras.secretAddress ? extras.secretAddress : String(e.address), about: String(e.summary), category: String(e.shop_category ?? "party"), city: String(e.city_slug), types, price: low, buyerPays: buyerPrice(low), tickets: types.reduce((a, t) => a + t.tickets, 0), sold: Object.values(soldBy).reduce((a, n) => a + n, 0), money: e.money as number, over: Boolean(e.over), starts: String(e.s), ends: String(e.x), when: String(e.date_label), extras, codes: e.codes as number };
   });
 }
 
@@ -236,8 +274,37 @@ export async function pauseOrganiserEvent(orgId: string, eventId: string, on: bo
   return { status: on ? "PAUSED" : "PUBLISHED" };
 }
 
-/** What the public event page shows on top of the usual fields. */
-export async function getEventExtras(eventId: string): Promise<Extras & { refundText: string } | null> {
-  const r = (await (await db()).query("SELECT extra_json FROM events WHERE id = $1 AND lifecycle_status IN ('PUBLISHED','PAUSED')", [eventId])).rows[0];
-  if (!r) return null; const x = readExtras(r.extra_json); return { ...x, message: "", refundText: REFUND_TEXT[x.refund] };
+/** What the public event page shows on top of the usual fields. The message and the secret address never leave the server. */
+export type PublicExtras = Extras & { refundText: string; going: number; rests: { name: string; now: number; rest: number }[]; org: { name: string; slug: string; since: string; instagram: string; events: number; checked: boolean } };
+export async function getEventExtras(eventId: string): Promise<PublicExtras | null> {
+  const r = (await (await db()).query(`SELECT e.extra_json, g.name, g.slug, g.created_at, g.instagram_handle, g.approval_status, v.status AS papers, ${TIERS},
+      (SELECT COALESCE(SUM(o.qty * o.admits),0)::int FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS going,
+      (SELECT COUNT(*)::int FROM events x WHERE x.organization_id = g.id AND x.lifecycle_status = 'PUBLISHED') AS events
+    FROM events e JOIN organizations g ON g.id = e.organization_id LEFT JOIN organiser_verifications v ON v.organization_id = g.id WHERE e.id = $1 AND e.organization_id <> $2 AND e.lifecycle_status IN ('PUBLISHED','PAUSED')`, [eventId, HOUSE_ORG_ID])).rows[0];
+  if (!r) return null; const x = readExtras(r.extra_json);
+  return { ...x, message: "", secretAddress: "", refundText: REFUND_TEXT[x.refund], going: r.going, rests: ((r.tiers ?? []) as TierRow[]).filter((t) => t.rest && !t.hidden).map((t) => ({ name: t.name, now: buyerPrice(t.price_inr), rest: t.rest })),
+    org: { name: String(r.name), slug: String(r.slug), since: new Date(r.created_at).toISOString(), instagram: String(r.instagram_handle ?? ""), events: r.events, checked: r.approval_status === "APPROVED" } };
 }
+
+/** Events that need a minimum number of guests: tells the organiser once, at the hour he chose. He decides; nothing is cancelled by itself. */
+export async function checkGoals(tell: (org: string, text: string) => Promise<unknown>): Promise<number> {
+  const pool = await db();
+  const l = (await pool.query(`UPDATE events e SET goal_told_at = NOW() FROM (SELECT x.id, (SELECT COALESCE(SUM(o.qty * o.admits),0)::int FROM market_orders o WHERE o.event_id = x.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS n FROM events x
+      WHERE x.lifecycle_status IN ('PUBLISHED','PAUSED') AND x.goal_told_at IS NULL AND x.starts_at > NOW() AND COALESCE((x.extra_json->>'minGuests')::int, 0) > 0 AND x.starts_at - make_interval(hours => COALESCE((x.extra_json->>'decideHours')::int, 24)) <= NOW()) q
+    WHERE e.id = q.id AND q.n < (e.extra_json->>'minGuests')::int RETURNING e.organization_id, e.title, e.date_label, q.n, (e.extra_json->>'minGuests')::int AS need`)).rows;
+  for (const e of l) await tell(String(e.organization_id), `⏰ ${e.title}, ${e.date_label}\n\n${e.n} of ${e.need} guests are in. Please decide now in your account: run it anyway, or cancel, and every buyer gets the full amount back.`);
+  return l.length;
+}
+/** 50-50 rooms: may this buyer still book? Counted from paid orders and payments that are open right now. */
+export function sideWaits(gap: number, gender: string, qty: number, orders: { gender?: string; qty: number; status: string; at: number; admits?: number }[], now = Date.now()): boolean {
+  if (!gap || !["Man", "Woman"].includes(gender)) return false;
+  const n = (g: string) => orders.filter((o) => o.gender === g && (o.status === "paid" || now - o.at < 30 * 6e4)).reduce((a, o) => a + o.qty, 0);
+  return n(gender) + qty - n(gender === "Man" ? "Woman" : "Man") > gap;
+}
+/** The link to the photos, after the event. It can be added when nothing else can change any more. */
+export async function savePhotosLink(orgId: string, eventId: string, raw: unknown): Promise<void> {
+  const p = extrasSchema.shape.photosLink.safeParse(String(raw ?? "").trim()); if (!p.success) throw new Error(p.error.issues[0]!.message);
+  const r = await (await db()).query("UPDATE events SET extra_json = jsonb_set(extra_json, '{photosLink}', to_jsonb($3::text)) WHERE id = $1 AND organization_id = $2", [eventId, orgId, p.data]);
+  if (!r.rowCount) throw new Error("Event not found.");
+}
+export type { Kind };

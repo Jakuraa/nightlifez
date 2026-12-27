@@ -9,6 +9,7 @@ import { ReferralTracker } from "@/components/ReferralTracker";
 import { SaveItemButton } from "@/components/SaveItemButton";
 import { MarketEvent } from "@/components/market/MarketEvent";
 import { MARKET } from "@/lib/market";
+import { HOUSE_ORG_ID } from "@/lib/marketplace/config";
 import { getPublicCitiesAndEvents, getPublicEventDetail, getPublicExtras, getPublicShopItem, getPublicTags } from "@/lib/publicCatalog";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
@@ -27,7 +28,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params, d = await getPublicEventDetail(slug);
   if (!d) return {};
   const title = `${d.event.title} · ${d.event.dateLabel} · nightlifez`, description = `${d.event.summary} ${formatInr(getMinTierPrice(d.event.tiers))}, ${d.event.venueName}.`;
-  return { title, description, alternates: { canonical: `/events/${d.event.slug}` }, openGraph: { title, description, ...(d.event.artworkUrl ? { images: [{ url: d.event.artworkUrl }] } : {}) } };
+  const x = MARKET && d.event.organizationId && d.event.organizationId !== HOUSE_ORG_ID ? await getPublicExtras(d.event.id).catch(() => null) : null;
+  return { title, description, ...(x?.noindex || x?.unlisted ? { robots: { index: false, follow: true } } : {}), alternates: { canonical: `/events/${d.event.slug}` }, openGraph: { title, description, ...(d.event.artworkUrl ? { images: [{ url: d.event.artworkUrl }] } : {}) } };
 }
 
 export default async function EventDetailPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -39,7 +41,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
   if (MARKET) {
     const item = await getPublicShopItem(event.slug), base = item?.city ? event.slug.replace(new RegExp(`-${item.city.toLowerCase()}$`), "") : event.slug;
     const twins = item?.speed ? await Promise.all(["Bengaluru", "Chennai", "Hyderabad", "Coimbatore", "Kochi"].map(async (city) => { const s = city === "Bengaluru" ? base : `${base}-${city.toLowerCase()}`; return (await getPublicShopItem(s)) ? { city, slug: s } : null; })) : [];
-    return <MarketEvent event={event} address={venue?.address ?? event.venueName} item={item} cities={list.cities} twins={twins.filter((x) => x !== null)} tags={item?.oid ? await getPublicTags(item.oid) : null} extras={item?.oid ? await getPublicExtras(event.id) : null} />;
+    return <MarketEvent event={event} address={venue?.address ?? event.venueName} item={item} cities={list.cities} twins={twins.filter((x) => x !== null)} tags={item?.oid ? await getPublicTags(item.oid) : null} extras={item?.oid || (!item && event.organizationId && event.organizationId !== HOUSE_ORG_ID) ? await getPublicExtras(event.id) : null} />;
   }
   const minPrice = getMinTierPrice(event.tiers);
   const topOffer = event.offers[0];

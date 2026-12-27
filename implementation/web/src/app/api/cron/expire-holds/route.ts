@@ -37,13 +37,16 @@ export async function GET(request: Request) {
   });
   const market = isMarketplaceMode()
     ? await (async () => {
-        const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue, tidyPastEvents }, { invalidatePublicCatalog, warmPublicCatalog }] = await Promise.all([
+        const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue, tidyPastEvents }, { invalidateCounts, invalidatePublicCatalog, warmPublicCatalog }] = await Promise.all([
           import("@/lib/marketplace/orders"), import("@/lib/marketplace/events"), import("@/lib/marketplace/house"), import("@/lib/publicCatalog")]);
         const { readAds, runAds } = await import("@/lib/marketplace/adrun");
         const ads = await (async () => ({ started: await runAds(), read: await readAds() }))().catch((e) => { console.error("[ads] sweep", e instanceof Error ? e.message : e); return null; });
         const r = { ads, orders: await syncPaidOrders(), organiserEvents: await publishOrganiserEvents(), own: await syncHouseCatalogue(), contacts: await (await import("@/lib/marketplace/contacts")).syncContacts().catch((e) => { console.error("[contacts]", e instanceof Error ? e.message : e); return null; }), tidy: await tidyPastEvents().catch((e) => { console.error("[tidy]", e instanceof Error ? e.message : e); return null; }) };
+        const goals = await (await import("@/lib/marketplace/events")).checkGoals((await import("@/lib/marketplace/orders")).tellOrganiser).catch((e) => { console.error("[goals]", e instanceof Error ? e.message : e); return null; });
+        if (goals) console.info(JSON.stringify({ event: "cron.goals", goals }));
         const leads = await (await import("@/lib/marketplace/leads")).leadSweep().catch((e) => { console.error("[leads]", e instanceof Error ? e.message : e); return null; }); // after the contacts, so new numbers go along
         console.info(JSON.stringify({ event: "cron.organiser_leads", leads }));
+        if (r.orders) invalidateCounts();
         if (!r.own.changed && !r.orders) return { ...r, pages: 0 };
         invalidatePublicCatalog();
         return { ...r, pages: await warmPublicCatalog().catch(() => -1) };
