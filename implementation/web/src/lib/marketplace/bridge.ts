@@ -19,7 +19,7 @@ export interface ShopCode { c: string; k: "P" | "R"; v: number; max?: number; u?
 export interface ShopItem {
   id: string; slug: string; name: string; cat: string; pic: string | null; img?: string | null; price: number; was?: number; unit?: string; fix?: number;
   ask?: boolean; date: string; d?: string; iso?: string; place: string; what: string; left?: number; nights?: ShopNight[]; hidden?: boolean; org?: string;
-  tp?: number; oid?: string; eid?: string; start?: string; city?: string; town?: string; theme?: string; speed?: boolean; test?: boolean; pass?: boolean; types?: TicketType[]; qs?: Question[]; codes?: boolean;
+  tp?: number; oid?: string; eid?: string; start?: string; city?: string; town?: string; by?: string; theme?: string; speed?: boolean; test?: boolean; pass?: boolean; types?: TicketType[]; qs?: Question[]; codes?: boolean;
 }
 export interface PaidOrder {
   code: string; name: string; when: string; iso: string; place: string; qty: number; total: number; tickets?: number; fee?: number; oid?: string; eid?: string;

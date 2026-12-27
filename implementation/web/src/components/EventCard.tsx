@@ -31,7 +31,7 @@ export function EventCard({ event, compact = false }: EventCardProps) {
           <span className="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur">
             {event.category}
           </span>
-          {MARKET ? null : <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase text-white">
+          {MARKET ? event.id.startsWith("nlz-") ? <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">{event.organizerName === "NIGHTLIFEZ" ? "NIGHTLIFEZ Original" : "NIGHTLIFEZ Pick"}</span> : null : <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase text-white">
             {event.activePhase.replace("_", " ")}
           </span>}
         </div>
