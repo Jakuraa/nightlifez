@@ -118,3 +118,11 @@ test("middleware stays edge-safe: no database, no fetch, no node: imports", () =
   // the cross-origin mutation check still guards every API write it sees
   assert.match(mw, /pathname\.startsWith\("\/api\/"\) &&\s*!pathname\.startsWith\("\/api\/webhooks\/"\) &&\s*\["POST", "PUT", "PATCH", "DELETE"\]/);
 });
+
+test("the visitor counter is reachable on the organiser and admin addresses", () => {
+  const src = fs.readFileSync(`${WEB}/src/middleware.ts`, "utf8");
+  for (const name of ["PARTNER_ALLOWED_PREFIXES", "ADMIN_ALLOWED_PREFIXES"]) {
+    const list = new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`).exec(src)?.[1] ?? "";
+    assert.ok(list.includes('"/api/hit"'), `${name} must allow /api/hit, or visits from organiser ads are not counted`);
+  }
+});

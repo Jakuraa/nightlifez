@@ -57,7 +57,7 @@ const sections: LegalSection[] = [
         </p>
         <p>
           <strong>Organisers, venues and staff.</strong> Organisation name and legal name, contact email, address, the
-          organiser&apos;s PAN, ID photo and bank account (stored encrypted), names, phone numbers and roles of team members and invitations, and records of actions taken
+          organiser&apos;s PAN, ID photo, bank account and UPI ID (stored encrypted), pages opened and actions in the organiser account, names, phone numbers and roles of team members and invitations, and records of actions taken
           in the partner and admin consoles (audit logs).
         </p>
         <p>

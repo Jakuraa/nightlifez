@@ -6,6 +6,8 @@ import { listAds, runAds, saveSetting, setting, stopAd } from "@/lib/marketplace
 import { callBot } from "@/lib/marketplace/bridge";
 import { asRange, getAccounts, getOwnerAccounts, getSettlement, removeEntry, saveEntry } from "@/lib/marketplace/accounts";
 import { HOUSE_ORG_ID } from "@/lib/marketplace/config";
+import { freshLeads, leadStory, listLeads, organiserBehaviour, saveLead, saveSheet, sendToSheet, sheetState } from "@/lib/marketplace/leads";
+import { asPeriod } from "@/lib/insights/service";
 import { listContacts, syncContacts } from "@/lib/marketplace/contacts";
 import { confirmMoney, getAdminMoney, importBankStatement, markNotReceived, markPayoutPaid, markRefundDue, markRefundPaid, preparePayouts, settleRequests, skippedOrders, syncPaidOrders } from "@/lib/marketplace/orders";
 import { db, decideOrganiser, openVerification, type Actor } from "@/lib/marketplace/organisers";
@@ -33,6 +35,9 @@ export async function GET(request: Request) {
     if (view === "accounts") return NextResponse.json(org ? await getAccounts(org, r.from, r.to) : await getOwnerAccounts(r.from, r.to), { headers: no });
     if (view === "settlement") { const p = await getSettlement(null, url.searchParams.get("id") ?? ""); return p ? NextResponse.json(p, { headers: no }) : fail("Settlement not found.", 404); }
     if (view === "contacts") { await syncContacts().catch((e) => console.error("[contacts]", e instanceof Error ? e.message : e)); return NextResponse.json({ contacts: await listContacts() }, { headers: no }); }
+    if (view === "leads") { const [leads, sheet] = await Promise.all([freshLeads(), sheetState()]); return NextResponse.json({ leads, sheet }, { headers: no }); }
+    if (view === "lead") return NextResponse.json({ story: await leadStory(url.searchParams.get("phone") ?? "") }, { headers: no });
+    if (view === "organiserBehaviour") return NextResponse.json(await organiserBehaviour(asPeriod(url.searchParams.get("period")), await listLeads()), { headers: no });
     let syncError: string | null = null;
     await syncPaidOrders().catch((e) => { syncError = e instanceof Error ? e.message : String(e); });
     if (!syncError && skippedOrders().length) syncError = skippedOrders().join(" ").slice(0, 400);
@@ -74,7 +79,9 @@ export async function POST(request: Request) {
       case "bank": { const r = await importBankStatement(b.csv ?? "", actor); await settleRequests(actor); await runAds().catch((e) => console.error("[ads]", e)); return NextResponse.json(r, { headers: no }); }
       case "money": await confirmMoney(b.code ?? "", b.reference ?? "", actor); await settleRequests(actor); await runAds().catch((e) => console.error("[ads]", e)); return NextResponse.json({ ok: true }, { headers: no });
       case "payouts": return NextResponse.json(await preparePayouts(actor), { headers: no });
-      case "paid": await markPayoutPaid(b.id ?? "", b.reference ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
+      case "paid": await markPayoutPaid(b.id ?? "", b.reference ?? "", actor, b.via === "UPI" ? "UPI" : "BANK"); return NextResponse.json({ ok: true }, { headers: no });
+      case "lead": await saveLead(b, actor); return NextResponse.json({ sheet: await sendToSheet() }, { headers: no });
+      case "sheet": { await saveSheet(b.url ?? "", actor); const r = await sendToSheet(); if (r === "error") return fail((await sheetState()).error); return NextResponse.json({ ok: true }, { headers: no }); }
       case "refund": { const r = await markRefundDue([b.code ?? ""], b.reason ?? "", actor, b.only === "ticket"); await settleRequests(actor); return NextResponse.json(r, { headers: no }); }
       case "notReceived": await markNotReceived(b.code ?? "", actor); await settleRequests(actor); return NextResponse.json({ ok: true }, { headers: no });
       // pays the part the bank has shown; the rest comes with the next request

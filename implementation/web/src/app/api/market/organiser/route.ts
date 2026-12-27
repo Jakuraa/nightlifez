@@ -10,7 +10,8 @@ import { TERMS_VERSION } from "@/lib/marketplace/config";
 import { cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listCodes, listOrganiserEvents, pauseOrganiserEvent, removeCode, saveCode, saveOrganiserEvent } from "@/lib/marketplace/events";
 import { CHANNELS, customerSummary, getTags, linkNames, listSources, makeLink, removeLink, saveTags, setSpend } from "@/lib/marketplace/links";
 import { askForMoney, getStatement, organiserBalance, syncPaidOrders } from "@/lib/marketplace/orders";
-import { checkBrandName, db, saveContact, saveFile, submitVerification, type Actor } from "@/lib/marketplace/organisers";
+import { checkBrandName, db, saveContact, saveFile, saveUpi, submitVerification, type Actor } from "@/lib/marketplace/organisers";
+import { noteStep } from "@/lib/marketplace/leads";
 import { listTeam, markSeen, pickSeat, removeMember, saveMember, seatsOf, teamHistory, type Power, type Seat } from "@/lib/marketplace/team";
 import { createOrganization } from "@/lib/operationsStore";
 import { invalidatePublicCatalog } from "@/lib/publicCatalog";
@@ -28,6 +29,10 @@ const fail = (e: unknown, status = 400) => {
 };
 const need = (seat: Seat | null, p: Power): Seat => { if (!seat) throw new Closed("Please create your organiser account first."); if (!seat.powers.includes(p)) throw new Closed("The organiser has not opened this for you."); return seat; };
 
+const PAGES: Record<string, string> = { home: "Home", events: "Events", door: "Door", numbers: "Analytics", ads: "Ads and links", money: "Money", team: "Team", account: "Account" };
+/** The names the owner reads. The door scanner is left out: it would fill the list on every event night. */
+const DID: Record<string, string> = { start: "Create brand", verify: "Send details", contact: "Change contact", upi: "Change UPI ID", book: "Add own cost or income", event: "Save event", pause: "Pause or resume event", cancel: "Cancel event", guest: "Add guest", link: "Make tracking link", tags: "Save ad pixels", code: "Make discount code", ad: "Order an ad", askMoney: "Request money", terms: "Accept terms", member: "Add team member" };
+
 /** ?view=home (default) | door | insights | ads | money | team. Each view needs its own power. &org= for people who work for more than one organiser. */
 export async function GET(request: Request) {
   const s = await getSessionFromRequest(request);
@@ -42,7 +47,7 @@ export async function GET(request: Request) {
       await sync();
       const pool = await db(), may = (p: Power) => seat.powers.includes(p);
       const [v, events, money] = await Promise.all([
-        pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, review_note, payouts_paused, COALESCE((SELECT t.version FROM organiser_terms t WHERE t.organization_id = organiser_verifications.organization_id), agreed_terms_version) AS terms FROM organiser_verifications WHERE organization_id = $1", [seat.orgId]),
+        pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, upi_shown, review_note, payouts_paused, COALESCE((SELECT t.version FROM organiser_terms t WHERE t.organization_id = organiser_verifications.organization_id), agreed_terms_version) AS terms FROM organiser_verifications WHERE organization_id = $1", [seat.orgId]),
         listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null
       ]);
       const views = may("insights") ? await getEventViews(events.map((e) => e.slug), host).catch(() => ({} as Awaited<ReturnType<typeof getEventViews>>)) : {};
@@ -73,27 +78,33 @@ export async function POST(request: Request) {
   // the door scans fast; everything else is slow work by hand
   if (!(await checkSharedRateLimit(`market-org:${s.user.id}`, 150, 60_000))) return fail("Too many tries. Please wait a minute.", 429);
   const actor: Actor = { id: s.user.id, email: s.user.email, role: s.roles[0] ?? "organiser_owner" };
-  try {
-    const type = request.headers.get("content-type") ?? "", seats = await seatsOf(s), org = new URL(request.url).searchParams.get("org"), seat = pickSeat(seats, org);
+  // what organisers do and where they get stuck, for the owner of NIGHTLIFEZ. His own steps are not counted
+  const user = s.user.id, watch = !s.roles.includes("platform_super_admin"), step = { org: null as string | null, name: "" };
+  const note = async (kind: "open" | "did" | "error", what: string) => { if (watch) await noteStep(step.org, user, kind, what); };
+  const run = async (): Promise<Response> => {
+    const type = request.headers.get("content-type") ?? "", seats = await seatsOf(s), org = new URL(request.url).searchParams.get("org"), seat = pickSeat(seats, org); step.org = seat?.orgId ?? null;
     if (type.startsWith("multipart/form-data")) {
-      const f = await request.formData(), file = f.get("file"), kind = f.get("kind") === "ID" ? "ID" : "EVENT", x = need(seat, kind === "ID" ? "owner" : "events");
+      const f = await request.formData(), file = f.get("file"), kind = f.get("kind") === "ID" ? "ID" : "EVENT", x = need(seat, kind === "ID" ? "owner" : "events"); step.name = kind === "ID" ? "Add ID photo" : "Add event photo";
       if (!(file instanceof File)) return fail("Please choose a photo.");
       if (file.size > 3 * 1024 * 1024) return fail("This photo is too big. Please use one below 3 MB.");
       return ok({ id: await saveFile(x.orgId, kind, Buffer.from(await file.arrayBuffer()), actor) });
     }
     const b = (await request.json()) as Record<string, unknown>, event = String(b.eventId ?? "");
+    if (b.action === "seen") { const t = PAGES[String(b.tab ?? "")]; if (t) await note("open", t); return ok({ ok: true }); }
+    step.name = b.action === "event" && (b.event as { publish?: unknown } | undefined)?.publish ? "Publish event" : DID[String(b.action)] ?? "";
     if (b.action === "start") {
       if (seats.some((x) => x.role === "OWNER")) return fail("You already have an organiser account.");
       const name = String(b.name ?? "").trim();
       if (name.length < 3 || name.length > 60) return fail("Please type your brand name.");
       await checkBrandName(name);
-      const o = await createOrganization({ name, legalName: name, contactEmail: s.user.email ?? `${s.user.id}@organiser.nightlifez.com`, citySlug: "bengaluru" }, actor);
-      return ok({ ok: true, id: o.id });
+      const o = await createOrganization({ name, legalName: name, contactEmail: actor.email ?? `${actor.id}@organiser.nightlifez.com`, citySlug: "bengaluru" }, actor);
+      step.org = o.id; return ok({ ok: true, id: o.id });
     }
     const who = async (x: Seat) => ({ ...actor, name: x.role === "OWNER" ? "Owner" : (await listTeam(x.orgId)).find((t) => t.phone === s.user!.phone)?.name ?? "Team" });
     switch (b.action) {
       case "verify": return ok(await submitVerification(need(seat, "owner").orgId, b.details, actor));
       case "contact": await saveContact(need(seat, "owner").orgId, (b.details ?? {}) as Record<string, unknown>, actor); return ok({ ok: true });
+      case "upi": await saveUpi(need(seat, "owner").orgId, b.upiId, actor); return ok({ ok: true });
       case "book": await saveEntry(need(seat, "money").orgId, b, actor); return ok({ ok: true });
       case "bookOff": await removeEntry(need(seat, "money").orgId, String(b.id ?? ""), actor); return ok({ ok: true });
       case "event": { const r = await saveOrganiserEvent(need(seat, "events").orgId, b.event, actor); invalidatePublicCatalog(); return ok(r); }
@@ -121,5 +132,7 @@ export async function POST(request: Request) {
       case "memberOff": await removeMember(need(seat, "owner").orgId, String(b.id ?? ""), actor); return ok({ ok: true });
       default: return fail("Unknown action.");
     }
-  } catch (e) { return fail(e); }
+  };
+  try { const r = await run(); if (step.name) await (r.ok ? note("did", step.name) : note("error", `${step.name}: ${((await r.clone().json().catch(() => ({}))) as { error?: string }).error ?? "error"}`)); return r; }
+  catch (e) { const r = fail(e); if (step.name) await note("error", `${step.name}: ${((await r.clone().json()) as { error: string }).error}`); return r; }
 }

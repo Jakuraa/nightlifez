@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { track } from "@/lib/insights/track";
 import { call, Field, inputCls } from "@/components/market/ui";
 
 export const ORGANISER_LOGIN = "https://wa.me/919360403302?text=LOGIN%20ORGANISER";
@@ -12,7 +13,7 @@ export function Login() {
   useEffect(() => { if (!wait) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
   useEffect(() => { if (step === "code") box.current?.focus(); }, [step]);
   const work = async (f: () => Promise<void>) => { if (busy) return; setBusy(true); setErr(""); try { await f(); } catch (e) { setErr(e instanceof Error ? e.message : "Please try again."); } finally { setBusy(false); } };
-  const send = () => work(async () => { if (!good) throw new Error("Please type your 10-digit mobile number."); await call(URL, { send: true, phone: digits }); setCode(""); setStep("code"); setWait(30); });
+  const send = () => work(async () => { if (!good) throw new Error("Please type your 10-digit mobile number."); await call(URL, { send: true, phone: digits }); if (document.querySelector("[data-organiser-offer]")) track("form"); setCode(""); setStep("code"); setWait(30); });
   const login = (c: string) => work(async () => { try { await call(URL, { phone: digits, code: c }); } catch (e) { setCode(""); throw e; } location.href = "/organiser/sell"; });
   const btn = "min-h-14 w-full rounded-full px-5 text-lg font-bold disabled:opacity-50";
   return (

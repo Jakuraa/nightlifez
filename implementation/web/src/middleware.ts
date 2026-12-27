@@ -41,6 +41,7 @@ const PARTNER_ALLOWED_PREFIXES = [
   "/policies",
   ...LEGAL_PAGE_PREFIXES,
   "/api/organiser",
+  "/api/hit",
   "/api/market",
   "/api/media",
   "/api/promoter",

@@ -29,7 +29,7 @@ const sections: LegalSection[] = [
   { id: "settlement", title: "When you get your money", body: <>
     <ul>
       <li>Sales open for you on the day after the sale. You ask for the money with one tap: “Request my money”.</li>
-      <li>We check the payments with our bank and send your full ticket price to your approved bank account. After we send it, it usually arrives within 2 to 3 hours. Bank holidays, limits or faults of banks can make it later.</li>
+      <li>We check the payments with our bank and send your full ticket price to your approved bank account or UPI ID. After we send it, it usually arrives within 2 to 3 hours. Bank holidays, limits or faults of banks can make it later.</li>
       <li>We take off only: refunds, ad budgets you chose to pay from your sales, and taxes the law tells us to deduct or collect. You see each of them in your account.</li>
       <li>Please tell us within 7 days if a settlement looks wrong.</li></ul>
     <p>We can hold a settlement for as long as needed to check it, if there is a real reason: many complaints, signs of fraud, a missing permission, an event that moves or looks like it will not happen, wrong bank details, or an order of an authority. We tell you why, unless the law forbids it. For big or new events we can keep a part until the event is over; we tell you this before.</p></> },

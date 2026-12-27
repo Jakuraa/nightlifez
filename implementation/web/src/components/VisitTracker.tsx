@@ -5,7 +5,8 @@ import { useEffect, useRef } from "react";
 import { arrive, flush, setMeter, track } from "@/lib/insights/track";
 
 const STAFF = /^\/(admin|organiser|promoter|creator|venue-portal|staff|account|lab|stats|share|offline)(\/|$)/;
-const staff = () => STAFF.test(location.pathname);
+/** The offer page for organisers has the same address as their account: count it only while the offer is on screen. */
+const staff = () => STAFF.test(location.pathname) && !document.querySelector("[data-organiser-offer]");
 /** What was tapped, in words. Never anything a visitor typed. */
 function nameOf(el: Element): string {
   const to = el.getAttribute("href") ?? "", ev = /^\/events\/([a-z0-9-]+)$/.exec(to)?.[1];
@@ -18,7 +19,7 @@ export function VisitTracker() {
     if (first.current) { first.current = false; arrive(); }
     if (last.current === path) return;
     last.current = path;
-    if (!STAFF.test(path)) track("view", path);
+    if (!staff()) track("view", path);
   }, [path]);
   useEffect(() => {
     let from = document.hidden ? 0 : Date.now(), deep = 0, busy = false, ld = 0, sent = false, idle = Date.now();

@@ -40,12 +40,17 @@ export const verificationSchema = z.object({
   bankAccount: z.string().trim().transform((s) => s.replace(/\s/g, "")).pipe(z.string().regex(/^\d{9,18}$/, "Please check the bank account number.")),
   bankAccountAgain: z.string().trim().transform((s) => s.replace(/\s/g, "")),
   ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "This IFSC does not look right."),
+  upiId: z.string().trim().transform((s) => s.replace(/\s/g, "").toLowerCase()).pipe(z.string().regex(/^([a-z0-9._-]{2,64}@[a-z][a-z0-9]{1,31})?$/, "This UPI ID does not look right. It looks like name@bank.")).optional().default(""),
+  noUpi: z.boolean().optional().default(false),
   idDocumentId: z.string().trim().min(5, "Please add a photo of your ID."),
   agree: z.literal(true, { message: "Please accept the organiser terms." })
 }).refine((v) => v.bankAccount === v.bankAccountAgain, { message: "The two account numbers are not the same.", path: ["bankAccountAgain"] })
+  .refine((v) => v.upiId || v.noUpi, { message: "Please type your UPI ID, or tick that you have none.", path: ["upiId"] })
   .refine((v) => !v.gstin || v.gstin.slice(2, 12) === v.pan, { message: "The GST number and the PAN do not match.", path: ["gstin"] });
 
-interface Sealed { pan: string; bankHolder: string; bankAccount: string; ifsc: string }
+interface Sealed { pan: string; bankHolder: string; bankAccount: string; ifsc: string; /** missing in details sent before 27 Dec 2026 */ upiId?: string }
+/** Enough to recognise the UPI ID, not enough to use it. */
+export const upiShown = (u: string) => (u ? `${u.slice(0, 2)}•••${u.slice(u.indexOf("@"))}` : null);
 
 export async function submitVerification(orgId: string, raw: unknown, actor: Actor) {
   const parsed = verificationSchema.safeParse(raw);
@@ -57,19 +62,32 @@ export async function submitVerification(orgId: string, raw: unknown, actor: Act
     if (org.approval_status === "SUSPENDED") throw new Error("This organiser account is suspended.");
     const doc = await c.query("SELECT 1 FROM media_files WHERE id = $1 AND organization_id = $2 AND kind = 'ID'", [v.idDocumentId, orgId]);
     if (!doc.rowCount) throw new Error("Please add a photo of your ID.");
-    const secret: Sealed = { pan: v.pan, bankHolder: v.bankHolder, bankAccount: v.bankAccount, ifsc: v.ifsc };
+    const secret: Sealed = { pan: v.pan, bankHolder: v.bankHolder, bankAccount: v.bankAccount, ifsc: v.ifsc, upiId: v.upiId };
     await c.query(
-      `INSERT INTO organiser_verifications (organization_id, status, contact_name, contact_phone, address, social_link, gstin, sealed_json, pan_last4, account_last4, id_document_id, agreed_terms_version, agreed_at)
-       VALUES ($1,'SUBMITTED',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+      `INSERT INTO organiser_verifications (organization_id, status, contact_name, contact_phone, address, social_link, gstin, sealed_json, pan_last4, account_last4, id_document_id, agreed_terms_version, agreed_at, upi_shown)
+       VALUES ($1,'SUBMITTED',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),$12)
        ON CONFLICT (organization_id) DO UPDATE SET status='SUBMITTED', contact_name=$2, contact_phone=$3, address=$4, social_link=$5, gstin=$6, sealed_json=$7,
-         pan_last4=$8, account_last4=$9, id_document_id=$10, agreed_terms_version=$11, agreed_at=NOW(), submitted_at=NOW(), reviewed_at=NULL, reviewed_by=NULL, review_note=NULL`,
-      [orgId, v.contactName, v.contactPhone, v.address, v.socialLink || null, v.gstin || null, sealJson(secret, orgId), v.pan.slice(-4), v.bankAccount.slice(-4), v.idDocumentId, TERMS_VERSION]
+         pan_last4=$8, account_last4=$9, id_document_id=$10, agreed_terms_version=$11, agreed_at=NOW(), upi_shown=$12, submitted_at=NOW(), reviewed_at=NULL, reviewed_by=NULL, review_note=NULL`,
+      [orgId, v.contactName, v.contactPhone, v.address, v.socialLink || null, v.gstin || null, sealJson(secret, orgId), v.pan.slice(-4), v.bankAccount.slice(-4), v.idDocumentId, TERMS_VERSION, upiShown(v.upiId)]
     );
     // New bank details always need a new check: a stolen login must not redirect payouts. An approved organiser keeps selling
     // meanwhile; only his settlements wait (they need an approved verification).
     if (org.approval_status !== "APPROVED") await c.query("UPDATE organizations SET approval_status = 'PENDING' WHERE id = $1", [orgId]);
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_VERIFICATION_SUBMITTED", targetType: "organization", targetId: orgId, afterJson: { accountLast4: v.bankAccount.slice(-4) } }, c);
     return { status: "SUBMITTED" };
+  });
+}
+
+/** Adds, changes or removes only the UPI ID. Money goes there, so it needs a new check like a new bank account. */
+export async function saveUpi(orgId: string, raw: unknown, actor: Actor) {
+  const p = verificationSchema.shape.upiId.safeParse(raw); if (!p.success) throw new Error(p.error.issues[0]!.message);
+  await tx(async (c) => {
+    const r = (await c.query("SELECT status, sealed_json FROM organiser_verifications WHERE organization_id = $1 FOR UPDATE", [orgId])).rows[0];
+    if (!r) throw new Error("Please send your details first.");
+    if (!["APPROVED", "SUBMITTED"].includes(String(r.status))) throw new Error("Please correct your details first.");
+    const old = openJson<Sealed>(String(r.sealed_json), orgId); if ((old.upiId ?? "") === p.data) return;
+    await c.query("UPDATE organiser_verifications SET sealed_json = $2, upi_shown = $3, status = 'SUBMITTED', submitted_at = NOW(), reviewed_at = NULL, reviewed_by = NULL, review_note = NULL WHERE organization_id = $1", [orgId, sealJson({ ...old, upiId: p.data }, orgId), upiShown(p.data)]);
+    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_UPI_CHANGED", targetType: "organization", targetId: orgId, afterJson: { upi: upiShown(p.data) } }, c);
   });
 }
 

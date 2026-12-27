@@ -14,7 +14,7 @@ export function HomeTab({ d, o, go, org, reload }: TabProps) {
   const steps = [
     { done: true, t: "Your brand is ready", x: o.name, tab: "account" as const, b: "" },
     { done: ev.length > 0, t: "Add your first event", x: "Photo, place, time and tickets. You can do it before we approve you.", tab: "events" as const, b: "Add an event" },
-    { done: Boolean(o.details), t: "Send your details", x: "Your ID and bank account, so we can send your money.", tab: "account" as const, b: "Send details" },
+    { done: Boolean(o.details), t: "Send your details", x: "Your ID, bank account and UPI ID, so we can send your money.", tab: "account" as const, b: "Send details" },
     { done: o.status === "APPROVED", t: "We approve you", x: o.status === "REJECTED" ? "Please correct your details." : o.details ? "We are checking. You hear from us on WhatsApp, usually the same day." : "Comes after you send your details.", tab: "account" as const, b: o.status === "REJECTED" ? "Correct details" : "" },
     { done: ev.some((e) => e.status !== "DRAFT"), t: "Publish and share your link", x: "Send it to your people. They pay on WhatsApp.", tab: "events" as const, b: o.status === "APPROVED" ? "Publish" : "" }
   ], next = steps.findIndex((s) => !s.done);

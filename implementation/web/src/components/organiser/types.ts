@@ -7,7 +7,7 @@ import type { Insights } from "@/lib/insights/service";
 export interface EvType { id: string; name: string; price: number; buyerPays: number; tickets: number; admits: number; sold: number; from: string; until: string; min: number; max: number; hidden: boolean; after: string; perks: string }
 export type EvExtras = Extras;
 export interface Ev { extras: Extras; codes: number; views: { views: number; visitors: number; form: number }; slug: string; id: string; title: string; status: string; photo: string; photoId: string; venueName: string; venueAddress: string; about: string; category: string; city: string; types: EvType[]; price: number; buyerPays: number; tickets: number; sold: number; money: number | null; over: boolean; starts: string; ends: string; when: string }
-export interface Details { status: string; contact_name?: string; contact_phone?: string; address?: string; social_link?: string | null; gstin?: string | null; pan_last4?: string; account_last4?: string; review_note?: string | null; payouts_paused: boolean }
+export interface Details { status: string; contact_name?: string; contact_phone?: string; address?: string; social_link?: string | null; gstin?: string | null; pan_last4?: string; account_last4?: string; upi_shown?: string | null; review_note?: string | null; payouts_paused: boolean }
 export interface Money {
   totals: { sold: number; passes: number; toCome: number; paidOut: number; owes: number };
   orders: { code: string; event: string; type: string; when: string; qty: number; tickets: number; buyer: string; paidAt: string; stage: string; promo: string; off: number }[];

@@ -12,8 +12,9 @@ import { day, LoginBox, rs } from "@/components/market/ui";
 import { num, pct, Tile } from "./charts";
 import { Card, Grid, ink, useData, Wait } from "./parts";
 import { Ads, Behaviour, Findings, findings, FunnelCard, rupee, TimeCard, Visitors } from "./views";
+import { OrganiserDesk } from "./leads";
 import { ContactBook, OwnerBooks } from "./accounts";
-import { Customers, Events, Money, Orders, Organisers, Requests, WhatsApp, type Control, type Market, type People } from "./tools";
+import { Customers, Events, Money, Orders, Requests, WhatsApp, type Control, type Market, type People } from "./tools";
 import type { Overview } from "./system";
 
 const Team = dynamic(() => import("./system").then((m) => m.Team), { loading: () => <Wait state="load" reload={async () => {}} /> });
@@ -33,7 +34,7 @@ const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" className="size-
 const HELP: Record<Tab, string> = {
   home: "Today at a glance. The red line in the funnel is where most people leave.", results: "Money in, money out, and what each visitor costs.", instagram: "How many people see your page, and how many come to the website.", behaviour: "What visitors do on the website, and where they stop.", ads: "What each ad costs and what it brings. Judge an ad by Book taps and sales, not by views.",
   customers: "Everybody who wrote to us or filled the form. Tap a name to read and answer.", events: "How many people see each event. Tap an event to open it or stop its sale.", orders: "Every booking. Green means the money is paid.", money: "Match the bank, pay organisers, refund buyers.", accounts: "Your commission, whose money is in the bank, and the book of every organiser.",
-  organisers: "Check papers, approve or stop an organiser.", whatsapp: "The AI, the messages and the bookings waiting for you.", team: "Share the numbers with investors and your team, or give somebody a login.", settings: "Activity log, support, website and cities.",
+  organisers: "Check papers, follow every lead after your call, and see where organisers stop.", whatsapp: "The AI, the messages and the bookings waiting for you.", team: "Share the numbers with investors and your team, or give somebody a login.", settings: "Activity log, support, website and cities.",
 };
 export function AdminApp({ statsKey }: { statsKey?: string }) {
   const [tab, setTab] = useState<Tab>("home"), [period, setPeriod] = useState<Period>("today"), [more, setMore] = useState(false);
@@ -71,7 +72,7 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
           {tab === "events" ? <Events d={d} c={c} m={m} reload={ctl.reload} reloadMarket={market.reload} /> : null}
           {tab === "money" ? (m ? <Money d={m} reload={market.reload} /> : <Wait state={market.state} reload={market.reload} />) : null}
           {tab === "accounts" ? <OwnerBooks /> : null}
-          {tab === "organisers" ? (m ? <Organisers d={m} reload={market.reload} /> : <Wait state={market.state} reload={market.reload} />) : null}
+          {tab === "organisers" ? <OrganiserDesk m={m} state={market.state} reload={market.reload} /> : null}
           {tab === "whatsapp" ? (c ? <WhatsApp c={c} p={people.data} reload={ctl.reload} /> : <Wait state={ctl.state} reload={ctl.reload} />) : null}
           {tab === "team" ? (old.data ? <div className="space-y-4"><Share /><Team o={old.data} reload={old.reload} /></div> : <Wait state={old.state} reload={old.reload} />) : null}
           {tab === "settings" ? (old.data ? <Settings o={old.data} reload={old.reload} /> : <Wait state={old.state} reload={old.reload} />) : null}

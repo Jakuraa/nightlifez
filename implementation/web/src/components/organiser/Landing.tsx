@@ -14,7 +14,7 @@ const WHAT: [string, string, string][] = [
   ["Accounts built in", "Every sale, refund, ad and settlement with its balance. Add your costs and see the profit of each event.", "M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"],
   ["Money on request", "Tap “Request my money” from the day after the sale. Every sale and settlement with its bank reference.", "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8"]
 ];
-const STEPS: [string, string][] = [["Log in with a WhatsApp code", "Type your brand name. That's all to begin."], ["Add your event", "Photo, place, time and tickets. About 3 minutes."], ["Send your details once", "ID and bank account. We check every organiser, usually the same day."], ["Share your link", "Your people pay by UPI in WhatsApp and get the pass there."]];
+const STEPS: [string, string][] = [["Log in with a WhatsApp code", "Type your brand name. That's all to begin."], ["Add your event", "Photo, place, time and tickets. About 3 minutes."], ["Send your details once", "ID, bank account and UPI ID. We check every organiser, usually the same day."], ["Share your link", "Your people pay by UPI in WhatsApp and get the pass there."]];
 const ASK: [string, string][] = [
   ["What does it cost me?", "Nothing. The buyer pays a 10% booking fee on top of your ticket. You get your full ticket price."],
   ["When do I get my money?", "From the day after the sale you tap “Request my money”. We check it with our bank and send it; it usually arrives 2 to 3 hours after that. You don't wait until your event is over."],
@@ -33,7 +33,7 @@ export function Landing() {
   // the button at the bottom shows only when the first one is out of sight
   useEffect(() => { const el = document.getElementById("start"); if (!el) return; const o = new IntersectionObserver(([x]) => setBar(!x!.isIntersecting)); o.observe(el); return () => o.disconnect(); }, []);
   return (
-    <main className="min-h-screen bg-[#f6f7fb] pb-24 text-[#111319] lg:pb-0">
+    <main data-organiser-offer className="min-h-screen bg-[#f6f7fb] pb-24 text-[#111319] lg:pb-0">
       <section className="bg-[#150f33] text-white">
         <div className="mx-auto max-w-6xl px-4 pb-10 pt-5 sm:px-6 lg:pb-16">
           <header className="flex items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><span className="font-extrabold tracking-tight">NIGHTLIFEZ <span className="font-medium text-white/70">for organisers</span></span></header>

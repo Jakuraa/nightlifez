@@ -239,18 +239,19 @@ export async function preparePayouts(actor: Actor, now = new Date(), only: strin
     return { made, waiting };
   });
 }
-export async function markPayoutPaid(id: string, bankReference: string, actor: Actor) {
+export async function markPayoutPaid(id: string, bankReference: string, actor: Actor, via: "BANK" | "UPI" = "BANK") {
   const ref = bankReference.replace(/\s/g, "").toUpperCase();
-  if (!/^[A-Z0-9]{10,30}$/.test(ref)) throw new Error("Please type the NEFT/IMPS reference number from your bank.");
+  if (!/^[A-Z0-9]{10,30}$/.test(ref)) throw new Error("Please type the reference number from your bank or UPI app.");
   const org = await tx(async (c) => {
     const p = (await c.query("SELECT * FROM market_payouts WHERE id = $1 FOR UPDATE", [id])).rows[0];
     if (!p) throw new Error("Payout not found.");
     if (p.status === "PAID") throw new Error("This payout is already marked as paid.");
-    const v = (await c.query("SELECT v.status, v.payouts_paused, v.account_last4 FROM organiser_verifications v WHERE v.organization_id = $1", [p.organization_id])).rows[0];
+    const v = (await c.query("SELECT v.status, v.payouts_paused, v.account_last4, v.upi_shown FROM organiser_verifications v WHERE v.organization_id = $1", [p.organization_id])).rows[0];
     if (v?.status !== "APPROVED") throw new Error("This organiser's bank details are new. Please approve them first, then pay.");
+    if (via === "UPI" && !v.upi_shown) throw new Error("This organiser has given no UPI ID. Please pay to the bank account.");
     if ((await c.query("SELECT 1 FROM market_payouts WHERE UPPER(bank_reference) = $1", [ref])).rowCount) throw new Error("This reference number is already used for another payout.");
-    await c.query("UPDATE market_payouts SET status = 'PAID', bank_reference = $2, paid_by = $3, paid_at = NOW(), account_last4 = $4 WHERE id = $1", [id, ref, actor.id, v.account_last4]);
-    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "PAYOUT_PAID", targetType: "market_payout", targetId: id, afterJson: { ref, amount: p.amount_inr } }, c);
+    await c.query("UPDATE market_payouts SET status = 'PAID', bank_reference = $2, paid_by = $3, paid_at = NOW(), account_last4 = $4, paid_via = $5, upi_shown = $6 WHERE id = $1", [id, ref, actor.id, v.account_last4, via, via === "UPI" ? v.upi_shown : null]);
+    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "PAYOUT_PAID", targetType: "market_payout", targetId: id, afterJson: { ref, amount: p.amount_inr, via } }, c);
     return { id: String(p.organization_id), amount: p.amount_inr as number };
   });
   await tellOrganiser(org.id, `💸 ₹${org.amount.toLocaleString("en-IN")} is on the way to your bank.\nReference: ${ref}`);
@@ -345,11 +346,11 @@ export async function getAdminMoney(actor: Actor) {
     pool.query("SELECT reference, to_char(credited_on,'YYYY-MM-DD') AS d, amount_inr, narration FROM bank_credits WHERE order_code IS NULL ORDER BY credited_on DESC LIMIT 100"),
     pool.query(`SELECT q.id, q.organization_id AS org, q.asked_inr AS amount, q.created_at AS at, (SELECT COALESCE(json_agg(json_build_object('code', o.code, 'buyer', o.buyer, 'total', o.total_inr)), '[]') FROM market_orders o WHERE o.organization_id = q.organization_id AND o.payout_id IS NULL AND o.refund_state = 'NONE' AND o.bank_matched_at IS NULL AND NOT o.is_test AND o.paid_at < q.before_at) AS waits FROM payout_requests q WHERE q.status = 'OPEN' ORDER BY q.created_at`)
   ]);
-  const bank: Record<string, { holder: string; account: string; ifsc: string }> = {};
+  const bank: Record<string, { holder: string; account: string; ifsc: string; upi: string }> = {};
   for (const org of new Set(st.payouts.filter((p) => p.status === "READY").map((p) => p.organizationId))) {
     if ((await pool.query("SELECT status FROM organiser_verifications WHERE organization_id = $1", [org])).rows[0]?.status !== "APPROVED") continue; // new, unchecked bank details are never shown for a payment
     const v = await openVerification(org, actor);
-    if (v) bank[org] = { holder: v.bankHolder, account: v.bankAccount, ifsc: v.ifsc };
+    if (v) bank[org] = { holder: v.bankHolder, account: v.bankAccount, ifsc: v.ifsc, upi: v.upiId ?? "" };
   }
   st.totals.toCome = fee.rows[0].open as number; // organisers only, never our own events
   return { ...st, fees: { total: fee.rows[0].fees as number, ...feeSplit(fee.rows[0].fees as number) }, collected: fee.rows[0].collected as number, own: fee.rows[0].own as number, adBudget: fee.rows[0].adbudget as number, asks: asks.rows.map((q) => ({ id: String(q.id), org: String(q.org), amount: q.amount as number, at: iso(q.at)!, waits: q.waits as { code: string; buyer: string; total: number }[] })), names: Object.fromEntries(orgs.rows.map((r) => [r.id, r.name])) as Record<string, string>, unknownCredits: credits.rows, bank };

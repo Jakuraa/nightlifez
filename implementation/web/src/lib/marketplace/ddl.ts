@@ -267,4 +267,31 @@ CREATE TABLE IF NOT EXISTS wa_contacts (
   last_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (phone, category)
 );
+ALTER TABLE organiser_verifications ADD COLUMN IF NOT EXISTS upi_shown TEXT;
+ALTER TABLE market_payouts ADD COLUMN IF NOT EXISTS paid_via TEXT;
+ALTER TABLE market_payouts ADD COLUMN IF NOT EXISTS upi_shown TEXT;
+CREATE TABLE IF NOT EXISTS organiser_leads (
+  phone TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'NOT_SPOKEN' CHECK (status IN ('NOT_SPOKEN','PENDING','CONVERTED','NOT_CONVERTED')),
+  note TEXT NOT NULL DEFAULT '',
+  next_on DATE,
+  calls INTEGER NOT NULL DEFAULT 0,
+  called_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by TEXT
+);
+CREATE TABLE IF NOT EXISTS organiser_activity (
+  id BIGSERIAL PRIMARY KEY,
+  organization_id TEXT REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('open','did','error')),
+  what TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_organiser_activity_at ON organiser_activity (at);
+CREATE INDEX IF NOT EXISTS idx_organiser_activity_org ON organiser_activity (organization_id, at DESC);
+CREATE INDEX IF NOT EXISTS idx_organiser_activity_user ON organiser_activity (user_id, at DESC);
 `;

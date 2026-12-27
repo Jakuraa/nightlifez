@@ -42,6 +42,8 @@ export function OrganiserApp() {
   // somebody who was taken out of a team must not stay stuck on that organiser
   useEffect(() => { if (org && d && !o) { setOrg(""); try { localStorage.removeItem("nlz_org"); } catch { /* private window */ } } }, [org, d, o]);
   const now = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id ?? "home";
+  const oid = o?.id;
+  useEffect(() => { if (oid) void call(api(oid), { action: "seen", tab: now }).catch(() => {}); }, [oid, now]); // which pages organisers use
   const out = async () => { resetClientSession(); await fetch("/api/auth/signout", { method: "POST" }).catch(() => {}); location.href = "/organiser/sell"; };
 
   if (home.state === "login") return <main className="mx-auto min-h-screen max-w-md bg-[#f6f7fb] px-4 pt-6 text-[#111319]"><Logo /><div className="mt-6"><Login /></div></main>;
