@@ -47,6 +47,7 @@ export function flush(): void {
 const WAIT: Partial<Record<E, number>> = { form: 300, err: 300, wa: 0, view: 1500 };
 export function track(e: E, path = location.pathname, x?: string): void {
   arrive();
+  try { dispatchEvent(new CustomEvent("nlz", { detail: e })); } catch { /* no listener */ } // an organiser's own ad tags listen here
   if (visitor().me) return;
   q.push({ t: Date.now(), e, p: path, ...(x ? { x: x.slice(0, 40) } : {}) });
   const w = opened ? WAIT[e] ?? 8000 : 0, at = Date.now() + w; opened = true; // the first page counts at once: many ad visitors leave within a second

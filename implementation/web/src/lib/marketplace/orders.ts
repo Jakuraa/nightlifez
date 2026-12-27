@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { recordAuditLog } from "../authStore.ts";
-import { getShopBridge, type PaidOrder } from "./bridge.ts";
+import { callBot, getShopBridge, type PaidOrder } from "./bridge.ts";
 import { HOUSE_ORG_ID, istDayStart } from "./config.ts";
 import { feeSplit } from "./fee.ts";
 import { db, openVerification, tx, type Actor } from "./organisers.ts";
@@ -23,12 +23,25 @@ export async function syncPaidOrders(): Promise<number> {
   const last = (await pool.query("SELECT COALESCE(EXTRACT(EPOCH FROM MAX(paid_at)) * 1000, 0)::float8 AS t FROM market_orders")).rows[0].t as number;
   const orders = await shop.paidSince(Math.max(0, Math.floor(last) - 3 * 864e5)); // three days of overlap, duplicates are ignored
   if (orders.length === 0) return 0;
-  return tx(async (c) => {
+  const fresh: PaidOrder[] = [];
+  const n = await tx(async (c) => {
     await ensureHouseOrg(c);
-    let n = 0;
-    for (const o of orders) n += await recordPaidOrder(c, o);
-    return n;
+    let k = 0;
+    for (const o of orders) { const added = await recordPaidOrder(c, o); k += added; if (added && o.oid && !o.test && Date.now() - o.paidAt < 3 * 36e5) fresh.push(o); }
+    return k;
   });
+  for (const org of new Set(fresh.map((o) => o.oid!))) { // the organiser hears about a sale in WhatsApp, if his free 24 hours are open
+    const mine = fresh.filter((o) => o.oid === org), qty = mine.reduce((a, o) => a + o.qty, 0), sum = mine.reduce((a, o) => a + (o.tickets ?? 0), 0);
+    await tellOrganiser(org, `🎉 ${qty} new ${qty === 1 ? "ticket" : "tickets"} sold\n${[...new Set(mine.map((o) => o.name))].join("\n")}\n\n₹${sum.toLocaleString("en-IN")} is coming to you.`);
+  }
+  return n;
+}
+/** A short message to the organiser's own WhatsApp. Free, only inside the 24 hours after he wrote to us. A fault here never stops anything. */
+export async function tellOrganiser(orgId: string, text: string): Promise<boolean> {
+  try {
+    const r = (await (await db()).query("SELECT u.phone FROM organizations g JOIN users u ON u.id = g.created_by WHERE g.id = $1", [orgId])).rows[0], wa = String(r?.phone ?? "").replace(/\D/g, "");
+    return wa ? await callBot<boolean>(wa, "notice", text, { label: "Open my account", url: "https://partner.nightlifez.com/" }) : false;
+  } catch (e) { console.warn("[organiser notice]", e instanceof Error ? e.message : e); return false; }
 }
 
 async function recordPaidOrder(c: PoolClient, o: PaidOrder): Promise<number> {
@@ -39,9 +52,9 @@ async function recordPaidOrder(c: PoolClient, o: PaidOrder): Promise<number> {
     org = o.oid; tickets = o.tickets!; fee = o.fee!;
   }
   const r = await c.query(
-    `INSERT INTO market_orders (code, organization_id, event_id, event_name, event_when, event_date, place, qty, tickets_inr, fee_inr, total_inr, buyer, age, gender, phone, pass_id, proof, is_test, paid_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,to_timestamp($19::float8/1000)) ON CONFLICT (code) DO NOTHING`,
-    [o.code, org, o.eid ?? null, o.name, o.when, /^\d{4}-\d\d-\d\d$/.test(o.iso) ? o.iso : null, o.place ?? "", o.qty, tickets, fee, o.total, o.buyer || "Guest", o.age, o.gender || null, o.wa, o.pass ?? null, o.proof ?? null, !!o.test, o.paidAt]
+    `INSERT INTO market_orders (code, organization_id, event_id, event_name, event_when, event_date, place, qty, tickets_inr, fee_inr, total_inr, buyer, age, gender, phone, pass_id, proof, is_test, paid_at, type_id, type_name, admits, src)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,to_timestamp($19::float8/1000),$20,$21,$22,$23) ON CONFLICT (code) DO NOTHING`,
+    [o.code, org, o.eid ?? null, o.name, o.when, /^\d{4}-\d\d-\d\d$/.test(o.iso) ? o.iso : null, o.place ?? "", o.qty, tickets, fee, o.total, o.buyer || "Guest", o.age, o.gender || null, o.wa, o.pass ?? null, o.proof ?? null, !!o.test, o.paidAt, o.tid ?? null, o.tn ?? null, Math.max(1, Math.min(20, Number(o.admits) || 1)), o.src ? String(o.src).slice(0, 40) : null]
   );
   return r.rowCount ?? 0;
 }
@@ -170,14 +183,16 @@ export async function preparePayouts(actor: Actor, now = new Date()) {
 export async function markPayoutPaid(id: string, bankReference: string, actor: Actor) {
   const ref = bankReference.replace(/\s/g, "").toUpperCase();
   if (!/^[A-Z0-9]{10,30}$/.test(ref)) throw new Error("Please type the NEFT/IMPS reference number from your bank.");
-  return tx(async (c) => {
+  const org = await tx(async (c) => {
     const p = (await c.query("SELECT * FROM market_payouts WHERE id = $1 FOR UPDATE", [id])).rows[0];
     if (!p) throw new Error("Payout not found.");
     if (p.status === "PAID") throw new Error("This payout is already marked as paid.");
     if ((await c.query("SELECT 1 FROM market_payouts WHERE UPPER(bank_reference) = $1", [ref])).rowCount) throw new Error("This reference number is already used for another payout.");
     await c.query("UPDATE market_payouts SET status = 'PAID', bank_reference = $2, paid_by = $3, paid_at = NOW() WHERE id = $1", [id, ref, actor.id]);
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "PAYOUT_PAID", targetType: "market_payout", targetId: id, afterJson: { ref, amount: p.amount_inr } }, c);
+    return { id: String(p.organization_id), amount: p.amount_inr as number };
   });
+  await tellOrganiser(org.id, `💸 ₹${org.amount.toLocaleString("en-IN")} is on the way to your bank.\nReference: ${ref}`);
 }
 
 /** An unpaid payout is undone if one of its orders must be refunded, so the organiser is never paid for it. */
@@ -208,7 +223,7 @@ export async function markRefundPaid(code: string, reference: string, actor: Act
 
 // ---- the same statement for both dashboards ----
 export type OrderStage = "TEST" | "CHECKING" | "MATCHED" | "READY" | "PAID" | "REFUND DUE" | "REFUNDED";
-export interface StatementOrder { code: string; event: string; when: string; qty: number; tickets: number; fee: number; total: number; buyer: string; paidAt: string; stage: OrderStage; organizationId: string }
+export interface StatementOrder { type: string; code: string; event: string; when: string; qty: number; tickets: number; fee: number; total: number; buyer: string; paidAt: string; stage: OrderStage; organizationId: string }
 export interface Statement {
   totals: { sold: number; passes: number; toCome: number; paidOut: number; owes: number };
   orders: StatementOrder[];
@@ -230,7 +245,7 @@ export async function getStatement(orgId: string | null, limit = 300): Promise<S
   return {
     totals: { sold: x.sold, passes: x.passes, toCome: x.open, paidOut: paid, owes: x.owes },
     orders: o.rows.map((r) => ({
-      code: String(r.code), event: String(r.event_name), when: String(r.event_when), qty: r.qty, tickets: r.tickets_inr, fee: r.fee_inr, total: r.total_inr, buyer: String(r.buyer), paidAt: iso(r.paid_at)!, organizationId: String(r.organization_id),
+      type: String(r.type_name ?? ""), code: String(r.code), event: String(r.event_name), when: String(r.event_when), qty: r.qty, tickets: r.tickets_inr, fee: r.fee_inr, total: r.total_inr, buyer: String(r.buyer), paidAt: iso(r.paid_at)!, organizationId: String(r.organization_id),
       stage: r.is_test ? "TEST" : r.refund_state === "DUE" ? "REFUND DUE" : r.refund_state === "REFUNDED" ? "REFUNDED" : r.pstatus === "PAID" ? "PAID" : r.pstatus === "READY" ? "READY" : r.bank_matched_at ? "MATCHED" : "CHECKING"
     })),
     payouts: p.rows.map((r) => ({ id: String(r.id), organizationId: String(r.organization_id), tickets: r.tickets_inr, deductions: r.deductions_inr, amount: r.amount_inr, orders: r.order_count, status: String(r.status), reference: r.bank_reference ? String(r.bank_reference) : null, createdAt: iso(r.created_at)!, paidAt: iso(r.paid_at) }))

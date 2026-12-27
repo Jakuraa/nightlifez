@@ -2,7 +2,9 @@ import type { City, PulseEvent } from "@nightlifez/shared";
 import { formatInr, getMinTierPrice } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 import type { ShopItem } from "@/lib/marketplace/bridge";
+import type { Tags } from "@/lib/marketplace/links";
 import { BookBar } from "./BookBar";
+import { OrganiserTags } from "./OrganiserTags";
 import { WhatsAppBooking } from "./WhatsAppBooking";
 
 const HOW: [string, string][] = [["💬", "Sit with one person for 5 minutes"], ["🔔", "Your phone rings, a new person"], ["💜", "You both like each other? You both get the number"]];
@@ -11,7 +13,7 @@ const NAMES = ["Speed Meets", "Speed Strangers Affair", "Meet & Mingle", "Secret
 const card = "rounded-3xl border border-[#e4e6f0] bg-white p-5";
 
 /** Event page when booking runs over WhatsApp: photo, what happens, and the booking form on one page. Shows only what we really know. */
-export function MarketEvent({ event, address, item, cities, twins }: { event: PulseEvent; address: string; item: ShopItem | null; cities: City[]; /** the same night in the other cities */ twins: { city: string; slug: string }[] }) {
+export function MarketEvent({ event, address, item, cities, twins, tags }: { event: PulseEvent; address: string; item: ShopItem | null; cities: City[]; /** the same night in the other cities */ twins: { city: string; slug: string }[]; /** the organiser's own ad tags */ tags?: Tags | null }) {
   const next = item?.nights?.find((n) => n.left > 0) ?? item?.nights?.[0];
   const price = next?.p ?? item?.price ?? getMinTierPrice(event.tiers), was = item?.was && item.was > price ? item.was : 0, meet = Boolean(item?.speed);
   const day = next?.d.split(",")[0] ?? item?.d ?? event.dateLabel;
@@ -27,6 +29,13 @@ export function MarketEvent({ event, address, item, cities, twins }: { event: Pu
     ["How do I pay?", `By UPI inside WhatsApp.${item?.ask ? " We confirm your place first, and you pay only after that." : ""} Your pass comes in the same chat.`],
     ["Is my money safe?", "Yes. If the event is cancelled, you get the full amount back."],
   ];
+  const asks = (
+          <section className={card}><h2 className="text-lg font-extrabold">People ask us</h2><div className="mt-2 divide-y divide-[#eef0f5]">{asked.map(([q, a], i) => <details key={q} open={i === 0} className="group py-1"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 font-bold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-[#5b3df5] transition-transform group-open:rotate-45">+</span></summary><p className="pb-3 leading-relaxed text-[#3b4050]">{a}</p></details>)}</div></section>
+  ), about = (
+          <section className={card}><h2 className="text-lg font-extrabold">About</h2><p className="mt-2 leading-relaxed text-[#3b4050]">{event.summary}</p>
+            <dl className="mt-4 divide-y divide-[#eef0f5] border-t border-[#eef0f5] text-sm">{facts.map(([k, v]) => <div key={k} className="grid grid-cols-[4.5rem_1fr] gap-3 py-3"><dt className="font-bold text-[#5e6473]">{k}</dt><dd>{v}</dd></div>)}</dl>
+            <a href="https://www.instagram.com/nightlifez_ai/" target="_blank" rel="noopener" className="mt-1 flex min-h-12 items-center font-bold text-[#5b3df5]">Follow @nightlifez_ai on Instagram</a></section>
+  );
   return (
     <div className="min-h-screen pb-28 lg:pb-14">
       <AppHeader cities={cities} selectedCity={event.citySlug} />
@@ -38,7 +47,7 @@ export function MarketEvent({ event, address, item, cities, twins }: { event: Pu
               <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">{event.title}</h1>
               {meet ? <p className="mt-1 text-lg font-bold leading-snug text-[#5b3df5]">Meet someone new every 5 minutes</p> : <p className="mt-1 font-bold text-[#5b3df5]">{item?.date ?? event.dateLabel}</p>}
               <p className="mt-2 text-[#3b4050]">{meet && next?.v ? <>📅 {day}, from 6 PM<br />📍 {next.v}, {item?.city ?? "Bengaluru"}</> : <>📍 {item?.place ?? address}</>}</p>
-              <p className="mt-2 text-2xl font-extrabold tabular-nums">{was ? <s className="mr-2 text-lg font-bold text-[#5e6473]"><span className="sr-only">Later price </span>{formatInr(was)}</s> : null}{formatInr(price)}<span className="text-sm font-semibold text-[#5e6473]">{item?.unit ?? ""}</span>{was ? <span className="ml-2 inline-block rounded-lg bg-[#e3f7ec] px-2 py-1 align-middle text-sm font-bold text-[#0a7a43]">Save {formatInr(was - price)}</span> : null}</p>
+              <p className="mt-2 text-2xl font-extrabold tabular-nums">{was ? <s className="mr-2 text-lg font-bold text-[#5e6473]"><span className="sr-only">Later price </span>{formatInr(was)}</s> : null}{(item?.types?.length ?? 0) > 1 ? <span className="mr-1 text-base font-bold text-[#5e6473]">from</span> : null}{formatInr(price)}<span className="text-sm font-semibold text-[#5e6473]">{item?.unit ?? ""}</span>{was ? <span className="ml-2 inline-block rounded-lg bg-[#e3f7ec] px-2 py-1 align-middle text-sm font-bold text-[#0a7a43]">Save {formatInr(was - price)}</span> : null}</p>
               {meet ? <ul className="mt-4 flex flex-wrap gap-2 text-sm font-bold">{["50-50 places for women and men", "Come alone, it's made for that", "Full refund if the night doesn't run"].map((x) => <li key={x} className="rounded-xl bg-[#f1eeff] px-3 py-1.5 text-[#4a2fe0]">{x}</li>)}</ul> : null}
             </div>
           </section>
@@ -48,14 +57,12 @@ export function MarketEvent({ event, address, item, cities, twins }: { event: Pu
             {item.theme && NAMES.includes(item.theme) ? <p className="text-[#3b4050]"><b>You are on the right page 😊</b> {NAMES.filter((n) => n !== item.theme).join(", ").replace(/, ([^,]*)$/, " and $1")} are all this same night, at the same price.</p> : null}
             {twins.length > 1 ? <nav aria-label="Your city" className="mt-3"><p className="text-sm font-bold">Your city</p><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{twins.map((t) => <a key={t.slug} href={`/events/${t.slug}`} aria-current={t.slug === item.slug ? "page" : undefined} className={`grid min-h-12 place-items-center rounded-xl border text-sm font-bold ${t.slug === item.slug ? "border-[#5b3df5] bg-[#ece8ff] text-[#4a2fe0]" : "border-[#d5d8e6]"}`}>{t.city}</a>)}</div></nav> : null}
           </section> : null}
-          <section className={card}><h2 className="text-lg font-extrabold">People ask us</h2><div className="mt-2 divide-y divide-[#eef0f5]">{asked.map(([q, a], i) => <details key={q} open={i === 0} className="group py-1"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 font-bold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-[#5b3df5] transition-transform group-open:rotate-45">+</span></summary><p className="pb-3 leading-relaxed text-[#3b4050]">{a}</p></details>)}</div></section>
-          <section className={card}><h2 className="text-lg font-extrabold">About</h2><p className="mt-2 leading-relaxed text-[#3b4050]">{event.summary}</p>
-            <dl className="mt-4 divide-y divide-[#eef0f5] border-t border-[#eef0f5] text-sm">{facts.map(([k, v]) => <div key={k} className="grid grid-cols-[4.5rem_1fr] gap-3 py-3"><dt className="font-bold text-[#5e6473]">{k}</dt><dd>{v}</dd></div>)}</dl>
-            <a href="https://www.instagram.com/nightlifez_ai/" target="_blank" rel="noopener" className="mt-1 flex min-h-12 items-center font-bold text-[#5b3df5]">Follow @nightlifez_ai on Instagram</a></section>
+          {meet ? <>{asks}{about}</> : <>{about}{asks}</>}
         </div>
         <aside className="hidden lg:block"><div className="sticky top-32">{item ? <WhatsAppBooking item={item} plain /> : <Over />}</div></aside>
       </main>
-      {item ? <BookBar price={price} was={was || undefined} date={day} /> : null}
+      {tags && (tags.meta || tags.google) ? <OrganiserTags tags={tags} name={event.title} price={price} by={event.organizerName} /> : null}
+      {item ? <BookBar from={(item.types?.length ?? 0) > 1} price={price} was={was || undefined} date={day} /> : null}
     </div>
   );
 }

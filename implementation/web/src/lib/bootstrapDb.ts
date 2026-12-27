@@ -11,6 +11,7 @@ import {
   SYNTHETIC_QA_IDENTITIES
 } from "@nightlifez/shared";
 import { hashPassword } from "./auth.ts";
+import { HOUSE_ORG_ID } from "./marketplace/config.ts";
 import { MARKETPLACE_DDL } from "./marketplace/ddl.ts";
 import { isCloudflareWorkersRuntime, isProductionRuntime } from "./runtimeEnv.ts";
 
@@ -1446,7 +1447,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-25-organiser-marketplace-v1";
+export const SCHEMA_VERSION = "nlz-2026-12-27-organiser-tools-v1";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
@@ -1556,7 +1557,8 @@ async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities =
       );
 
       const seedEventIds = SEED_EVENTS.map((event) => event.id);
-      const seedOrganizationIds = SEED_ORGANIZATIONS.map((organization) => organization.id);
+      // our own account carries a sample account's id. Closing it here would close every NIGHTLIFEZ event until the hourly job runs
+      const seedOrganizationIds = SEED_ORGANIZATIONS.map((organization) => organization.id).filter((id) => id !== HOUSE_ORG_ID);
       const seedVenueSlugs = SEED_VENUES.map((venue) => venue.slug);
       await client.query(
         `UPDATE events SET lifecycle_status = 'DRAFT', visibility = 'PRIVATE'

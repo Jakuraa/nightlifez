@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalDocument, LEGAL_CONTACT_EMAIL, type LegalSection } from "@/components/legal/LegalDocument";
 
-const PRIVACY_EFFECTIVE_DATE = "5 December 2026";
+const PRIVACY_EFFECTIVE_DATE = "27 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | nightlifez",
@@ -27,8 +27,7 @@ const sections: LegalSection[] = [
           Digital Personal Data Protection Act, 2023 (&quot;DPDP Act&quot;).
         </p>
         <p>
-          Event organisers who list events on the Service decide how they run their events and receive payments
-          directly from attendees. For booking and attendee information they receive to run their events, organisers
+          Event organisers who list events on the Service decide how they run their events. For booking and attendee information they receive to run their events, organisers
           are responsible for their own use of that information.
         </p>
         <p>Privacy and grievance contact: {mail}.</p>
@@ -52,13 +51,13 @@ const sections: LegalSection[] = [
           device identifier that scanned the ticket.
         </p>
         <p>
-          <strong>Payment references.</strong> We do not process card, net-banking or wallet payments and we do not
-          collect your UPI PIN or bank account details. When you pay an organiser by UPI, we record the amount, the UPI
-          transaction reference (UTR) you submit, and the organiser&apos;s verification or rejection of that payment.
+          <strong>Payment references.</strong> You pay by UPI inside our WhatsApp chat. We never see your UPI PIN or your
+          bank account. We record the amount, the payment proof you send and the UPI reference, and we compare them with
+          our own bank statement.
         </p>
         <p>
-          <strong>Organisers, venues and staff.</strong> Organisation name and legal name, contact email, city, the
-          organiser&apos;s UPI ID and payee display name, team member roles and invitations, and records of actions taken
+          <strong>Organisers, venues and staff.</strong> Organisation name and legal name, contact email, address, the
+          organiser&apos;s PAN, ID photo and bank account (stored encrypted), names, phone numbers and roles of team members and invitations, and records of actions taken
           in the partner and admin consoles (audit logs).
         </p>
         <p>
@@ -100,7 +99,8 @@ const sections: LegalSection[] = [
       <ul>
         <li>To create and secure your account and sign you in.</li>
         <li>To process RSVPs, waitlists, bookings and tickets, and to let organisers check you in at the door.</li>
-        <li>To show organisers the UPI reference you submitted so they can verify your payment and issue your tickets.</li>
+        <li>To check your payment, issue your pass, and settle the ticket price to the organiser.</li>
+        <li>To show organisers how their own event pages are used. They see numbers, not your phone number.</li>
         <li>To attribute bookings to promoter links and calculate, pay or reverse promoter commissions.</li>
         <li>To send transactional WhatsApp messages about your account, bookings, tickets and events.</li>
         <li>To send promotional messages only where you have given separate, specific consent.</li>
@@ -139,16 +139,15 @@ const sections: LegalSection[] = [
     body: (
       <>
         <p>
-          <strong>Organisers</strong> of events you RSVP to or book receive the attendee details, booking answers, UPI
-          reference and check-in status needed to run their event and verify payment. <strong>Promoters</strong> see
+          <strong>Organisers</strong> of events you RSVP to or book see your name, ticket type, order code and check-in
+          status, and age and gender as group numbers. They do not get your phone number from us. <strong>Promoters</strong> see
           aggregated attribution and commission data, not your contact details.
         </p>
         <p>We use the following service providers (Data Processors) to run the Service:</p>
         <ul>
           <li>Meta Platforms — WhatsApp Business Cloud API for OTPs and messages.</li>
-          <li>Vercel Inc. — application hosting and request logs (application servers in the United States).</li>
-          <li>Neon Inc. — managed PostgreSQL database hosted on Amazon Web Services in Singapore (ap-southeast-1).</li>
-          <li>Cloudflare, Inc. — domain name (DNS) services.</li>
+                    <li>Neon Inc. — managed PostgreSQL database hosted on Amazon Web Services in Singapore (ap-southeast-1).</li>
+          <li>Cloudflare, Inc. — application hosting, storage, request logs and domain name (DNS) services.</li>
           <li>Resend — email delivery, used only when email-based ticket wallet recovery is enabled.</li>
         </ul>
         <p>
@@ -162,7 +161,7 @@ const sections: LegalSection[] = [
     title: "Processing outside India",
     body: (
       <p>
-        Our database is hosted in Singapore and our application servers are operated in the United States, so your
+        Our database is hosted in Singapore and our application runs on Cloudflare&apos;s worldwide network, so your
         personal data is processed outside India. We transfer data only as permitted under Section 16 of the DPDP Act and
         will comply with any restriction notified by the Government of India.
       </p>
@@ -173,7 +172,8 @@ const sections: LegalSection[] = [
     title: "Cookies and similar technologies",
     body: (
       <>
-        <p>We use only cookies needed to run the Service. We do not use advertising or third-party analytics cookies.</p>
+        <p>NIGHTLIFEZ itself uses only what is needed to run the Service and to count visits, without advertising cookies.</p>
+        <p>An organiser can add its own Meta pixel or Google tag to its own event pages, to measure its ads. The page then says so. They learn that the page was opened, that a booking was started and that it was sent to WhatsApp, never your name, age or phone number. You can turn them off with one tap on that page.</p>
         <ul>
           <li><code>nlz_session</code> — keeps you signed in (up to 7 days).</li>
           <li><code>nlz_wallet</code> — lets you open your ticket wallet on this device (up to 7 days).</li>

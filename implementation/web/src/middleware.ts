@@ -166,6 +166,14 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(url, 307);
   }
 
+  // One organiser tool. The older organiser, promoter, venue, creator and staff pages collect money another way and are closed.
+  if (isMarketplaceMode() && startsWithAny(pathname, ["/organiser", "/promoter", "/venue-portal", "/creator", "/staff"]) && !startsWithAny(pathname, ["/organiser/sell"])) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/organiser/sell"; url.search = "";
+    if (pathname.startsWith("/staff")) url.hash = "door";
+    return NextResponse.redirect(url, 307);
+  }
+
   // Canonicalize legacy /memberships path to /exclusive-access
   if (pathname === "/memberships") {
     const url = request.nextUrl.clone();
@@ -264,7 +272,7 @@ export function middleware(request: NextRequest) {
     }
     if (pathname.startsWith("/admin")) {
       const targetProto = request.nextUrl.protocol || "https:";
-      const adminHost = targetHostForSurface("admin", hostHeader);
+      const adminHost = targetHostForSurface(isMarketplaceMode() ? "public" : "admin", hostHeader);
       return NextResponse.redirect(`${targetProto}//${adminHost}${pathname}${search}`, { status: 307 });
     }
     if (startsWithAny(pathname, PUBLIC_ONLY_PREFIXES)) {

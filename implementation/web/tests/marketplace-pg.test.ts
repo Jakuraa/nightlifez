@@ -31,7 +31,7 @@ test("marketplace on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : fals
   const run = crypto.randomBytes(3).toString("hex"), owner = { id: `usr-mk-${run}`, email: null, role: "platform_super_admin" }, who = { id: `usr-mo-${run}`, email: null, role: "organiser_owner" };
   for (const u of [owner, who]) await pool.query("INSERT INTO users (id, full_name) VALUES ($1,'Test')", [u.id]);
   let paid: PaidOrder[] = [], shown: ShopEvent[] = [], k = 0;
-  setShopBridgeForTests({ list: async () => [], place: async () => ({ error: "x" }), paidSince: async () => paid, publish: async (i) => { shown = i; }, orders: async () => [], redeemLogin: async () => null });
+  setShopBridgeForTests({ list: async () => [], place: async () => ({ error: "x" }), paidSince: async () => paid, publish: async (i) => { shown = i; }, orders: async () => [], redeemCode: async () => null, redeemLogin: async () => null });
   const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(500)]);
   const day = 864e5, details = (idDocumentId: string) => ({ contactName: "Ravi Kumar", contactPhone: "+91 98123 45678", address: "12, 5th Cross, Indiranagar 560038", pan: "ABCDE1234F", gstin: "", bankHolder: "Ravi", bankAccount: "12345678901", bankAccountAgain: "12345678901", ifsc: "FDRL0001234", idDocumentId, agree: true });
   const istDay = (d: number) => new Date(d + 330 * 6e4).toISOString().slice(0, 10);
@@ -39,7 +39,7 @@ test("marketplace on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : fals
   try {
     const org = (await createOrganization({ name: `Mk ${run}`, legalName: "Mk", contactEmail: "a@b.co", citySlug: "bengaluru" }, who)).id;
     const photo = await saveFile(org, "EVENT", jpg, who);
-    const ev = (o = {}) => ({ title: `Night ${run}`, category: "club", starts, ends, venueName: "Loft 38", venueAddress: "100 Feet Road, Indiranagar", about: "Two floors of music all night.", price: 700, tickets: 50, photoId: photo, publish: true, ...o });
+    const ev = (o = {}) => ({ title: `Night ${run}`, category: "club", starts, ends, venueName: "Loft 38", venueAddress: "100 Feet Road, Indiranagar", about: "Two floors of music all night.", types: [{ name: "Entry pass", price: 700, tickets: 50 }], photoId: photo, publish: true, ...o });
     const order = (tickets: number, o: Partial<PaidOrder> = {}): PaidOrder => { const fee = bookingFee(tickets); return { code: `T${run}${++k}`, name: "Night", when: "Thu 31 Dec, 9 PM", iso: "2026-12-31", place: "Loft", qty: 1, tickets, fee, total: tickets + fee, oid: org, eid: "", buyer: "Anita", age: 26, gender: "Woman", wa: "919900011122", paidAt: Date.now() - day, ...o }; };
     let eid = "";
     const match = async (o: PaidOrder) => confirmMoney(o.code, String(700000000000 + parseInt(run, 16) * 100 + k), owner);

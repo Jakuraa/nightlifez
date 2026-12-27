@@ -57,6 +57,9 @@ const cachedDetail = unstable_cache(
   { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
 );
 
+/** An organiser's own ad tags for his event pages. */
+export const getPublicTags = unstable_cache(async (orgId: string) => { const { getTags } = await import("./marketplace/links.ts"); return getTags(orgId); }, ["public-organiser-tags-v1"], { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] });
+
 const cachedShopItem = unstable_cache(
   async (slug: string): Promise<ShopItem | null> => (await getShopBridge()?.list())?.find((x) => x.slug === slug) ?? null,
   ["public-shop-item-v1"],

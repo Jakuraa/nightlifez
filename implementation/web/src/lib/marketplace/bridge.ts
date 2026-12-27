@@ -5,21 +5,24 @@
  */
 export interface ShopEvent {
   slug: string; n: string; s: string; t: string; e: string; p: number; tp: number; org: string; oid: string; eid: string;
+  types?: { id: string; n: string; p: number; tp: number; cap: number; ad: number }[];
   cap: number; v: string; a: string; c: string; ci: string; img: string | null; x: string;
 }
 export interface ShopNight { id: string; d: string; p: number; left: number; door?: boolean; ask?: boolean; v?: string; a?: string; m?: string }
+/** One kind of ticket of an organiser event. ad = how many people one ticket lets in. */
+export interface TicketType { id: string; n: string; p: number; tp: number; ad: number; left: number }
 export interface ShopItem {
   id: string; slug: string; name: string; cat: string; pic: string | null; img?: string | null; price: number; was?: number; unit?: string; fix?: number;
   ask?: boolean; date: string; d?: string; iso?: string; place: string; what: string; left?: number; nights?: ShopNight[]; hidden?: boolean; org?: string;
-  tp?: number; oid?: string; eid?: string; start?: string; city?: string; town?: string; theme?: string; speed?: boolean; test?: boolean; pass?: boolean;
+  tp?: number; oid?: string; eid?: string; start?: string; city?: string; town?: string; theme?: string; speed?: boolean; test?: boolean; pass?: boolean; types?: TicketType[];
 }
 export interface PaidOrder {
   code: string; name: string; when: string; iso: string; place: string; qty: number; total: number; tickets?: number; fee?: number; oid?: string; eid?: string;
-  buyer: string; age: number | null; gender: string; wa: string | null; paidAt: number; pass?: string; proof?: string; test?: boolean;
+  buyer: string; age: number | null; gender: string; wa: string | null; paidAt: number; pass?: string; proof?: string; test?: boolean; tid?: string; tn?: string; admits?: number; src?: string;
 }
 /** Every order of the last weeks, paid or not (for the visitor steps). */
-export interface AnyOrder { code: string; slug: string; name: string; cat?: string; qty: number; total: number; status: string; buyer: string; at: number; paidAt?: number; wa: string | null; src?: string; test?: boolean; oid?: string; age?: number | null; gender?: string }
-export interface PlaceInput { slug: string; night?: string | null; qty: number; buyer: string; age: number; gender: string; total: number; ip: string; tel?: string; chat?: string; src?: string }
+export interface AnyOrder { code: string; slug: string; name: string; cat?: string; qty: number; total: number; status: string; buyer: string; at: number; paidAt?: number; wa: string | null; src?: string; test?: boolean; oid?: string; age?: number | null; gender?: string; /** the organiser's part, without our fee */ tickets?: number; tn?: string }
+export interface PlaceInput { slug: string; night?: string | null; type?: string; qty: number; buyer: string; age: number; gender: string; total: number; ip: string; tel?: string; chat?: string; src?: string }
 export type PlaceResult = { code: string; total: number; sent?: boolean; end?: string } | { error: string; reload?: boolean; field?: string };
 export interface ShopBridge {
   list(): Promise<ShopItem[]>;
@@ -28,6 +31,8 @@ export interface ShopBridge {
   publish(items: ShopEvent[]): Promise<void>;
   /** Phone number for a login link the assistant sent, or null. Works once. */
   redeemLogin(token: string): Promise<string | null>;
+  /** The same with the phone number and the 6 digits from the chat (for a computer). */
+  redeemCode(wa: string, code: string): Promise<string | null>;
   orders(): Promise<AnyOrder[]>;
 }
 /** One phone on one day: a random number, never a name or a phone number. */
@@ -68,6 +73,7 @@ export function getShopBridge(): ShopBridge | null {
       place: (o) => shop.place(o),
       paidSince: (ts) => shop.paidSince(ts),
       redeemLogin: (t) => shop.redeemLogin(t),
+      redeemCode: (wa, c) => shop.redeemCode(wa, c),
       orders: () => shop.orders(),
       publish: async (items) => { await env.BOT!.put("orgshop", JSON.stringify(items)); }
     };
@@ -75,12 +81,14 @@ export function getShopBridge(): ShopBridge | null {
   const url = process.env.NIGHTLIFEZ_SHOP_DEV_URL?.trim(); // local development only
   if (url && /^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) {
     const call = async <T>(m: string, body: unknown): Promise<T> => (await fetch(`${url}/${m}`, { method: "POST", body: JSON.stringify(body ?? null) })).json() as Promise<T>;
-    return { list: () => call("list", null), place: (o) => call("place", o), paidSince: (ts) => call("paidSince", ts), publish: (i) => call("publish", i), redeemLogin: (t) => call("redeemLogin", t), orders: () => call("orders", null) };
+    return { list: () => call("list", null), place: (o) => call("place", o), paidSince: (ts) => call("paidSince", ts), publish: (i) => call("publish", i), redeemLogin: (t) => call("redeemLogin", t), redeemCode: (wa, c) => callBot("__shop", "redeemCode", wa, c), orders: () => call("orders", null) };
   }
   return null;
 }
 /** The real domain and the test address are counted apart, so tests never change the real numbers. */
-export const counterName = (host: string | null) => (/^(www\.)?nightlifez\.com$/.test((host ?? "").split(":")[0]!) ? "__web" : "__web_beta");
+export const counterName = (host: string | null) => { const h = (host ?? "").split(":")[0]!; return /^(www\.)?nightlifez\.com$/.test(h) ? "__web" : h === "partner.nightlifez.com" ? "__web_org" : "__web_beta"; };
+/** Organisers work on partner.nightlifez.com, their buyers visit nightlifez.com. */
+export const buyersHost = (host: string | null) => (/^(partner|admin|www)\.nightlifez\.com$/.test((host ?? "").split(":")[0]!) ? "nightlifez.com" : host);
 let testCounter: (Counter & Notes) | null = null;
 export function setCounterForTests(c: (Counter & Notes) | null): void { testCounter = c; }
 function objectOf(name: string): (Counter & Notes) | null {

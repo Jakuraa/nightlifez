@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   try {
     const b = (await request.json()) as Record<string, unknown>, host = request.headers.get("x-forwarded-host") || request.headers.get("host"), src = cleanSource(String(b.src ?? ""));
     const r = await requireShopBridge().place({
-      slug: String(b.slug ?? "").slice(0, 100), night: b.night ? String(b.night).slice(0, 40) : null, qty: Number(b.qty), buyer: String(b.buyer ?? "").slice(0, 60), age: Number(b.age),
+      slug: String(b.slug ?? "").slice(0, 100), night: b.night ? String(b.night).slice(0, 40) : null, ...(b.type !== undefined ? { type: String(b.type).slice(0, 10) } : {}), qty: Number(b.qty), buyer: String(b.buyer ?? "").slice(0, 60), age: Number(b.age),
       gender: String(b.gender ?? ""), total: Number(b.total), ip: getTrustedClientIp(request), web: true, tel: String(b.tel ?? "").slice(0, 20), chat: String(b.chat ?? "").slice(0, 24), src
     });
     if ("error" in r) return NextResponse.json(r, { status: 409, headers: no });

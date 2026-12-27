@@ -41,10 +41,22 @@ async function hitsByDay(web: Counter | null): Promise<Record<string, Record<str
 const slugOf = (p: string) => /^\/events\/([a-z0-9-]+)$/.exec(p)?.[1] ?? null;
 
 /** All numbers of the super admin page, from the visitor counter and the one order list. Test orders never count. */
-export async function getInsights(period: Period, host: string | null, now = Date.now()): Promise<Insights> {
+export interface Scope { oid: string; slugs: Set<string>; /** the organiser's own tracking links: code -> name */ links: Record<string, string> }
+/** With a scope, an organiser sees only visitors and orders of his own events, his own ticket money, and no names. */
+export async function getInsights(period: Period, host: string | null, now = Date.now(), scope: Scope | null = null): Promise<Insights> {
   const days = DAYS[period].map((i) => ist(now - i * 864e5).slice(0, 10)), web = getCounter(host), shop = getShopBridge();
   const back = period === "month" ? [] : DAYS[period].map((i) => ist(now - (i + days.length) * 864e5).slice(0, 10));
-  const [visits, old, hits, list, allOrders, notes] = await Promise.all([web?.visits(days) ?? [], back.length ? web?.visits(back) ?? [] : [], hitsByDay(web), shop?.list() ?? [], shop?.orders() ?? [], getOwnerNotes()]);
+  let [visits, old, hits, list, allOrders, notes] = await Promise.all([web?.visits(days) ?? [], back.length ? web?.visits(back) ?? [] : [], hitsByDay(web), shop?.list() ?? [], shop?.orders() ?? [], scope ? [] : getOwnerNotes()]);
+  if (scope) {
+    allOrders = allOrders.filter((o) => o.oid === scope.oid).map((o) => ({ ...o, total: o.tickets ?? o.total, buyer: "" }));
+    const codes = new Set(allOrders.map((o) => o.code)), mine = (p: string) => { const s = slugOf(p); return s ? scope.slugs.has(s) : false; };
+    const cut = (l: Visit[]) => l.filter((v) => v.p.some(mine) || (v.fp && mine(v.fp)) || v.o?.some((c) => codes.has(c))).map((v) => { const { f, fp, o, er, fl, ty, ...rest } = v, own = Boolean(fp && mine(fp)), os = o?.filter((c) => codes.has(c)); return { ...rest, p: v.p.filter((p) => !p.startsWith("/events/") || mine(p)), ...(own ? { f, fp, er, fl, ty } : {}), ...(os?.length ? { o: os } : {}) } as Visit; });
+    visits = cut(visits); old = cut(old); list = list.filter((x) => scope.slugs.has(x.slug));
+    const keep = (k: string) => { const s = /^p:(.+)$/.exec(k)?.[1] ?? /^tap:\/events\/([a-z0-9-]+)\|/.exec(k)?.[1] ?? /^n:([a-z0-9-]+)\|/.exec(k)?.[1]; return Boolean(s && scope.slugs.has(s)); };
+    hits = Object.fromEntries(Object.entries(hits).map(([d, h]) => [d, Object.fromEntries(Object.entries(h).filter(([k]) => keep(k)))]));
+    notes = [];
+  }
+  const nameOf = (raw: string | undefined | null) => { const c = cleanSource(raw), n = sourceName(c); return !scope ? n : scope.links[c] ?? (n.includes(" · ") ? "NIGHTLIFEZ ad" : /^l[0-9a-f]{10}$/.test(c) ? "Another link" : n); };
   const items = new Map(list.map((x) => [x.slug, x])), orders = allOrders.filter((o) => !o.test), byCode = new Map(orders.map((o) => [o.code, o]));
   const toRow = (v: Visit): Row => {
     const os = (v.o ?? []).map((c) => byCode.get(c)).filter((o): o is AnyOrder => Boolean(o)), paid = os.filter((o) => o.status === "paid");
@@ -54,7 +66,7 @@ export async function getInsights(period: Period, host: string | null, now = Dat
   const rows = visits.map(toRow).sort((a, b) => b.l - a.l);
 
   const views: Record<string, number> = {}; let all = 0;
-  for (const d of days) for (const [k, n] of Object.entries(hits[d] ?? {})) { if (k === "view") all += n; if (k.startsWith("p:")) views[k.slice(2)] = (views[k.slice(2)] ?? 0) + n; }
+  for (const d of days) for (const [k, n] of Object.entries(hits[d] ?? {})) { if (scope ? k.startsWith("p:") : k === "view") all += n; if (k.startsWith("p:")) views[k.slice(2)] = (views[k.slice(2)] ?? 0) + n; }
   // An event sold in this period counts even if the buyer came straight from WhatsApp.
   const sold = orders.filter((o) => o.status === "paid" && days.includes(ist(o.paidAt ?? o.at).slice(0, 10)));
   const slugs = new Set([...list.filter((x) => !x.test).map((x) => x.slug), ...Object.keys(views), ...rows.flatMap((r) => r.slugs), ...sold.map((o) => o.slug)].filter(Boolean));
@@ -80,9 +92,9 @@ export async function getInsights(period: Period, host: string | null, now = Dat
   const timed = (l: Row[]) => l.filter((r) => r.m), quickOf = (l: Row[]) => timed(l).filter((r) => (r.a ?? 0) < 10).length, T = timed(rows);
   const quality = { measured: T.length, seconds: mid(T.map((r) => r.a ?? 0)), quick: quickOf(rows), onePage: T.filter((r) => r.n < 2).length, deep: T.filter((r) => (r.sc ?? 0) >= 75).length, returning: T.filter((r) => r.r).length };
   const by = (f: (r: Row) => string): Group[] => { const m = new Map<string, Row[]>(); for (const r of rows) { const k = f(r); m.set(k, [...(m.get(k) ?? []), r]); } return [...m].map(([name, l]) => ({ name, ...plus(l), seconds: mid(timed(l).map((r) => r.a ?? 0)), quick: timed(l).length ? quickOf(l) / timed(l).length : null })).sort((a, b) => b.visitors - a.visitors); };
-  const adPart = (r: Row, i: number) => { const n = sourceName(cleanSource(r.s)).split(" · "); return n[1] ? n[i]! : "Not from an ad"; }, hourOf = (t: number) => Number(ist(t).slice(11, 13));
+  const adPart = (r: Row, i: number) => { const n = nameOf(r.s).split(" · "); return n[1] ? n[i]! : "Not from an ad"; }, hourOf = (t: number) => Number(ist(t).slice(11, 13));
   const hourName = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
-  const groups: Record<By, Group[]> = { ad: by((r) => sourceName(cleanSource(r.s))), show: by((r) => adPart(r, 1)), adcity: by((r) => adPart(r, 0)), city: by((r) => r.ct || "Unknown").slice(0, 25), phone: by((r) => r.dv || "Unknown"), kind: by((r) => (r.r ? "Came back" : "First day")),
+  const groups: Record<By, Group[]> = { ad: by((r) => nameOf(r.s)), show: by((r) => adPart(r, 1)), adcity: by((r) => adPart(r, 0)), city: by((r) => r.ct || "Unknown").slice(0, 25), phone: by((r) => r.dv || "Unknown"), kind: by((r) => (r.r ? "Came back" : "First day")),
     hour: [...Array(24).keys()].flatMap((h) => { const l = rows.filter((r) => hourOf(r.t) === h); return l.length ? [{ name: hourName(h), ...plus(l), seconds: mid(timed(l).map((r) => r.a ?? 0)), quick: timed(l).length ? quickOf(l) / timed(l).length : null }] : []; }) };
   // Everyone who filled the form in this period, also from WhatsApp links. Age and gender are what they typed.
   const asked = orders.filter((o) => days.includes(ist(o.at).slice(0, 10))), sex: Record<string, string> = { Man: "Men", Woman: "Women", Other: "Other" }, people = new Map<string, AnyOrder[]>();
@@ -95,7 +107,7 @@ export async function getInsights(period: Period, host: string | null, now = Dat
     updated: new Date(now).toISOString(), period, online: rows.filter((r) => now - r.l < 5 * 6e4).length, views: Math.max(all, rows.reduce((a, r) => a + r.n, 0)), steps,
     timeline: labels.map((k) => ({ label: short ? `${Number(k) % 12 || 12} ${Number(k) < 12 ? "AM" : "PM"}` : new Date(k + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }), visitors: rows.filter((r) => bucket(r.t) === k).length, booked: rows.filter((r) => r.step.form && bucket(r.t) === k).length, paid: sold.filter((o) => bucket(o.paidAt ?? o.at) === k).length })),
     before, loss, behaviour: behaviour(rows, days.map((x) => hits[x] ?? {}), (s) => items.get(s)?.name ?? title(s), (s) => items.get(s)?.nights ?? []), quality, groups, audience, formStops, ads: groups.ad, events, categories, cities: count(rows.map((r) => r.ct || "Unknown")).slice(0, 15), phones: count(rows.map((r) => r.dv || "Unknown")),
-    visitors: rows.slice(0, 300).map((r) => { const s = r.slugs.at(-1); return { day: r.d, id: r.v, seconds: r.m ? r.a ?? 0 : null, at: new Date(r.t).toISOString(), from: sourceName(cleanSource(r.s)), city: r.ct || "Unknown", phone: r.dv, pages: r.n, page: s ? events.find((e) => e.slug === s)?.name ?? title(s) : "Home or lists", step: said(r), name: r.os.at(-1)?.buyer ?? "" }; }),
+    visitors: rows.slice(0, 300).map((r) => { const s = r.slugs.at(-1); return { day: r.d, id: r.v, seconds: r.m ? r.a ?? 0 : null, at: new Date(r.t).toISOString(), from: nameOf(r.s), city: r.ct || "Unknown", phone: r.dv, pages: r.n, page: s ? events.find((e) => e.slug === s)?.name ?? title(s) : "Home or lists", step: said(r), name: r.os.at(-1)?.buyer ?? "" }; }),
     notes: notes.slice(0, 40).map((n) => ({ at: new Date(n.t).toISOString(), text: n.x })), liveEvents: list.filter((x) => !x.test).length
   };
 }

@@ -27,14 +27,15 @@ export async function GET(request: Request) {
     let syncError: string | null = null;
     await syncPaidOrders().catch((e) => { syncError = e instanceof Error ? e.message : String(e); });
     const pool = await db();
-    const [orgs, events, money] = await Promise.all([
+    const [orgs, events, money, requests] = await Promise.all([
       pool.query(`SELECT g.id, g.name, g.approval_status AS status, g.created_at, u.phone, v.contact_name, v.submitted_at, v.review_note, COALESCE(v.payouts_paused,FALSE) AS paused, (v.organization_id IS NOT NULL) AS has_details
         FROM organizations g LEFT JOIN organiser_verifications v ON v.organization_id = g.id LEFT JOIN users u ON u.id = g.created_by WHERE g.created_by IS NOT NULL ORDER BY (g.approval_status = 'PENDING' AND v.organization_id IS NOT NULL) DESC, g.created_at DESC LIMIT 200`),
-      pool.query(`SELECT e.id, e.title, e.date_label, e.venue_name, e.lifecycle_status AS status, e.organization_id, t.price_inr, t.total_quota FROM events e JOIN ticket_tiers t ON t.event_id = e.id JOIN organiser_verifications v ON v.organization_id = e.organization_id
+      pool.query(`SELECT e.id, e.title, e.date_label, e.venue_name, e.lifecycle_status AS status, e.organization_id, (SELECT MIN(t.price_inr) FROM ticket_tiers t WHERE t.event_id = e.id) AS price_inr, (SELECT SUM(t.total_quota)::int FROM ticket_tiers t WHERE t.event_id = e.id) AS total_quota FROM events e JOIN organiser_verifications v ON v.organization_id = e.organization_id
         WHERE e.starts_at > NOW() - INTERVAL '7 days' AND e.lifecycle_status <> 'DRAFT' ORDER BY e.starts_at LIMIT 200`),
-      getAdminMoney(o.actor)
+      getAdminMoney(o.actor),
+      pool.query("SELECT r.id, r.budget_inr, r.note, r.created_at, g.name AS organiser, u.phone, e.title AS event, e.slug FROM organiser_requests r JOIN organizations g ON g.id = r.organization_id LEFT JOIN users u ON u.id = g.created_by LEFT JOIN events e ON e.id = r.event_id WHERE r.status = 'OPEN' ORDER BY r.created_at LIMIT 100")
     ]);
-    return NextResponse.json({ organisers: orgs.rows, events: events.rows, money, syncError }, { headers: no });
+    return NextResponse.json({ organisers: orgs.rows, events: events.rows, requests: requests.rows, money, syncError }, { headers: no });
   } catch (e) { return fail(e, 500); }
 }
 
@@ -56,6 +57,7 @@ export async function POST(request: Request) {
         await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: on ? "PAYOUTS_PAUSED" : "PAYOUTS_RESUMED", targetType: "organization", targetId: b.id ?? "" });
         return NextResponse.json({ ok: true }, { headers: no });
       }
+      case "requestDone": await (await db()).query("UPDATE organiser_requests SET status = 'DONE' WHERE id = $1", [b.id]); return NextResponse.json({ ok: true }, { headers: no });
       case "bank": return NextResponse.json(await importBankStatement(b.csv ?? "", actor), { headers: no });
       case "money": await confirmMoney(b.code ?? "", b.reference ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
       case "payouts": return NextResponse.json(await preparePayouts(actor), { headers: no });

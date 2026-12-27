@@ -74,7 +74,7 @@ export async function submitVerification(orgId: string, raw: unknown, actor: Act
 
 export async function decideOrganiser(orgId: string, decision: "APPROVE" | "REJECT" | "SUSPEND", note: string, actor: Actor) {
   if (orgId === HOUSE_ORG_ID) throw new Error("This is your own organiser account.");
-  return tx(async (c) => {
+  const out = await tx(async (c) => {
     const org = (await c.query("SELECT approval_status FROM organizations WHERE id = $1 FOR UPDATE", [orgId])).rows[0];
     if (!org) throw new Error("Organiser not found.");
     const v = (await c.query("SELECT status FROM organiser_verifications WHERE organization_id = $1 FOR UPDATE", [orgId])).rows[0];
@@ -86,6 +86,9 @@ export async function decideOrganiser(orgId: string, decision: "APPROVE" | "REJE
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: `ORGANISER_${decision}`, targetType: "organization", targetId: orgId, beforeJson: { status: org.approval_status }, afterJson: { status, note } }, c);
     return { status };
   });
+  const { tellOrganiser } = await import("./orders.ts");
+  await tellOrganiser(orgId, decision === "APPROVE" ? "✅ You are approved!\n\nPublish your event now and share its link with your people. Your money comes the day after each sale." : decision === "REJECT" ? `One small thing to correct in your details:\n\n${note.trim()}` : `Your organiser account is on hold:\n\n${note.trim()}`);
+  return out;
 }
 
 export async function assertOrganiserApproved(orgId: string): Promise<void> {

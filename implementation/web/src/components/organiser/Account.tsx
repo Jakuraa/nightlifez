@@ -1,0 +1,49 @@
+"use client";
+
+import { useState } from "react";
+import { call, Field, Go, inputCls } from "@/components/market/ui";
+import { Card } from "@/components/admin/parts";
+import type { TabProps } from "./OrganiserApp";
+import { Photo } from "./Photo";
+import { api, type Details } from "./types";
+
+export function Account({ o, org, reload, go }: TabProps) {
+  const [change, setChange] = useState(false), d = o.details;
+  if (o.status === "SUSPENDED") return <Card title="Your account is on hold"><p>{d?.review_note ?? "Please write to NIGHTLIFEZ on WhatsApp."}</p></Card>;
+  if (!d || change || o.status === "REJECTED") return (
+    <div className="space-y-4">
+      {o.status === "REJECTED" && d?.review_note ? <Card title="Please correct this"><p className="font-semibold text-[#a81f30]">{d.review_note}</p></Card> : null}
+      <Verify d={d} org={org} back={change ? () => setChange(false) : undefined} onDone={async () => { setChange(false); await reload(); go("home"); }} />
+    </div>);
+  return (
+    <div className="space-y-4">
+      {o.status === "PENDING" ? <Card title="We are checking your details"><p>You hear from us on WhatsApp, usually the same day. You can prepare your event now and publish it after approval.</p></Card> : null}
+      <Card title={o.name}><dl className="divide-y divide-[#eef0f5] text-sm">{([["Name", d.contact_name], ["Mobile", d.contact_phone], ["Address", d.address], ["Instagram or website", d.social_link || "–"], ["GST number", d.gstin || "–"], ["PAN", `ends with ${d.pan_last4}`], ["Bank account", `ends with ${d.account_last4}`]] as const).map(([a, b]) => <div key={a} className="flex justify-between gap-4 py-3"><dt className="text-[#5e6473]">{a}</dt><dd className="min-w-0 break-words text-right font-bold">{b}</dd></div>)}</dl>
+        <button type="button" className="mt-4 min-h-12 w-full rounded-full border border-[#d5d8e6] font-bold sm:w-auto sm:px-6" onClick={() => setChange(true)}>Change my details</button><p className="mt-2 text-sm text-[#5e6473]">New details need a new approval. Your events stop selling until then.</p></Card>
+    </div>
+  );
+}
+
+const STEPS = ["About you", "Your ID", "Your bank"] as const;
+/** Three short steps. Nothing is sent before the last one. */
+function Verify({ d, org, onDone, back }: { d: Details | null; org: string; onDone: () => Promise<void>; back?: () => void }) {
+  const [f, setF] = useState({ contactName: d?.contact_name ?? "", contactPhone: d?.contact_phone ?? "", address: d?.address ?? "", socialLink: d?.social_link ?? "", gstin: d?.gstin ?? "", pan: "", bankHolder: "", bankAccount: "", bankAccountAgain: "", ifsc: "", idDocumentId: "" });
+  const [agree, setAgree] = useState(false), [step, setStep] = useState(0), [err, setErr] = useState("");
+  const t = (k: keyof typeof f, p: Record<string, unknown> = {}) => <input className={inputCls} value={f[k]} onChange={(e) => { setF({ ...f, [k]: e.target.value }); setErr(""); }} {...p} />;
+  const phone = f.contactPhone.replace(/[\s-]/g, "").replace(/^(\+?91|0)(?=\d{10}$)/, "");
+  const next = () => {
+    const bad = step === 0 ? (f.contactName.trim().length < 3 ? "Please type your full name." : !/^[6-9]\d{9}$/.test(phone) ? "Please type a 10-digit mobile number." : f.address.trim().length < 15 ? "Please type the full address with pincode." : "") : !/^[A-Z]{5}\d{4}[A-Z]$/i.test(f.pan.trim()) ? "This PAN does not look right." : !f.idDocumentId ? "Please add a photo of your ID." : "";
+    setErr(bad); if (!bad) { setStep(step + 1); window.scrollTo(0, 0); }
+  };
+  return (
+    <Card title={`${STEPS[step]}`} note={`Step ${step + 1} of 3. Your PAN, bank account and ID photo are stored encrypted.`} action={back ? <button type="button" onClick={back} className="min-h-11 px-3 font-bold text-[#5b3df5]">Back</button> : undefined}>
+      <div className="mb-5 grid grid-cols-3 gap-1.5" aria-hidden>{STEPS.map((s, i) => <span key={s} className={`h-1.5 rounded-full ${i <= step ? "bg-[#5b3df5]" : "bg-[#eef0f5]"}`} />)}</div>
+      {step === 0 ? <div className="grid gap-4 sm:grid-cols-2"><Field label="Your full name">{t("contactName", { autoComplete: "name" })}</Field><Field label="Mobile number">{t("contactPhone", { inputMode: "tel", autoComplete: "tel" })}</Field><div className="sm:col-span-2"><Field label="Full address with pincode">{t("address", { autoComplete: "street-address" })}</Field></div><div className="sm:col-span-2"><Field label="Instagram or website" hint="Optional. It helps us approve you faster.">{t("socialLink")}</Field></div></div> : null}
+      {step === 1 ? <div className="grid gap-4 sm:grid-cols-2"><Field label="PAN">{t("pan", { autoCapitalize: "characters", maxLength: 10 })}</Field><Field label="GST number" hint="Optional">{t("gstin", { autoCapitalize: "characters" })}</Field><div className="sm:col-span-2"><Field label="Photo of your ID" hint="PAN card, driving licence, passport or voter ID. Please don't send Aadhaar."><Photo kind="ID" org={org} value={f.idDocumentId} onDone={(id) => { setF((x) => ({ ...x, idDocumentId: id })); setErr(""); }} /></Field></div></div> : null}
+      {step === 2 ? <><div className="grid gap-4 sm:grid-cols-2"><Field label="Bank account holder">{t("bankHolder")}</Field><Field label="IFSC">{t("ifsc", { autoCapitalize: "characters", maxLength: 11 })}</Field><Field label="Bank account number">{t("bankAccount", { inputMode: "numeric", autoComplete: "off" })}</Field><Field label="Account number again">{t("bankAccountAgain", { inputMode: "numeric", autoComplete: "off" })}</Field></div>
+        <label className="mt-4 flex gap-3 text-sm text-[#3b4050]"><input type="checkbox" className="mt-1 size-5 shrink-0 accent-[#5b3df5]" checked={agree} onChange={(e) => setAgree(e.target.checked)} /><span>I agree: my events are real and I may sell them. NIGHTLIFEZ collects the ticket money, adds its own booking fee for the buyer, and settles my ticket price the day after the sale. If I cancel an event, I give back the ticket money, and NIGHTLIFEZ can take it from my next settlement.</span></label></> : null}
+      {err ? <p role="alert" className="mt-4 text-sm font-semibold text-[#c02636]">{err}</p> : null}
+      <div className="mt-5 grid gap-2 sm:grid-cols-2">{step < 2 ? <button type="button" onClick={next} className="min-h-12 rounded-full bg-[#5b3df5] px-5 font-bold text-white">Next</button> : <Go run={async () => { await call(api(org), { action: "verify", details: { ...f, agree } }); await onDone(); }}>Send for approval</Go>}{step ? <button type="button" onClick={() => { setStep(step - 1); setErr(""); }} className="min-h-12 rounded-full border border-[#d5d8e6] px-5 font-bold">Previous</button> : null}</div>
+    </Card>
+  );
+}

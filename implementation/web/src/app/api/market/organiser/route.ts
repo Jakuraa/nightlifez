@@ -1,64 +1,107 @@
 import { NextResponse } from "next/server";
-import type { AuthSessionView } from "@nightlifez/shared";
 import { getSessionFromRequest } from "@/lib/authStore";
-import { getEventViews } from "@/lib/insights/service";
-import { cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listOrganiserEvents, saveOrganiserEvent } from "@/lib/marketplace/events";
+import { asPeriod, getEventViews, getInsights } from "@/lib/insights/service";
+import { buyersHost } from "@/lib/marketplace/bridge";
+import { addGuest, checkIn, getDoor, removeGuest, undoCheckIn } from "@/lib/marketplace/door";
+import { cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listOrganiserEvents, pauseOrganiserEvent, saveOrganiserEvent } from "@/lib/marketplace/events";
+import { askForAds, CHANNELS, customerSummary, getTags, linkNames, listLinks, makeLink, removeLink, saveTags, setSpend } from "@/lib/marketplace/links";
 import { getStatement, syncPaidOrders } from "@/lib/marketplace/orders";
 import { db, saveFile, submitVerification, type Actor } from "@/lib/marketplace/organisers";
+import { listTeam, markSeen, pickSeat, removeMember, saveMember, seatsOf, teamHistory, type Power, type Seat } from "@/lib/marketplace/team";
+import { createOrganization } from "@/lib/operationsStore";
 import { invalidatePublicCatalog } from "@/lib/publicCatalog";
 import { checkSharedRateLimit } from "@/lib/rateLimit";
-import { createOrganization } from "@/lib/operationsStore";
 
 export const dynamic = "force-dynamic";
 const no = { "Cache-Control": "no-store" };
-const fail = (e: unknown, status = 400) => NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status, headers: no });
-const ownOrg = (s: AuthSessionView): string | null => s.assignments.find((a) => ["organiser_owner", "organiser_admin"].includes(a.role) && a.organizationId && !a.eventId)?.organizationId ?? null;
+const ok = (x: unknown) => NextResponse.json(x, { headers: no });
+class Closed extends Error {}
+const fail = (e: unknown, status = 400) => {
+  const text = e instanceof Error ? e.message : String(e);
+  // a database or network fault is written to the log, never shown
+  if (e instanceof Error && (e as { code?: string }).code && !(e instanceof Closed)) { console.error("[organiser]", e); return NextResponse.json({ error: "Something went wrong. Please try again in a minute." }, { status: 500, headers: no }); }
+  return NextResponse.json({ error: text }, { status: e instanceof Closed ? 403 : status, headers: no });
+};
+const need = (seat: Seat | null, p: Power): Seat => { if (!seat) throw new Closed("Please create your organiser account first."); if (!seat.powers.includes(p)) throw new Closed("The organiser has not opened this for you."); return seat; };
 
+/** ?view=home (default) | door | insights | ads | money | team. Each view needs its own power. &org= for people who work for more than one organiser. */
 export async function GET(request: Request) {
   const s = await getSessionFromRequest(request);
   if (!s.user || s.user.status === "SUSPENDED") return fail("Please log in.", 401);
   try {
-    const orgId = ownOrg(s), base = { phone: s.user.phone ?? null, categories: EVENT_CATEGORIES, cities: EVENT_CITIES };
-    if (!orgId) return NextResponse.json({ ...base, organiser: null }, { headers: no });
-    await syncPaidOrders().catch((e) => console.error("[market] sync", e instanceof Error ? e.message : e)); // never blocks the page
-    const pool = await db();
-    const [org, v, events, money] = await Promise.all([
-      pool.query("SELECT id, name, approval_status FROM organizations WHERE id = $1", [orgId]),
-      pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, review_note, payouts_paused FROM organiser_verifications WHERE organization_id = $1", [orgId]),
-      listOrganiserEvents(orgId), getStatement(orgId)
-    ]);
-    const views = await getEventViews(events.map((e) => e.slug), request.headers.get("x-forwarded-host") || request.headers.get("host")).catch(() => ({} as Awaited<ReturnType<typeof getEventViews>>));
-    // The organiser sees his own ticket money. Our fee is between the buyer and us, and buyers' phone numbers stay with us.
-    return NextResponse.json({ ...base, organiser: { id: orgId, name: org.rows[0].name, status: org.rows[0].approval_status, details: v.rows[0] ?? null }, events: events.map((e) => ({ ...e, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), money }, { headers: no });
+    const q = new URL(request.url).searchParams, view = q.get("view") ?? "home", seats = await seatsOf(s), seat = pickSeat(seats, q.get("org")), host = buyersHost(request.headers.get("x-forwarded-host") || request.headers.get("host"));
+    if (seat && seat.role !== "OWNER") await markSeen(seat.orgId, s.user.id);
+    const sync = () => syncPaidOrders().catch((e) => console.error("[market] sync", e instanceof Error ? e.message : e)); // never blocks the page
+    if (view === "home") {
+      const base = { phone: s.user.phone ?? null, categories: EVENT_CATEGORIES, cities: EVENT_CITIES, channels: CHANNELS, seats: seats.map(({ orgId, name, role }) => ({ orgId, name, role })) };
+      if (!seat) return ok({ ...base, organiser: null });
+      await sync();
+      const pool = await db(), may = (p: Power) => seat.powers.includes(p);
+      const [v, events, money] = await Promise.all([
+        pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, review_note, payouts_paused FROM organiser_verifications WHERE organization_id = $1", [seat.orgId]),
+        listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null
+      ]);
+      const views = may("insights") ? await getEventViews(events.map((e) => e.slug), host).catch(() => ({} as Awaited<ReturnType<typeof getEventViews>>)) : {};
+      const d = v.rows[0] ?? null, details = !d ? null : may("owner") ? d : { status: d.status, payouts_paused: d.payouts_paused };
+      // The organiser sees his own ticket money. Our fee is between the buyer and us, and buyers' phone numbers stay with us.
+      return ok({ ...base, organiser: { id: seat.orgId, name: seat.name, status: seat.status, role: seat.role, powers: seat.powers, details },
+        events: events.map((e) => ({ ...e, money: may("money") || may("events") ? e.money : null, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), ...(money ? { money } : {}) });
+    }
+    if (view === "door") { const x = need(seat, "door"); if (q.get("fresh") === "1") await sync(); return ok(await getDoor(x.orgId, q.get("event") ?? "")); }
+    if (view === "insights") {
+      const x = need(seat, "insights"), only = q.get("event"), all = await listOrganiserEvents(x.orgId), mine = only ? all.filter((e) => e.id === only) : all;
+      const [d, customers] = await Promise.all([getInsights(asPeriod(q.get("period")), host, Date.now(), { oid: x.orgId, slugs: new Set(mine.map((e) => e.slug)), links: await linkNames(x.orgId) }), customerSummary(x.orgId)]);
+      return ok({ ...d, visitors: d.visitors.slice(0, 60).map((r) => ({ ...r, id: "", name: "" })), notes: [], customers });
+    }
+    if (view === "ads") { const x = need(seat, "ads"); await sync(); const [links, tags] = await Promise.all([listLinks(x.orgId, host), getTags(x.orgId)]); return ok({ links, tags }); }
+    if (view === "team") { const x = need(seat, "owner"); const [team, history] = await Promise.all([listTeam(x.orgId), teamHistory(x.orgId)]); return ok({ team, history }); }
+    return fail("Unknown view.", 404);
   } catch (e) { return fail(e, 500); }
 }
 
 export async function POST(request: Request) {
   const s = await getSessionFromRequest(request);
   if (!s.user || s.user.status === "SUSPENDED") return fail("Please log in.", 401);
-  if (!(await checkSharedRateLimit(`market-org:${s.user.id}`, 40, 60_000))) return fail("Too many tries. Please wait a minute.", 429);
+  // the door scans fast; everything else is slow work by hand
+  if (!(await checkSharedRateLimit(`market-org:${s.user.id}`, 150, 60_000))) return fail("Too many tries. Please wait a minute.", 429);
   const actor: Actor = { id: s.user.id, email: s.user.email, role: s.roles[0] ?? "organiser_owner" };
   try {
-    const type = request.headers.get("content-type") ?? "", orgId = ownOrg(s);
+    const type = request.headers.get("content-type") ?? "", seats = await seatsOf(s), org = new URL(request.url).searchParams.get("org"), seat = pickSeat(seats, org);
     if (type.startsWith("multipart/form-data")) {
-      if (!orgId) return fail("Please type your brand name first.", 403);
-      const f = await request.formData(), file = f.get("file");
+      const f = await request.formData(), file = f.get("file"), kind = f.get("kind") === "ID" ? "ID" : "EVENT", x = need(seat, kind === "ID" ? "owner" : "events");
       if (!(file instanceof File)) return fail("Please choose a photo.");
       if (file.size > 3 * 1024 * 1024) return fail("This photo is too big. Please use one below 3 MB.");
-      return NextResponse.json({ id: await saveFile(orgId, f.get("kind") === "ID" ? "ID" : "EVENT", Buffer.from(await file.arrayBuffer()), actor) }, { headers: no });
+      return ok({ id: await saveFile(x.orgId, kind, Buffer.from(await file.arrayBuffer()), actor) });
     }
-    const b = (await request.json()) as Record<string, unknown>;
+    const b = (await request.json()) as Record<string, unknown>, event = String(b.eventId ?? "");
     if (b.action === "start") {
-      if (orgId) return fail("You already have an organiser account.");
+      if (seats.some((x) => x.role === "OWNER")) return fail("You already have an organiser account.");
       const name = String(b.name ?? "").trim();
-      if (name.length < 3) return fail("Please type your brand name.");
-      const org = await createOrganization({ name, legalName: name, contactEmail: s.user.email ?? `${s.user.id}@organiser.nightlifez.com`, citySlug: "bengaluru" }, actor);
-      return NextResponse.json({ ok: true, id: org.id }, { headers: no });
+      if (name.length < 3 || name.length > 60) return fail("Please type your brand name.");
+      const o = await createOrganization({ name, legalName: name, contactEmail: s.user.email ?? `${s.user.id}@organiser.nightlifez.com`, citySlug: "bengaluru" }, actor);
+      return ok({ ok: true, id: o.id });
     }
-    if (!orgId) return fail("Please create your organiser account first.", 403);
-    if (b.action === "verify") return NextResponse.json(await submitVerification(orgId, b.details, actor), { headers: no });
-    if (b.action === "event") { const r = await saveOrganiserEvent(orgId, b.event, actor); invalidatePublicCatalog(); return NextResponse.json(r, { headers: no }); }
-    if (b.action === "cancel") { const r = await cancelOrganiserEvent(orgId, String(b.id ?? ""), String(b.reason ?? ""), actor); invalidatePublicCatalog(); return NextResponse.json(r, { headers: no }); }
-    return fail("Unknown action.");
+    const who = async (x: Seat) => ({ ...actor, name: x.role === "OWNER" ? "Owner" : (await listTeam(x.orgId)).find((t) => t.phone === s.user!.phone)?.name ?? "Team" });
+    switch (b.action) {
+      case "verify": return ok(await submitVerification(need(seat, "owner").orgId, b.details, actor));
+      case "event": { const r = await saveOrganiserEvent(need(seat, "events").orgId, b.event, actor); invalidatePublicCatalog(); return ok(r); }
+      case "pause": { const r = await pauseOrganiserEvent(need(seat, "events").orgId, String(b.id ?? ""), b.on === true, actor); invalidatePublicCatalog(); return ok(r); }
+      // a cancelled event costs money, so only the owner can do it
+      case "cancel": { const r = await cancelOrganiserEvent(need(seat, "owner").orgId, String(b.id ?? ""), String(b.reason ?? ""), actor); invalidatePublicCatalog(); return ok(r); }
+      case "checkin": { const x = need(seat, "door"); let r = await checkIn(x.orgId, event, String(b.code ?? ""), b.people == null ? null : Number(b.people), await who(x));
+        if (!r.ok && r.reason === "unknown") { await syncPaidOrders().catch(() => 0); r = await checkIn(x.orgId, event, String(b.code ?? ""), b.people == null ? null : Number(b.people), await who(x)); } // paid a moment ago
+        return ok(r); }
+      case "undo": { const x = need(seat, "door"); await undoCheckIn(x.orgId, event, String(b.ref ?? ""), await who(x)); return ok({ ok: true }); }
+      case "guest": await addGuest(need(seat, "events").orgId, event, b, actor); return ok({ ok: true });
+      case "guestOff": await removeGuest(need(seat, "events").orgId, event, String(b.id ?? "")); return ok({ ok: true });
+      case "link": return ok(await makeLink(need(seat, "ads").orgId, b, actor));
+      case "spend": await setSpend(need(seat, "ads").orgId, String(b.code ?? ""), b.spend); return ok({ ok: true });
+      case "linkOff": await removeLink(need(seat, "ads").orgId, String(b.code ?? "")); return ok({ ok: true });
+      case "tags": { const r = await saveTags(need(seat, "ads").orgId, b, actor); invalidatePublicCatalog(); return ok(r); }
+      case "askAds": await askForAds(need(seat, "ads").orgId, b); return ok({ ok: true });
+      case "member": await saveMember(need(seat, "owner").orgId, b, actor); return ok({ ok: true });
+      case "memberOff": await removeMember(need(seat, "owner").orgId, String(b.id ?? ""), actor); return ok({ ok: true });
+      default: return fail("Unknown action.");
+    }
   } catch (e) { return fail(e); }
 }

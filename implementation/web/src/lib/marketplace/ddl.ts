@@ -86,5 +86,74 @@ CREATE TABLE IF NOT EXISTS bank_credits (
   order_code TEXT UNIQUE REFERENCES market_orders(code),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS admits INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS type_id TEXT;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS type_name TEXT;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS admits INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS src TEXT;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS checked_in INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_market_orders_event ON market_orders (event_id);
+CREATE TABLE IF NOT EXISTS organiser_team (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  phone TEXT NOT NULL,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('MANAGER','DOOR','MARKETING','ACCOUNTS')),
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ,
+  UNIQUE (organization_id, phone)
+);
+CREATE INDEX IF NOT EXISTS idx_organiser_team_phone ON organiser_team (phone);
+CREATE TABLE IF NOT EXISTS organiser_guests (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  people INTEGER NOT NULL CHECK (people BETWEEN 1 AND 20),
+  note TEXT NOT NULL DEFAULT '',
+  checked_in INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_organiser_guests_event ON organiser_guests (event_id);
+CREATE TABLE IF NOT EXISTS market_checkins (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  guest TEXT NOT NULL,
+  people INTEGER NOT NULL,
+  by_user TEXT NOT NULL,
+  by_name TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_market_checkins_event ON market_checkins (event_id, at DESC);
+CREATE TABLE IF NOT EXISTS organiser_links (
+  code TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  spend_inr INTEGER NOT NULL DEFAULT 0 CHECK (spend_inr >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_organiser_links_org ON organiser_links (organization_id);
+CREATE TABLE IF NOT EXISTS organiser_tracking (
+  organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+  meta_pixel TEXT,
+  google_tag TEXT,
+  google_label TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS organiser_requests (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT REFERENCES events(id) ON DELETE SET NULL,
+  budget_inr INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE INDEX IF NOT EXISTS idx_bank_credits_open ON bank_credits (amount_inr, credited_on) WHERE order_code IS NULL;
 `;

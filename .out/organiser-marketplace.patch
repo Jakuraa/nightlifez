@@ -1,0 +1,2298 @@
+From 0bb4cae7e61188283b60abd786813decff45f0c7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:19:28 +0530
+Subject: [PATCH] Organiser marketplace: approval, WhatsApp booking, fee on
+ top, next-day settlement
+
+---
+ implementation/web/db/schema.sql              |  89 ++++++
+ implementation/web/scripts/cf-prod/common.mjs |   2 +-
+ implementation/web/scripts/cf-prod/deploy.mjs |   4 +-
+ implementation/web/scripts/cf-prod/smoke.mjs  |   4 +-
+ .../web/src/app/admin/market/page.tsx         |  91 ++++++
+ .../src/app/api/admin/settlements/route.ts    |   3 +
+ .../web/src/app/api/bookings/route.ts         |   2 +
+ .../src/app/api/cron/expire-holds/route.ts    |  21 +-
+ .../web/src/app/api/market/admin/route.ts     |  69 +++++
+ .../src/app/api/market/id-photo/[id]/route.ts |  12 +
+ .../web/src/app/api/market/login/route.ts     |  36 +++
+ .../web/src/app/api/market/order/route.ts     |  22 ++
+ .../web/src/app/api/market/organiser/route.ts |  62 +++++
+ .../web/src/app/api/media/[id]/route.ts       |   9 +
+ .../web/src/app/events/[slug]/book/page.tsx   |   8 +-
+ .../web/src/app/organiser/sell/page.tsx       | 154 +++++++++++
+ .../src/components/market/WhatsAppBooking.tsx |  47 ++++
+ .../web/src/components/market/ui.tsx          |  69 +++++
+ implementation/web/src/lib/auth.ts            |  12 +
+ implementation/web/src/lib/bootstrapDb.ts     |   4 +-
+ implementation/web/src/lib/crmCommsService.ts |  12 +
+ .../web/src/lib/marketplace/bridge.ts         |  67 +++++
+ .../web/src/lib/marketplace/config.ts         |  14 +
+ implementation/web/src/lib/marketplace/ddl.ts |  90 ++++++
+ .../web/src/lib/marketplace/events.ts         | 117 ++++++++
+ implementation/web/src/lib/marketplace/fee.ts |  15 +
+ .../web/src/lib/marketplace/house.ts          |  36 +++
+ .../web/src/lib/marketplace/login.ts          |  33 +++
+ .../web/src/lib/marketplace/orders.ts         | 259 ++++++++++++++++++
+ .../web/src/lib/marketplace/organisers.ts     | 128 +++++++++
+ .../web/src/lib/marketplace/seal.ts           |  28 ++
+ implementation/web/src/lib/operationsStore.ts |   4 +
+ .../web/src/lib/organiserPaymentService.ts    |   4 +-
+ implementation/web/src/lib/publicCatalog.ts   |  20 +-
+ implementation/web/src/lib/repository.ts      |   5 +
+ implementation/web/src/middleware.ts          |  13 +
+ .../web/tests/cf-production-config.test.ts    |   8 +-
+ .../web/tests/marketplace-pg.test.ts          | 104 +++++++
+ implementation/web/tests/never-cached.test.ts |   4 +-
+ implementation/web/wrangler.production.jsonc  |  14 +-
+ 40 files changed, 1672 insertions(+), 23 deletions(-)
+ create mode 100644 implementation/web/src/app/admin/market/page.tsx
+ create mode 100644 implementation/web/src/app/api/market/admin/route.ts
+ create mode 100644 implementation/web/src/app/api/market/id-photo/[id]/route.ts
+ create mode 100644 implementation/web/src/app/api/market/login/route.ts
+ create mode 100644 implementation/web/src/app/api/market/order/route.ts
+ create mode 100644 implementation/web/src/app/api/market/organiser/route.ts
+ create mode 100644 implementation/web/src/app/api/media/[id]/route.ts
+ create mode 100644 implementation/web/src/app/organiser/sell/page.tsx
+ create mode 100644 implementation/web/src/components/market/WhatsAppBooking.tsx
+ create mode 100644 implementation/web/src/components/market/ui.tsx
+ create mode 100644 implementation/web/src/lib/marketplace/bridge.ts
+ create mode 100644 implementation/web/src/lib/marketplace/config.ts
+ create mode 100644 implementation/web/src/lib/marketplace/ddl.ts
+ create mode 100644 implementation/web/src/lib/marketplace/events.ts
+ create mode 100644 implementation/web/src/lib/marketplace/fee.ts
+ create mode 100644 implementation/web/src/lib/marketplace/house.ts
+ create mode 100644 implementation/web/src/lib/marketplace/login.ts
+ create mode 100644 implementation/web/src/lib/marketplace/orders.ts
+ create mode 100644 implementation/web/src/lib/marketplace/organisers.ts
+ create mode 100644 implementation/web/src/lib/marketplace/seal.ts
+ create mode 100644 implementation/web/tests/marketplace-pg.test.ts
+
+diff --git a/implementation/web/db/schema.sql b/implementation/web/db/schema.sql
+index 4a1acb9..aab84b4 100644
+--- a/implementation/web/db/schema.sql
++++ b/implementation/web/db/schema.sql
+@@ -1402,3 +1402,92 @@ CREATE TABLE IF NOT EXISTS creator_fraud_flags (
+ );
+ CREATE INDEX IF NOT EXISTS idx_creator_fraud_flags_org_status ON creator_fraud_flags (organization_id, status);
+ CREATE INDEX IF NOT EXISTS idx_creator_fraud_flags_commission ON creator_fraud_flags (commission_id) WHERE commission_id IS NOT NULL;
++
++-- Organiser marketplace (same statements as src/lib/marketplace/ddl.ts)
++ALTER TABLE events ADD COLUMN IF NOT EXISTS shop_category TEXT;
++CREATE TABLE IF NOT EXISTS organiser_verifications (
++  organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
++  status TEXT NOT NULL DEFAULT 'SUBMITTED',
++  contact_name TEXT NOT NULL,
++  contact_phone TEXT NOT NULL,
++  address TEXT NOT NULL,
++  social_link TEXT,
++  gstin TEXT,
++  sealed_json TEXT NOT NULL,
++  pan_last4 TEXT NOT NULL,
++  account_last4 TEXT NOT NULL,
++  id_document_id TEXT,
++  agreed_terms_version TEXT NOT NULL,
++  agreed_at TIMESTAMPTZ NOT NULL,
++  submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++  reviewed_at TIMESTAMPTZ,
++  reviewed_by TEXT,
++  review_note TEXT,
++  payouts_paused BOOLEAN NOT NULL DEFAULT FALSE
++);
++CREATE TABLE IF NOT EXISTS media_files (
++  id TEXT PRIMARY KEY,
++  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
++  kind TEXT NOT NULL,
++  content_type TEXT NOT NULL,
++  bytes BYTEA NOT NULL,
++  created_by TEXT,
++  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS market_payouts (
++  id TEXT PRIMARY KEY,
++  organization_id TEXT NOT NULL REFERENCES organizations(id),
++  tickets_inr INTEGER NOT NULL,
++  deductions_inr INTEGER NOT NULL DEFAULT 0,
++  amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
++  order_count INTEGER NOT NULL,
++  status TEXT NOT NULL DEFAULT 'READY',
++  bank_reference TEXT,
++  created_by TEXT NOT NULL,
++  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++  paid_by TEXT,
++  paid_at TIMESTAMPTZ
++);
++CREATE UNIQUE INDEX IF NOT EXISTS idx_market_payouts_bank_ref ON market_payouts (UPPER(bank_reference)) WHERE bank_reference IS NOT NULL;
++CREATE TABLE IF NOT EXISTS market_orders (
++  code TEXT PRIMARY KEY,
++  organization_id TEXT NOT NULL REFERENCES organizations(id),
++  event_id TEXT,
++  event_name TEXT NOT NULL,
++  event_when TEXT NOT NULL,
++  event_date DATE,
++  place TEXT NOT NULL DEFAULT '',
++  qty INTEGER NOT NULL CHECK (qty > 0),
++  tickets_inr INTEGER NOT NULL CHECK (tickets_inr >= 0),
++  fee_inr INTEGER NOT NULL CHECK (fee_inr >= 0),
++  total_inr INTEGER NOT NULL,
++  buyer TEXT NOT NULL,
++  age INTEGER,
++  gender TEXT,
++  phone TEXT,
++  pass_id TEXT,
++  proof TEXT,
++  is_test BOOLEAN NOT NULL DEFAULT FALSE,
++  paid_at TIMESTAMPTZ NOT NULL,
++  bank_credit_id TEXT,
++  bank_matched_at TIMESTAMPTZ,
++  payout_id TEXT REFERENCES market_payouts(id),
++  refund_state TEXT NOT NULL DEFAULT 'NONE',
++  refund_reference TEXT,
++  refunded_at TIMESTAMPTZ,
++  recovered_payout_id TEXT REFERENCES market_payouts(id),
++  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++  CHECK (total_inr = tickets_inr + fee_inr)
++);
++CREATE INDEX IF NOT EXISTS idx_market_orders_org ON market_orders (organization_id, paid_at DESC);
++CREATE INDEX IF NOT EXISTS idx_market_orders_open ON market_orders (organization_id) WHERE payout_id IS NULL;
++CREATE TABLE IF NOT EXISTS bank_credits (
++  id TEXT PRIMARY KEY,
++  reference TEXT NOT NULL UNIQUE,
++  credited_on DATE NOT NULL,
++  amount_inr INTEGER NOT NULL,
++  narration TEXT NOT NULL,
++  order_code TEXT UNIQUE REFERENCES market_orders(code),
++  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++CREATE INDEX IF NOT EXISTS idx_bank_credits_open ON bank_credits (amount_inr, credited_on) WHERE order_code IS NULL;
+diff --git a/implementation/web/scripts/cf-prod/common.mjs b/implementation/web/scripts/cf-prod/common.mjs
+index 11e9948..c1df6b8 100644
+--- a/implementation/web/scripts/cf-prod/common.mjs
++++ b/implementation/web/scripts/cf-prod/common.mjs
+@@ -11,7 +11,7 @@ export const CF_ACCOUNT_ID = "56bbee1ae042d8a991d6d8b5eddad865"; // owns the nig
+ export const NEON_PROJECT_ID = "misty-rain-95375143"; // production Neon project
+ export const META_APP_ID = "1454741800175905"; // NIGHTLIFEZ Meta app
+ export const EXPECTED_PHONE_NUMBER_ID = "1474079892450993"; // +91 93604 03302
+-export const WORKER_NAME = "nightlifez-web";
++export const WORKER_NAME = "nightlifez-portal";
+ 
+ export const PROD_DIR = process.env.NIGHTLIFEZ_PROD_DIR || join(homedir(), ".nightlifez-prod");
+ export const SECRETS_FILE = join(PROD_DIR, "worker-secrets.json"); // uploaded to the Worker
+diff --git a/implementation/web/scripts/cf-prod/deploy.mjs b/implementation/web/scripts/cf-prod/deploy.mjs
+index c50ec6a..60adcc5 100644
+--- a/implementation/web/scripts/cf-prod/deploy.mjs
++++ b/implementation/web/scripts/cf-prod/deploy.mjs
+@@ -53,7 +53,7 @@ console.log(`✓ Gates passed — commit ${commit}, database "${snap.database}",
+ // ── Owner approval of the production migration ──────────────────────────────
+ // The build (and the Worker's first request) applies the schema bootstrap to production.
+ console.log(`
+-Production migration to be applied to "${snap.database}" (schema nlz-2026-12-16-wa-catalog-checkout-v2):
++Production migration to be applied to "${snap.database}" (schema nlz-2026-12-25-organiser-marketplace-v1):
+   + communication_outbox: booking_id, message_kind (default 'TEMPLATE_TEXT'), send_started_at,
+     provider_attempted_at, recipient_user_id — all nullable or defaulted
+   + new tables whatsapp_catalog_products, whatsapp_inbound_messages, whatsapp_checkouts (+ indexes)
+@@ -119,7 +119,7 @@ if (changed.length) fail(`Protected row counts changed during the build: ${chang
+ console.log("✓ Users, bookings, payments, tickets and the other protected tables are unchanged");
+ 
+ // ── Deploy (workers.dev only) ───────────────────────────────────────────────
+-console.log("\n▶ Deploying Worker nightlifez-web (workers.dev only; no routes, no custom domain)…");
++console.log("\n▶ Deploying Worker nightlifez-portal (workers.dev only; no routes, no custom domain)…");
+ await run(
+   "npx",
+   ["wrangler", "deploy", "-c", "wrangler.production.jsonc", "--secrets-file", SECRETS_FILE, "--var", `NIGHTLIFEZ_EXPECTED_DATABASE:${snap.database}`],
+diff --git a/implementation/web/scripts/cf-prod/smoke.mjs b/implementation/web/scripts/cf-prod/smoke.mjs
+index 0668bfa..0de4ad4 100644
+--- a/implementation/web/scripts/cf-prod/smoke.mjs
++++ b/implementation/web/scripts/cf-prod/smoke.mjs
+@@ -1,6 +1,6 @@
+ #!/usr/bin/env node
+ // Production smoke checks against a deployed Worker (workers.dev before cutover, the domain after).
+-//   node scripts/cf-prod/smoke.mjs https://nightlifez-web.<subdomain>.workers.dev
++//   node scripts/cf-prod/smoke.mjs https://nightlifez-portal.<subdomain>.workers.dev
+ // Reads the verify token, app secret and cron secret from the owner's 0600 file; prints none.
+ // Side effects: one authenticated cron sweep (exactly what the */5 trigger runs anyway) and one
+ // signed no-op webhook (no entries, so nothing is stored or sent).
+@@ -100,5 +100,5 @@ const ok = results.every((r) => r.ok);
+ const file = join(PROD_DIR, `smoke-${new URL(base).hostname}-${Date.now()}.json`);
+ writePrivateJson(file, { base, at: new Date().toISOString(), ok, results });
+ console.log(`\n${ok ? "✓ All smoke checks passed" : "✘ Smoke checks FAILED"} (${results.filter((r) => r.ok).length}/${results.length}). Report: ${file}`);
+-console.log("CPU time: Cloudflare dashboard → Workers & Pages → nightlifez-web → Metrics → CPU time (p50/p99).");
++console.log("CPU time: Cloudflare dashboard → Workers & Pages → nightlifez-portal → Metrics → CPU time (p50/p99).");
+ process.exit(ok ? 0 : 1);
+diff --git a/implementation/web/src/app/admin/market/page.tsx b/implementation/web/src/app/admin/market/page.tsx
+new file mode 100644
+index 0000000..939098b
+--- /dev/null
++++ b/implementation/web/src/app/admin/market/page.tsx
+@@ -0,0 +1,91 @@
++"use client";
++
++import { useCallback, useEffect, useState } from "react";
++import { Box, call, day, Field, Go, inputCls, LoginBox, Num, rs, Stage } from "@/components/market/ui";
++
++interface Org { id: string; name: string; status: string; phone: string | null; contact_name: string | null; submitted_at: string | null; review_note: string | null; paused: boolean; has_details: boolean }
++interface Ev { id: string; title: string; date_label: string; venue_name: string; status: string; organization_id: string; price_inr: number; total_quota: number }
++interface Order { code: string; event: string; when: string; qty: number; tickets: number; fee: number; total: number; buyer: string; paidAt: string; stage: string; organizationId: string }
++interface Payout { id: string; organizationId: string; tickets: number; deductions: number; amount: number; orders: number; status: string; reference: string | null; createdAt: string; paidAt: string | null }
++interface Data {
++  organisers: Org[]; events: Ev[]; syncError: string | null;
++  money: { totals: { sold: number; toCome: number; paidOut: number; owes: number }; fees: { total: number; gst: number; net: number }; collected: number; own: number; orders: Order[]; payouts: Payout[]; names: Record<string, string>; unknownCredits: { reference: string; d: string; amount_inr: number; narration: string }[]; bank: Record<string, { holder: string; account: string; ifsc: string }> };
++}
++interface Full { pan: string; bankHolder: string; bankAccount: string; ifsc: string; contactName: string; contactPhone: string; address: string; socialLink: string | null; gstin: string | null; idDocumentId: string | null }
++const API = "/api/market/admin";
++
++function Ref({ label, button, run }: { label: string; button: string; run: (ref: string) => Promise<string | void> }) {
++  const [v, setV] = useState("");
++  return <div className="mt-3 grid items-end gap-2 sm:grid-cols-[1fr_auto]"><Field label={label}><input className={inputCls} value={v} onChange={(e) => setV(e.target.value)} /></Field><Go quiet disabled={!v.trim()} run={() => run(v)}>{button}</Go></div>;
++}
++
++function Organiser({ o, reload }: { o: Org; reload: () => Promise<void> }) {
++  const [d, setD] = useState<Full | null>(null), [note, setNote] = useState("");
++  const decide = (decision: string) => async () => { await call(API, { action: "decide", id: o.id, decision, note }); await reload(); };
++  return (
++    <Box>
++      <div className="flex items-start justify-between gap-3"><div><h3 className="font-extrabold">{o.name}</h3><p className="text-sm text-[#5e6473]">{o.contact_name ?? "Details not sent yet"}{o.phone ? ` · ${o.phone}` : ""}</p></div><b className="text-sm">{{ PENDING: o.has_details ? "Waiting for you" : "Not ready", APPROVED: "Approved", REJECTED: "Sent back", SUSPENDED: "On hold" }[o.status]}</b></div>
++      {o.has_details && !d ? <div className="mt-3"><Go quiet run={async () => { const r = await fetch(`${API}?organiser=${o.id}`, { cache: "no-store" }); if (!r.ok) throw new Error("Please try again."); setD(((await r.json()) as { details: Full }).details); }}>See details</Go></div> : null}
++      {d ? (<div className="mt-3 space-y-3 text-sm">
++        <dl className="space-y-1.5">{[["Name", d.contactName], ["Mobile", d.contactPhone], ["Address", d.address], ["Link", d.socialLink ?? "none"], ["GST", d.gstin ?? "none"], ["PAN", d.pan], ["Account holder", d.bankHolder], ["Account", d.bankAccount], ["IFSC", d.ifsc]].map(([a, b]) => <div key={a} className="flex justify-between gap-4"><dt className="text-[#5e6473]">{a}</dt><dd className="break-all text-right font-bold">{b}</dd></div>)}</dl>
++        {d.idDocumentId ? <img src={`/api/market/id-photo/${d.idDocumentId}`} alt="ID photo" className="w-full rounded-2xl border border-[#e4e6f0]" /> : null}
++        <p className="rounded-2xl bg-[#f6f7fb] p-3 text-[#3b4050]">Check: the name on the ID, the PAN and the bank account are the same person or company. Call the mobile number once.</p>
++        <Field label="Message to the organiser (needed to send back or hold)"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
++        <div className="grid gap-2 sm:grid-cols-3">{o.status !== "APPROVED" ? <Go run={decide("APPROVE")}>Approve</Go> : null}{o.status === "PENDING" ? <Go quiet run={decide("REJECT")}>Send back</Go> : null}{o.status === "APPROVED" ? <Go quiet run={decide("SUSPEND")}>Stop all sales</Go> : null}{o.status === "APPROVED" ? <Go quiet run={async () => { await call(API, { action: "pause", id: o.id, on: o.paused ? "no" : "yes" }); await reload(); }}>{o.paused ? "Start settlements" : "Pause settlements"}</Go> : null}</div>
++      </div>) : null}
++    </Box>
++  );
++}
++
++export default function MarketAdminPage() {
++  const [d, setD] = useState<Data | null>(null), [state, setState] = useState<"load" | "login" | "ok" | "error">("load"), [tab, setTab] = useState<"today" | "organisers" | "orders">("today");
++  const load = useCallback(async () => {
++    const r = await fetch(API, { cache: "no-store" });
++    if (r.status === 401 || r.status === 403) return setState("login");
++    if (!r.ok) return setState("error");
++    setD((await r.json()) as Data); setState("ok");
++  }, []);
++  useEffect(() => { void load().catch(() => setState("error")); }, [load]);
++  const m = d?.money, waiting = d?.organisers.filter((o) => o.status === "PENDING" && o.has_details) ?? [], ready = m?.payouts.filter((p) => p.status === "READY") ?? [];
++  const check = m?.orders.filter((o) => o.stage === "CHECKING") ?? [], refunds = m?.orders.filter((o) => o.stage === "REFUND DUE") ?? [];
++  const bank = async (f: File | undefined) => { if (!f) return ""; if (!/\.(csv|txt|tsv)$/i.test(f.name)) throw new Error("Please download the statement as CSV from your bank."); const r = await call<{ read: number; added: number; matched: number }>(API, { action: "bank", csv: await f.text() }); await load(); return `${r.read} payments read, ${r.added} new, ${r.matched} orders matched.`; };
++  const [file, setFile] = useState<File>();
++
++  return (
++    <main className="mx-auto min-h-screen max-w-3xl space-y-4 bg-[#f6f7fb] px-4 pb-24 pt-6 text-[#111319]">
++      <header className="flex items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><div><h1 className="font-extrabold leading-tight tracking-tight">NIGHTLIFEZ</h1><div className="text-sm text-[#5e6473]">Owner</div></div></header>
++      {state === "load" ? <p className="p-6 text-center text-[#5e6473]">Loading…</p> : null}
++      {state === "error" ? <Box title="Something went wrong"><Go run={load}>Try again</Go></Box> : null}
++      {state === "login" ? <LoginBox who="Send LOGIN from the owner's phone." /> : null}
++      {d && m && state === "ok" ? (<>
++        <nav className="grid grid-cols-3 gap-2">{(["today", "organisers", "orders"] as const).map((x) => <button key={x} type="button" aria-pressed={tab === x} onClick={() => setTab(x)} className={`min-h-11 rounded-full font-bold capitalize ${tab === x ? "bg-[#111319] text-white" : "border border-[#e4e6f0] bg-white text-[#5e6473]"}`}>{x}{x === "organisers" && waiting.length ? ` (${waiting.length})` : ""}</button>)}</nav>
++        {d.syncError ? <Box title="New orders could not be read">{d.syncError}</Box> : null}
++
++        {tab === "today" ? (<>
++          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><Num big label="Money collected" value={rs(m.collected)} /><Num big label="Your booking fees" value={rs(m.fees.total)} /><Num label="To settle to organisers" value={rs(m.totals.toCome)} /><Num label="Your own events" value={rs(m.own)} /></div>
++          <p className="px-1 text-sm text-[#5e6473]">From the fees, GST is ₹{m.fees.gst.toLocaleString("en-IN")} and ₹{m.fees.net.toLocaleString("en-IN")} is yours. Money for organisers is not your income.</p>
++          {waiting.length ? <Box title={`${waiting.length} organiser${waiting.length > 1 ? "s" : ""} waiting for your approval`}><button type="button" className="min-h-12 w-full rounded-full bg-[#5b3df5] font-bold text-white" onClick={() => setTab("organisers")}>Check now</button></Box> : null}
++          <Box title="1. Match with your bank" note={check.length ? `${check.length} paid orders are not matched yet.` : "All orders are matched."}>
++            <input type="file" accept=".csv,.txt,.tsv" aria-label="Bank statement" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0])} />
++            <div className="mt-3"><Go quiet disabled={!file} run={() => bank(file)}>Read bank statement (CSV)</Go></div>
++            {check.slice(0, 20).map((o) => <div key={o.code} className="mt-3 border-t border-[#eef0f5] pt-3"><div className="flex justify-between gap-3 text-sm"><span><b>{o.buyer}</b> · {o.event}<br /><span className="text-[#5e6473]">{o.code} · {day(o.paidAt)}</span></span><b className="tabular-nums">{rs(o.total)}</b></div><Ref label="UPI reference from your bank app (12 digits)" button="Money received" run={async (reference) => { await call(API, { action: "money", code: o.code, reference }); await load(); }} /></div>)}
++            {m.unknownCredits.length ? <details className="mt-4 text-sm"><summary className="cursor-pointer font-bold">{m.unknownCredits.length} bank payments without an order</summary><ul className="mt-2 space-y-1 text-[#5e6473]">{m.unknownCredits.map((c) => <li key={c.reference}>{c.d} · <b>{rs(c.amount_inr)}</b> · {c.narration.slice(0, 60)}</li>)}</ul></details> : null}
++          </Box>
++          <Box title="2. Settle organisers" note="Yesterday's and older sales that are matched with your bank.">
++            <Go run={async () => { const r = await call<{ made: { amount: number }[]; waiting: unknown[] }>(API, { action: "payouts" }); await load(); return r.made.length ? `${r.made.length} settlement${r.made.length > 1 ? "s" : ""} ready, total ${rs(r.made.reduce((a, x) => a + x.amount, 0))}.` : "Nothing to settle now."; }}>Prepare settlements</Go>
++            {ready.map((p) => <div key={p.id} className="mt-4 rounded-2xl bg-[#f6f7fb] p-4"><div className="flex justify-between gap-3"><b>{m.names[p.organizationId]}</b><b className="text-xl tabular-nums">{rs(p.amount)}</b></div><p className="mt-1 text-sm text-[#5e6473]">{p.orders} {p.orders === 1 ? "order" : "orders"}, tickets {rs(p.tickets)}{p.deductions ? `, minus refunds ${rs(p.deductions)}` : ""}</p>{m.bank[p.organizationId] ? <p className="mt-2 select-all break-all text-sm"><b>{m.bank[p.organizationId]!.holder}</b><br />A/c {m.bank[p.organizationId]!.account}<br />IFSC {m.bank[p.organizationId]!.ifsc}</p> : null}<Ref label="NEFT / IMPS reference after you pay" button="Paid" run={async (reference) => { await call(API, { action: "paid", id: p.id, reference }); await load(); }} /></div>)}
++          </Box>
++          {refunds.length ? <Box title={`3. Refund ${refunds.length} buyer${refunds.length > 1 ? "s" : ""}`} note="Send the full amount back, then type the reference.">{refunds.map((o) => <div key={o.code} className="border-t border-[#eef0f5] py-3 first:border-0"><div className="flex justify-between text-sm"><span><b>{o.buyer}</b> · {o.event}<br />{o.code}</span><b>{rs(o.total)}</b></div><Ref label="Refund reference" button="Refunded" run={async (reference) => { await call(API, { action: "refunded", code: o.code, reference }); await load(); }} /></div>)}</Box> : null}
++        </>) : null}
++
++        {tab === "organisers" ? (<>
++          {d.organisers.length === 0 ? <Box>No organisers yet. Share this link: <b>partner.nightlifez.com</b></Box> : d.organisers.map((o) => <Organiser key={o.id + o.status} o={o} reload={load} />)}
++          {d.events.length ? <Box title="Organisers' events"><ul className="divide-y divide-[#eef0f5]">{d.events.map((e) => <li key={e.id} className="flex items-center justify-between gap-3 py-3 text-sm"><div><b>{e.title}</b><br /><span className="text-[#5e6473]">{e.date_label} · {e.venue_name} · {m.names[e.organization_id]}</span></div>{e.status === "PUBLISHED" ? <Go quiet run={async () => { const reason = window.prompt("Stop this event and refund all buyers? Please write the reason."); if (!reason) return; await call(API, { action: "cancelEvent", id: e.id, org: e.organization_id, reason }); await load(); }}>Stop</Go> : <span>{e.status === "CANCELLED" ? "Cancelled" : e.status}</span>}</li>)}</ul></Box> : null}
++        </>) : null}
++
++        {tab === "orders" ? <Box title="Orders">{m.orders.length === 0 ? "No orders yet." : <ul className="divide-y divide-[#eef0f5]">{m.orders.map((o) => <li key={o.code} className="flex items-center justify-between gap-3 py-3 text-sm"><div className="min-w-0"><b>{o.buyer}</b> · {o.qty}<div className="truncate text-[#5e6473]">{o.event} · {m.names[o.organizationId]}</div><div className="text-xs text-[#5e6473]">{o.code} · {day(o.paidAt)}</div></div><div className="text-right"><b className="tabular-nums">{rs(o.total)}</b>{o.fee ? <div className="text-xs text-[#5e6473]">fee {rs(o.fee)}</div> : null}<div className="mt-1"><Stage s={o.stage} /></div></div></li>)}</ul>}</Box> : null}
++        <p className="text-center text-sm"><a className="font-bold text-[#5b3df5]" href="/admin">Open all admin tools</a></p>
++      </>) : null}
++    </main>
++  );
++}
+diff --git a/implementation/web/src/app/api/admin/settlements/route.ts b/implementation/web/src/app/api/admin/settlements/route.ts
+index 7e1800e..4141883 100644
+--- a/implementation/web/src/app/api/admin/settlements/route.ts
++++ b/implementation/web/src/app/api/admin/settlements/route.ts
+@@ -1,12 +1,15 @@
+ import { NextResponse } from "next/server";
+ import { assertAuthorized } from "@/lib/auth";
+ import { getSessionFromRequest } from "@/lib/authStore";
++import { isMarketplaceMode } from "@/lib/marketplace/config";
+ import { createSettlementBatch } from "@/lib/operationsStore";
+ 
+ export async function POST(request: Request) {
+   const session = await getSessionFromRequest(request);
+   const auth = assertAuthorized(session, "platform:settlements:operate");
+   if (!auth.ok) return auth.response;
++  // This older batch also counts sales paid straight to an organiser's own UPI. Real settlements are on /admin/market.
++  if (isMarketplaceMode()) return NextResponse.json({ error: "Please use the settlement page: /admin/market" }, { status: 410 });
+ 
+   try {
+     const body = await request.json();
+diff --git a/implementation/web/src/app/api/bookings/route.ts b/implementation/web/src/app/api/bookings/route.ts
+index 9fc2a0d..f93ac2d 100644
+--- a/implementation/web/src/app/api/bookings/route.ts
++++ b/implementation/web/src/app/api/bookings/route.ts
+@@ -11,6 +11,7 @@ import {
+ import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
+ import { presentLapsedHold } from "@/lib/holdExpiry";
+ import { createDemoBooking, listBookings } from "@/lib/repository";
++import { isMarketplaceMode } from "@/lib/marketplace/config";
+ import { isProductionRuntime } from "@/lib/runtimeEnv";
+ 
+ const WALLET_COOKIE_NAME = "nlz_wallet";
+@@ -72,6 +73,7 @@ export async function GET(request: Request) {
+ }
+ 
+ export async function POST(request: Request) {
++  if (isMarketplaceMode()) return NextResponse.json({ error: "Please book from the event page. Payment is on WhatsApp." }, { status: 410, headers: SECURITY_HEADERS });
+   const ip = getTrustedClientIp(request);
+   const allowed = await checkSharedRateLimit(`booking:${ip}`, 25, 60_000);
+   if (!allowed) {
+diff --git a/implementation/web/src/app/api/cron/expire-holds/route.ts b/implementation/web/src/app/api/cron/expire-holds/route.ts
+index d422dff..d1d3ece 100644
+--- a/implementation/web/src/app/api/cron/expire-holds/route.ts
++++ b/implementation/web/src/app/api/cron/expire-holds/route.ts
+@@ -1,7 +1,10 @@
+ import { NextResponse } from "next/server";
++import { ensureSchemaBootstrapped } from "@/lib/bootstrapDb";
++import { getPool } from "@/lib/db";
+ import { isAuthorizedCronRequest } from "@/lib/cronAuth";
+ import { runHoldExpirySweep } from "@/lib/holdExpiry";
+ import { runCommerceSweep } from "@/lib/waCommerce/service";
++import { isMarketplaceMode } from "@/lib/marketplace/config";
+ import { runPassDeliverySweep } from "@/lib/passDeliveryService";
+ 
+ export const dynamic = "force-dynamic";
+@@ -19,6 +22,8 @@ export async function GET(request: Request) {
+     return NextResponse.json({ error: "Unauthorized." }, { status: 401, headers: NO_STORE });
+   }
+   const started = performance.now();
++  const pool = getPool();
++  if (pool) await ensureSchemaBootstrapped(pool); // the very first request may be this one
+   const released = await runHoldExpirySweep();
+   // WhatsApp checkout safety net (no-op while WHATSAPP_COMMERCE_AUTOMATION_ENABLED is off).
+   const whatsappCheckout = await runCommerceSweep().catch((err) => {
+@@ -30,7 +35,19 @@ export async function GET(request: Request) {
+     console.error("[pass-delivery] sweep failed", err instanceof Error ? err.message : err);
+     return null;
+   });
++  const market = isMarketplaceMode()
++    ? await (async () => {
++        const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue }, { invalidatePublicCatalog }] = await Promise.all([
++          import("@/lib/marketplace/orders"), import("@/lib/marketplace/events"), import("@/lib/marketplace/house"), import("@/lib/publicCatalog")]);
++        const r = { orders: await syncPaidOrders(), organiserEvents: await publishOrganiserEvents(), own: await syncHouseCatalogue() };
++        invalidatePublicCatalog();
++        return r;
++      })().catch((err) => {
++        console.error("[market] sweep failed", err instanceof Error ? err.message : err);
++        return null;
++      })
++    : undefined;
+   const ms = Math.round(performance.now() - started);
+-  console.info(JSON.stringify({ event: "cron.expire_holds", ...released, passDelivery, whatsappCheckout, ms }));
+-  return NextResponse.json({ ok: true, released, passDelivery, whatsappCheckout, ms }, { headers: { ...NO_STORE, "Server-Timing": `sweep;dur=${ms}` } });
++  console.info(JSON.stringify({ event: "cron.expire_holds", ...released, passDelivery, whatsappCheckout, market, ms }));
++  return NextResponse.json({ ok: true, released, passDelivery, whatsappCheckout, market, ms }, { headers: { ...NO_STORE, "Server-Timing": `sweep;dur=${ms}` } });
+ }
+diff --git a/implementation/web/src/app/api/market/admin/route.ts b/implementation/web/src/app/api/market/admin/route.ts
+new file mode 100644
+index 0000000..048c2c3
+--- /dev/null
++++ b/implementation/web/src/app/api/market/admin/route.ts
+@@ -0,0 +1,69 @@
++import { NextResponse } from "next/server";
++import { assertAuthorized } from "@/lib/auth";
++import { getSessionFromRequest } from "@/lib/authStore";
++import { publishOrganiserEvents, cancelOrganiserEvent } from "@/lib/marketplace/events";
++import { confirmMoney, getAdminMoney, importBankStatement, markPayoutPaid, markRefundDue, markRefundPaid, preparePayouts, syncPaidOrders } from "@/lib/marketplace/orders";
++import { db, decideOrganiser, openVerification, type Actor } from "@/lib/marketplace/organisers";
++import { recordAuditLog } from "@/lib/authStore";
++import { invalidatePublicCatalog } from "@/lib/publicCatalog";
++
++export const dynamic = "force-dynamic";
++const no = { "Cache-Control": "no-store" };
++const fail = (e: unknown, status = 400) => NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status, headers: no });
++
++async function owner(request: Request): Promise<{ actor: Actor } | { response: Response }> {
++  const s = await getSessionFromRequest(request);
++  // Organisers' ID papers, bank accounts and payouts: needs both powers.
++  for (const p of ["platform:orgs:approve", "platform:settlements:operate"] as const) { const a = assertAuthorized(s, p); if (!a.ok) return { response: a.response }; }
++  return { actor: { id: s.user!.id, email: s.user!.email, role: "platform_super_admin" } };
++}
++
++export async function GET(request: Request) {
++  const o = await owner(request);
++  if ("response" in o) return o.response;
++  try {
++    const url = new URL(request.url), one = url.searchParams.get("organiser");
++    if (one) return NextResponse.json({ details: await openVerification(one, o.actor) }, { headers: no });
++    let syncError: string | null = null;
++    await syncPaidOrders().catch((e) => { syncError = e instanceof Error ? e.message : String(e); });
++    const pool = await db();
++    const [orgs, events, money] = await Promise.all([
++      pool.query(`SELECT g.id, g.name, g.approval_status AS status, g.created_at, u.phone, v.contact_name, v.submitted_at, v.review_note, COALESCE(v.payouts_paused,FALSE) AS paused, (v.organization_id IS NOT NULL) AS has_details
++        FROM organizations g LEFT JOIN organiser_verifications v ON v.organization_id = g.id LEFT JOIN users u ON u.id = g.created_by WHERE g.created_by IS NOT NULL ORDER BY (g.approval_status = 'PENDING' AND v.organization_id IS NOT NULL) DESC, g.created_at DESC LIMIT 200`),
++      pool.query(`SELECT e.id, e.title, e.date_label, e.venue_name, e.lifecycle_status AS status, e.organization_id, t.price_inr, t.total_quota FROM events e JOIN ticket_tiers t ON t.event_id = e.id JOIN organiser_verifications v ON v.organization_id = e.organization_id
++        WHERE e.starts_at > NOW() - INTERVAL '7 days' AND e.lifecycle_status <> 'DRAFT' ORDER BY e.starts_at LIMIT 200`),
++      getAdminMoney(o.actor)
++    ]);
++    return NextResponse.json({ organisers: orgs.rows, events: events.rows, money, syncError }, { headers: no });
++  } catch (e) { return fail(e, 500); }
++}
++
++export async function POST(request: Request) {
++  const o = await owner(request);
++  if ("response" in o) return o.response;
++  const { actor } = o;
++  try {
++    const b = (await request.json()) as Record<string, string>;
++    switch (b.action) {
++      case "decide": {
++        const r = await decideOrganiser(b.id ?? "", b.decision as "APPROVE" | "REJECT" | "SUSPEND", b.note ?? "", actor);
++        await publishOrganiserEvents(); invalidatePublicCatalog(); // a suspended organiser's events stop selling at once
++        return NextResponse.json(r, { headers: no });
++      }
++      case "pause": {
++        const on = b.on === "yes";
++        await (await db()).query("UPDATE organiser_verifications SET payouts_paused = $2 WHERE organization_id = $1", [b.id, on]);
++        await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: on ? "PAYOUTS_PAUSED" : "PAYOUTS_RESUMED", targetType: "organization", targetId: b.id ?? "" });
++        return NextResponse.json({ ok: true }, { headers: no });
++      }
++      case "bank": return NextResponse.json(await importBankStatement(b.csv ?? "", actor), { headers: no });
++      case "money": await confirmMoney(b.code ?? "", b.reference ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
++      case "payouts": return NextResponse.json(await preparePayouts(actor), { headers: no });
++      case "paid": await markPayoutPaid(b.id ?? "", b.reference ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
++      case "refund": return NextResponse.json(await markRefundDue([b.code ?? ""], b.reason ?? "", actor), { headers: no });
++      case "refunded": await markRefundPaid(b.code ?? "", b.reference ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
++      case "cancelEvent": { const r = await cancelOrganiserEvent(b.org ?? "", b.id ?? "", b.reason ?? "", actor); invalidatePublicCatalog(); return NextResponse.json(r, { headers: no }); }
++      default: return fail("Unknown action.");
++    }
++  } catch (e) { return fail(e); }
++}
+diff --git a/implementation/web/src/app/api/market/id-photo/[id]/route.ts b/implementation/web/src/app/api/market/id-photo/[id]/route.ts
+new file mode 100644
+index 0000000..dd73a30
+--- /dev/null
++++ b/implementation/web/src/app/api/market/id-photo/[id]/route.ts
+@@ -0,0 +1,12 @@
++import { assertAuthorized } from "@/lib/auth";
++import { getSessionFromRequest } from "@/lib/authStore";
++import { readFile } from "@/lib/marketplace/organisers";
++
++export const dynamic = "force-dynamic";
++/** An organiser's ID photo, for the owner's check only. */
++export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
++  if (!assertAuthorized(await getSessionFromRequest(request), "platform:orgs:approve").ok) return new Response("Not found", { status: 404 });
++  const f = await readFile((await context.params).id);
++  if (!f || f.kind !== "ID") return new Response("Not found", { status: 404 });
++  return new Response(new Uint8Array(f.bytes), { headers: { "Content-Type": f.type, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "private, no-store" } });
++}
+diff --git a/implementation/web/src/app/api/market/login/route.ts b/implementation/web/src/app/api/market/login/route.ts
+new file mode 100644
+index 0000000..3e859e5
+--- /dev/null
++++ b/implementation/web/src/app/api/market/login/route.ts
+@@ -0,0 +1,36 @@
++import { NextResponse } from "next/server";
++import { getSessionCookieName } from "@/lib/auth";
++import { targetHostForSurface } from "@/lib/hostRouting";
++import { loginWithWhatsAppToken } from "@/lib/marketplace/login";
++import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
++import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
++import { setSignedInHint } from "@/lib/signedInHint";
++
++export const dynamic = "force-dynamic";
++const page = (title: string, body: string, status = 200) =>
++  new NextResponse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><body style="margin:0;font:500 16px/1.5 Inter,system-ui,sans-serif;background:#f6f7fb;color:#111319"><main style="max-width:380px;margin:18vh auto 0;padding:28px 22px;background:#fff;border:1px solid #e4e6f0;border-radius:24px;text-align:center"><h1 style="font-size:24px;margin:0 0 8px">${title}</h1>${body}</main></body></html>`,
++    { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "same-origin" } });
++
++/** The link opens this page. Only the button logs in, so WhatsApp's link preview can never use the link up. */
++export function GET(request: Request) {
++  const t = new URL(request.url).searchParams.get("t") ?? "";
++  if (!/^[A-Za-z0-9_-]{43}$/.test(t)) return page("Link not valid", "<p>Please send LOGIN again on WhatsApp.</p>", 400);
++  return page("Welcome to NIGHTLIFEZ", `<p>Tap to open your account.</p><form method="post"><input type="hidden" name="t" value="${t}"><button style="width:100%;min-height:52px;border:0;border-radius:99px;background:#5b3df5;color:#fff;font:700 17px Inter,system-ui,sans-serif">Continue</button></form>`);
++}
++export async function POST(request: Request) {
++  if (!(await checkSharedRateLimit(`market-login:${getTrustedClientIp(request)}`, 10, 60_000))) return page("Please wait", "<p>Too many tries. Please try again in a minute.</p>", 429);
++  try {
++    const { token, admin } = await loginWithWhatsAppToken(String((await request.formData()).get("t") ?? ""));
++    const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "", proto = new URL(request.url).protocol;
++    const surface = admin ? "admin" : "partner", target = targetHostForSurface(surface, host);
++    // The cookie belongs to this host. The assistant sends the owner to admin. and organisers to partner., so they already match.
++    const res = NextResponse.redirect(target === host ? `${proto}//${target}/` : new URL(admin ? "/admin/market" : "/organiser/sell", `${proto}//${host}`), 303);
++    const secure = shouldUseSecureCookie(request);
++    res.cookies.set(getSessionCookieName(), token, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: 60 * 60 * 24 * 7 });
++    setSignedInHint(res, secure);
++    res.headers.set("cache-control", "no-store");
++    return res;
++  } catch (e) {
++    return page("Please log in again", `<p>${(e instanceof Error ? e.message : "Login failed.").replace(/[<>&"]/g, "")}</p>`, 400);
++  }
++}
+diff --git a/implementation/web/src/app/api/market/order/route.ts b/implementation/web/src/app/api/market/order/route.ts
+new file mode 100644
+index 0000000..be4f413
+--- /dev/null
++++ b/implementation/web/src/app/api/market/order/route.ts
+@@ -0,0 +1,22 @@
++import { NextResponse } from "next/server";
++import { requireShopBridge } from "@/lib/marketplace/bridge";
++import { getTrustedClientIp } from "@/lib/rateLimit";
++
++export const dynamic = "force-dynamic";
++const WHATSAPP = "919360403302";
++/** The buyer's choice goes to the shop, which checks the age, the price and the stock. The answer is a WhatsApp link with the order code. */
++export async function POST(request: Request) {
++  try {
++    const b = (await request.json()) as Record<string, unknown>;
++    const r = await requireShopBridge().place({
++      slug: String(b.slug ?? "").slice(0, 100), night: b.night ? String(b.night).slice(0, 40) : null, qty: Number(b.qty), buyer: String(b.buyer ?? "").slice(0, 60), age: Number(b.age),
++      gender: String(b.gender ?? ""), total: Number(b.total), ip: getTrustedClientIp(request), web: true
++    });
++    if ("error" in r) return NextResponse.json(r, { status: 409, headers: { "Cache-Control": "no-store" } });
++    const o = r as { code: string; total: number; name: string; when: string; qty: number; buyer: string; age: number; gender: string };
++    const text = `Hi NIGHTLIFEZ, book me: ${o.name}, ${o.when.split(",")[0]}, ${o.qty} pass${o.qty > 1 ? "es" : ""}\nName: ${o.buyer}\nAge: ${o.age}\nGender: ${o.gender}\nTotal: ₹${o.total.toLocaleString("en-IN")}\nOrder: ${o.code}`;
++    return NextResponse.json({ code: o.code, url: `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(text)}` }, { headers: { "Cache-Control": "no-store" } });
++  } catch (e) {
++    return NextResponse.json({ error: e instanceof Error ? e.message : "Please try again." }, { status: 503, headers: { "Cache-Control": "no-store" } });
++  }
++}
+diff --git a/implementation/web/src/app/api/market/organiser/route.ts b/implementation/web/src/app/api/market/organiser/route.ts
+new file mode 100644
+index 0000000..630fe37
+--- /dev/null
++++ b/implementation/web/src/app/api/market/organiser/route.ts
+@@ -0,0 +1,62 @@
++import { NextResponse } from "next/server";
++import type { AuthSessionView } from "@nightlifez/shared";
++import { getSessionFromRequest } from "@/lib/authStore";
++import { cancelOrganiserEvent, EVENT_CATEGORIES, listOrganiserEvents, saveOrganiserEvent } from "@/lib/marketplace/events";
++import { getStatement, syncPaidOrders } from "@/lib/marketplace/orders";
++import { db, saveFile, submitVerification, type Actor } from "@/lib/marketplace/organisers";
++import { invalidatePublicCatalog } from "@/lib/publicCatalog";
++import { checkSharedRateLimit } from "@/lib/rateLimit";
++import { createOrganization } from "@/lib/operationsStore";
++
++export const dynamic = "force-dynamic";
++const no = { "Cache-Control": "no-store" };
++const fail = (e: unknown, status = 400) => NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status, headers: no });
++const ownOrg = (s: AuthSessionView): string | null => s.assignments.find((a) => ["organiser_owner", "organiser_admin"].includes(a.role) && a.organizationId && !a.eventId)?.organizationId ?? null;
++
++export async function GET(request: Request) {
++  const s = await getSessionFromRequest(request);
++  if (!s.user || s.user.status === "SUSPENDED") return fail("Please log in.", 401);
++  try {
++    const orgId = ownOrg(s), base = { phone: s.user.phone ?? null, categories: EVENT_CATEGORIES };
++    if (!orgId) return NextResponse.json({ ...base, organiser: null }, { headers: no });
++    await syncPaidOrders().catch((e) => console.error("[market] sync", e instanceof Error ? e.message : e)); // never blocks the page
++    const pool = await db();
++    const [org, v, events, money] = await Promise.all([
++      pool.query("SELECT id, name, approval_status FROM organizations WHERE id = $1", [orgId]),
++      pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, review_note, payouts_paused FROM organiser_verifications WHERE organization_id = $1", [orgId]),
++      listOrganiserEvents(orgId), getStatement(orgId)
++    ]);
++    // The organiser sees his own ticket money. Our fee is between the buyer and us, and buyers' phone numbers stay with us.
++    return NextResponse.json({ ...base, organiser: { id: orgId, name: org.rows[0].name, status: org.rows[0].approval_status, details: v.rows[0] ?? null }, events, money }, { headers: no });
++  } catch (e) { return fail(e, 500); }
++}
++
++export async function POST(request: Request) {
++  const s = await getSessionFromRequest(request);
++  if (!s.user || s.user.status === "SUSPENDED") return fail("Please log in.", 401);
++  if (!(await checkSharedRateLimit(`market-org:${s.user.id}`, 40, 60_000))) return fail("Too many tries. Please wait a minute.", 429);
++  const actor: Actor = { id: s.user.id, email: s.user.email, role: s.roles[0] ?? "organiser_owner" };
++  try {
++    const type = request.headers.get("content-type") ?? "", orgId = ownOrg(s);
++    if (type.startsWith("multipart/form-data")) {
++      if (!orgId) return fail("Please type your brand name first.", 403);
++      const f = await request.formData(), file = f.get("file");
++      if (!(file instanceof File)) return fail("Please choose a photo.");
++      if (file.size > 3 * 1024 * 1024) return fail("This photo is too big. Please use one below 3 MB.");
++      return NextResponse.json({ id: await saveFile(orgId, f.get("kind") === "ID" ? "ID" : "EVENT", Buffer.from(await file.arrayBuffer()), actor) }, { headers: no });
++    }
++    const b = (await request.json()) as Record<string, unknown>;
++    if (b.action === "start") {
++      if (orgId) return fail("You already have an organiser account.");
++      const name = String(b.name ?? "").trim();
++      if (name.length < 3) return fail("Please type your brand name.");
++      const org = await createOrganization({ name, legalName: name, contactEmail: s.user.email ?? `${s.user.id}@organiser.nightlifez.com`, citySlug: "bengaluru" }, actor);
++      return NextResponse.json({ ok: true, id: org.id }, { headers: no });
++    }
++    if (!orgId) return fail("Please create your organiser account first.", 403);
++    if (b.action === "verify") return NextResponse.json(await submitVerification(orgId, b.details, actor), { headers: no });
++    if (b.action === "event") { const r = await saveOrganiserEvent(orgId, b.event, actor); invalidatePublicCatalog(); return NextResponse.json(r, { headers: no }); }
++    if (b.action === "cancel") { const r = await cancelOrganiserEvent(orgId, String(b.id ?? ""), String(b.reason ?? ""), actor); invalidatePublicCatalog(); return NextResponse.json(r, { headers: no }); }
++    return fail("Unknown action.");
++  } catch (e) { return fail(e); }
++}
+diff --git a/implementation/web/src/app/api/media/[id]/route.ts b/implementation/web/src/app/api/media/[id]/route.ts
+new file mode 100644
+index 0000000..07f7f88
+--- /dev/null
++++ b/implementation/web/src/app/api/media/[id]/route.ts
+@@ -0,0 +1,9 @@
++import { readFile } from "@/lib/marketplace/organisers";
++
++export const dynamic = "force-dynamic";
++/** Event photos only. ID photos are never served here (see /api/market/id-photo). */
++export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
++  const { id } = await context.params, f = id.startsWith("ev_") ? await readFile(id) : null;
++  if (!f || f.kind !== "EVENT") return new Response("Not found", { status: 404 });
++  return new Response(new Uint8Array(f.bytes), { headers: { "Content-Type": f.type, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "public, max-age=31536000, immutable" } });
++}
+diff --git a/implementation/web/src/app/events/[slug]/book/page.tsx b/implementation/web/src/app/events/[slug]/book/page.tsx
+index b855579..0c8ce2c 100644
+--- a/implementation/web/src/app/events/[slug]/book/page.tsx
++++ b/implementation/web/src/app/events/[slug]/book/page.tsx
+@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
+ import { AppHeader } from "@/components/AppHeader";
+ import { ReferralTracker } from "@/components/ReferralTracker";
+ import { TicketPicker } from "@/components/checkout/TicketPicker";
++import { WhatsAppBooking } from "@/components/market/WhatsAppBooking";
++import { requireShopBridge } from "@/lib/marketplace/bridge";
++import { isMarketplaceMode } from "@/lib/marketplace/config";
+ import { getPublicOrganiserPaymentInfo } from "@/lib/organiserPaymentService";
+ import { getEventDetail } from "@/lib/repository";
+ import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
+@@ -13,6 +16,9 @@ export default async function BookEventPage({ params }: { params: Promise<{ slug
+   const { slug } = await params;
+   const [detail, list] = await Promise.all([getEventDetail(slug), getPublicCitiesAndEvents()]);
+   if (!detail) notFound();
++  // Marketplace mode: the shop knows the live price, nights and stock. The payment is on WhatsApp.
++  const item = isMarketplaceMode() ? (await requireShopBridge().list()).find((x) => x.slug === slug) : null;
++  if (isMarketplaceMode() && !item) notFound();
+   const pay = await getPublicOrganiserPaymentInfo(detail.event.organizationId ?? "org-nightlifez-originals");
+ 
+   return (
+@@ -23,7 +29,7 @@ export default async function BookEventPage({ params }: { params: Promise<{ slug
+           ← Back to event
+         </Link>
+         <ReferralTracker eventId={detail.event.id} touchType="CHECKOUT_START" />
+-        <TicketPicker event={detail.event} payReady={Boolean(pay.upiEnabled && pay.upiId && pay.payeeDisplayName)} />
++        {item ? <WhatsAppBooking item={item} /> : <TicketPicker event={detail.event} payReady={Boolean(pay.upiEnabled && pay.upiId && pay.payeeDisplayName)} />}
+       </main>
+     </div>
+   );
+diff --git a/implementation/web/src/app/organiser/sell/page.tsx b/implementation/web/src/app/organiser/sell/page.tsx
+new file mode 100644
+index 0000000..fa99127
+--- /dev/null
++++ b/implementation/web/src/app/organiser/sell/page.tsx
+@@ -0,0 +1,154 @@
++"use client";
++
++import { useCallback, useEffect, useState } from "react";
++import { Box, call, day, Field, Go, inputCls, LoginBox, Num, rs, smallPhoto, Stage } from "@/components/market/ui";
++
++interface Ev { id: string; title: string; status: string; photo: string; photoId: string; venueName: string; venueAddress: string; about: string; category: string; price: number; buyerPays: number; tickets: number; sold: number; starts: string; ends: string; when: string }
++interface Details { status: string; contact_name: string; contact_phone: string; address: string; social_link: string | null; gstin: string | null; pan_last4: string; account_last4: string; review_note: string | null; payouts_paused: boolean }
++interface Money {
++  totals: { sold: number; passes: number; toCome: number; paidOut: number; owes: number };
++  orders: { code: string; event: string; when: string; qty: number; tickets: number; buyer: string; paidAt: string; stage: string }[];
++  payouts: { id: string; amount: number; deductions: number; orders: number; status: string; reference: string | null; createdAt: string; paidAt: string | null }[];
++}
++interface Data { phone: string | null; categories: { id: string; label: string }[]; organiser: null | { id: string; name: string; status: string; details: Details | null }; events?: Ev[]; money?: Money }
++const API = "/api/market/organiser";
++const blank = { id: "", title: "", category: "club", starts: "", ends: "", venueName: "", venueAddress: "", about: "", price: "", tickets: "", photoId: "" };
++
++function Photo({ kind, value, onDone }: { kind: "ID" | "EVENT"; value: string; onDone: (id: string) => void }) {
++  const [state, setState] = useState("");
++  return (
++    <div className="mt-1">
++      {value && kind === "EVENT" ? <img src={`/api/media/${value}`} alt="Your event photo" className="mb-2 aspect-[16/10] w-full rounded-2xl object-cover" /> : null}
++      <label className="flex min-h-12 cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#9aa0b5] bg-[#f6f7fb] px-3 text-center text-sm font-bold">
++        {state || (value ? "✓ Photo added. Tap to change" : "Choose a photo")}
++        <input type="file" accept="image/*" className="sr-only" onChange={async (e) => {
++          const f = e.target.files?.[0]; if (!f) return; setState("Uploading…");
++          try { const d = new FormData(); d.set("kind", kind); d.set("file", new File([await smallPhoto(f)], "photo.jpg", { type: "image/jpeg" })); onDone((await call<{ id: string }>(API, d)).id); setState(""); }
++          catch (x) { setState(x instanceof Error ? x.message : "Please try again"); }
++        }} />
++      </label>
++    </div>
++  );
++}
++
++function Verify({ d, onDone }: { d: Details | null; onDone: () => Promise<void> }) {
++  const [f, setF] = useState({ contactName: d?.contact_name ?? "", contactPhone: d?.contact_phone ?? "", address: d?.address ?? "", socialLink: d?.social_link ?? "", gstin: d?.gstin ?? "", pan: "", bankHolder: "", bankAccount: "", bankAccountAgain: "", ifsc: "", idDocumentId: "" });
++  const [agree, setAgree] = useState(false);
++  const t = (k: keyof typeof f, p: Record<string, unknown> = {}) => <input className={inputCls} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} {...p} />;
++  return (
++    <Box title="Your details" note="We check every organiser before the first sale. Your PAN, bank account and ID photo are stored encrypted.">
++      <div className="grid gap-4 sm:grid-cols-2">
++        <Field label="Your full name">{t("contactName", { autoComplete: "name" })}</Field>
++        <Field label="Mobile number">{t("contactPhone", { inputMode: "tel", autoComplete: "tel" })}</Field>
++        <div className="sm:col-span-2"><Field label="Full address with pincode">{t("address", { autoComplete: "street-address" })}</Field></div>
++        <Field label="Instagram or website" hint="Optional. It helps us approve you faster.">{t("socialLink")}</Field>
++        <Field label="GST number" hint="Optional">{t("gstin", { autoCapitalize: "characters" })}</Field>
++        <Field label="PAN">{t("pan", { autoCapitalize: "characters", maxLength: 10 })}</Field>
++        <Field label="Photo of your ID" hint="PAN card, driving licence, passport or voter ID. Please don't send Aadhaar."><Photo kind="ID" value={f.idDocumentId} onDone={(id) => setF((x) => ({ ...x, idDocumentId: id }))} /></Field>
++        <Field label="Bank account holder">{t("bankHolder")}</Field>
++        <Field label="IFSC">{t("ifsc", { autoCapitalize: "characters", maxLength: 11 })}</Field>
++        <Field label="Bank account number">{t("bankAccount", { inputMode: "numeric", autoComplete: "off" })}</Field>
++        <Field label="Account number again">{t("bankAccountAgain", { inputMode: "numeric", autoComplete: "off" })}</Field>
++      </div>
++      <label className="mt-4 flex gap-3 text-sm text-[#3b4050]">
++        <input type="checkbox" className="mt-1 size-5 shrink-0 accent-[#5b3df5]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
++        <span>I agree: my events are real and I may sell them. NIGHTLIFEZ collects the ticket money, adds its own booking fee for the buyer, and settles my ticket price the day after the sale. If I cancel an event, I give back the ticket money, and NIGHTLIFEZ can take it from my next settlement.</span>
++      </label>
++      <div className="mt-4"><Go run={async () => { await call(API, { action: "verify", details: { ...f, agree } }); await onDone(); }}>Send for approval</Go></div>
++    </Box>
++  );
++}
++
++export default function SellPage() {
++  const [d, setD] = useState<Data | null>(null), [state, setState] = useState<"load" | "login" | "ok" | "error">("load");
++  const [tab, setTab] = useState<"events" | "money" | "details">("events"), [name, setName] = useState(""), [e, setE] = useState<typeof blank | null>(null), [change, setChange] = useState(false);
++  const load = useCallback(async () => {
++    const r = await fetch(API, { cache: "no-store" });
++    if (r.status === 401) return setState("login");
++    if (!r.ok) return setState("error");
++    setD((await r.json()) as Data); setState("ok"); setChange(false);
++  }, []);
++  useEffect(() => { void load().catch(() => setState("error")); }, [load]);
++  const o = d?.organiser, ok = o?.status === "APPROVED", price = Number(e?.price) || 0;
++  const save = (publish: boolean) => async () => {
++    await call(API, { action: "event", event: { ...e, id: e!.id || undefined, price: Number(e!.price), tickets: Number(e!.tickets), publish } });
++    setE(null); await load();
++  };
++  const set = (k: keyof typeof blank, p: Record<string, unknown> = {}) => <input className={inputCls} value={e![k]} onChange={(x) => setE({ ...e!, [k]: x.target.value })} {...p} />;
++
++  return (
++    <main className="mx-auto min-h-screen max-w-3xl space-y-4 bg-[#f6f7fb] px-4 pb-24 pt-6 text-[#111319]">
++      <header className="flex items-center justify-between gap-3">
++        <div className="flex items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><div><div className="font-extrabold leading-tight tracking-tight">NIGHTLIFEZ</div><div className="text-sm text-[#5e6473]">Organisers</div></div></div>
++        {o ? <Stage s={ok ? "PAID" : o.status === "PENDING" ? "CHECKING" : "REFUND DUE"} key={o.status} /> : null}
++      </header>
++      {state === "load" ? <p className="p-6 text-center text-[#5e6473]">Loading…</p> : null}
++      {state === "error" ? <Box title="Something went wrong"><Go run={load}>Try again</Go></Box> : null}
++      {state === "login" || (state === "ok" && !o) ? (
++        <Box>
++          <h1 className="text-3xl font-extrabold leading-tight tracking-tight">Sell your event tickets free</h1>
++          <ul className="mt-3 space-y-1.5 text-[#3b4050]"><li>✓ You get your full ticket price</li><li>✓ Money in your bank the day after the sale</li><li>✓ Buyers book and pay on WhatsApp</li></ul>
++        </Box>
++      ) : null}
++      {state === "login" ? <LoginBox who="Use the number you want for your organiser account." /> : null}
++      {state === "ok" && !o ? <Box title="Your brand"><Field label="Brand or company name">{<input className={inputCls} value={name} onChange={(x) => setName(x.target.value)} />}</Field><div className="mt-4"><Go run={async () => { await call(API, { action: "start", name }); await load(); }}>Continue</Go></div></Box> : null}
++
++      {o && (!o.details || change || o.status === "REJECTED") ? (<>
++        {o.status === "REJECTED" && o.details?.review_note ? <Box title="Please correct this">{o.details.review_note}</Box> : null}
++        <Verify d={o.details} onDone={load} />
++      </>) : null}
++      {o?.details && !change && o.status === "PENDING" ? <Box title="We are checking your details">You get approval here, usually the same day. You can prepare your event now and publish it after approval.</Box> : null}
++      {o?.status === "SUSPENDED" ? <Box title="Your account is on hold">{o.details?.review_note ?? "Please contact NIGHTLIFEZ on WhatsApp."}</Box> : null}
++
++      {o?.details && !change && o.status !== "REJECTED" ? (<>
++        <nav className="grid grid-cols-3 gap-2">{(["events", "money", "details"] as const).map((x) => <button key={x} type="button" aria-pressed={tab === x} onClick={() => { setTab(x); setE(null); }} className={`min-h-11 rounded-full font-bold capitalize ${tab === x ? "bg-[#111319] text-white" : "border border-[#e4e6f0] bg-white text-[#5e6473]"}`}>{x}</button>)}</nav>
++
++        {tab === "events" && !e ? (<>
++          <button type="button" onClick={() => setE({ ...blank })} className="min-h-12 w-full rounded-full bg-[#5b3df5] font-bold text-white">+ Add an event</button>
++          {d!.events!.length === 0 ? <Box>No events yet.</Box> : d!.events!.map((x) => (
++            <Box key={x.id}>
++              <div className="flex gap-4">
++                <img src={x.photo} alt="" className="size-24 shrink-0 rounded-2xl object-cover" />
++                <div className="min-w-0"><div className="text-xs font-bold text-[#5b3df5]">{x.when}</div><h3 className="font-extrabold leading-snug">{x.title}</h3><p className="text-sm text-[#5e6473]">{x.venueName}</p>
++                  <p className="mt-1 text-sm">You get <b>{rs(x.price)}</b> · buyer pays <b>{rs(x.buyerPays)}</b></p><p className="text-sm">{x.sold} of {x.tickets} sold · <b>{x.status === "PUBLISHED" ? "On sale" : x.status === "CANCELLED" ? "Cancelled" : "Draft"}</b></p></div>
++              </div>
++              {x.status !== "CANCELLED" ? <div className="mt-3 grid grid-cols-2 gap-2">
++                <button type="button" className="min-h-11 rounded-full border border-[#d5d8e6] font-bold" onClick={() => setE({ id: x.id, title: x.title, category: x.category, starts: x.starts, ends: x.ends, venueName: x.venueName, venueAddress: x.venueAddress, about: x.about, price: String(x.price), tickets: String(x.tickets), photoId: x.photoId })}>Change</button>
++                <Go quiet run={async () => { const reason = window.prompt(x.sold ? `${x.sold} tickets are sold. If you cancel, all buyers get a refund and you give back the ticket money. Why are you cancelling?` : "Why are you cancelling?"); if (!reason) return; await call(API, { action: "cancel", id: x.id, reason }); await load(); }}>Cancel event</Go>
++              </div> : null}
++            </Box>
++          ))}
++        </>) : null}
++
++        {tab === "events" && e ? (
++          <Box title={e.id ? "Change event" : "New event"}>
++            <div className="grid gap-4 sm:grid-cols-2">
++              <div className="sm:col-span-2"><Field label="Event photo"><Photo kind="EVENT" value={e.photoId} onDone={(id) => setE((x) => (x ? { ...x, photoId: id } : x))} /></Field></div>
++              <div className="sm:col-span-2"><Field label="Event name">{set("title", { maxLength: 90 })}</Field></div>
++              <Field label="Type"><select className={inputCls} value={e.category} onChange={(x) => setE({ ...e, category: x.target.value })}>{d!.categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></Field>
++              <Field label="Place name">{set("venueName")}</Field>
++              <div className="sm:col-span-2"><Field label="Full address of the place">{set("venueAddress")}</Field></div>
++              <Field label="Starts">{set("starts", { type: "datetime-local" })}</Field><Field label="Ends">{set("ends", { type: "datetime-local" })}</Field>
++              <div className="sm:col-span-2"><Field label="About the event"><textarea className={`${inputCls} py-3`} rows={3} maxLength={600} value={e.about} onChange={(x) => setE({ ...e, about: x.target.value })} /></Field></div>
++              <Field label="Your ticket price (₹)" hint={price >= 50 ? `You get ${rs(price)}. The buyer pays ${rs(price + Math.round(price / 10))} including our booking fee.` : "You get this full amount. Our booking fee is added on top."}>{set("price", { inputMode: "numeric" })}</Field>
++              <Field label="How many tickets?">{set("tickets", { inputMode: "numeric" })}</Field>
++            </div>
++            <div className="mt-5 grid gap-2 sm:grid-cols-3"><Go disabled={!ok} run={save(true)}>{ok ? "Publish" : "Publish after approval"}</Go><Go quiet run={save(false)}>Save as draft</Go><button type="button" className="min-h-12 font-bold text-[#5e6473]" onClick={() => setE(null)}>Back</button></div>
++          </Box>
++        ) : null}
++
++        {tab === "money" && d!.money ? (<>
++          <div className="grid grid-cols-2 gap-2"><Num big label="Coming to you" value={rs(d!.money.totals.toCome)} /><Num big label="Already settled" value={rs(d!.money.totals.paidOut)} /><Num label="Tickets sold" value={String(d!.money.totals.passes)} /><Num label="Your total sales" value={rs(d!.money.totals.sold)} /></div>
++          {d!.money.totals.owes > 0 ? <Box title={`${rs(d!.money.totals.owes)} to give back`}>For refunds of cancelled events. We take it from your next settlement.</Box> : null}
++          {o.details.payouts_paused ? <Box title="Settlements are on hold">Please contact NIGHTLIFEZ on WhatsApp.</Box> : null}
++          <Box title="Settlements" note={`Sent to your account ending ${o.details.account_last4}, the day after the sale.`}>
++            {d!.money.payouts.length === 0 ? <p className="text-sm text-[#5e6473]">Your first settlement shows here the day after your first sale.</p> : <ul className="divide-y divide-[#eef0f5]">{d!.money.payouts.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 py-3"><div><b className="tabular-nums">{rs(p.amount)}</b><div className="text-sm text-[#5e6473]">{p.orders} {p.orders === 1 ? "order" : "orders"}{p.deductions ? `, ${rs(p.deductions)} refunds taken` : ""}<br />{p.reference ? `Bank ref ${p.reference}, ${day(p.paidAt)}` : day(p.createdAt)}</div></div><Stage s={p.status} /></li>)}</ul>}
++          </Box>
++          <Box title="Orders">{d!.money.orders.length === 0 ? <p className="text-sm text-[#5e6473]">No orders yet.</p> : <ul className="divide-y divide-[#eef0f5]">{d!.money.orders.map((x) => <li key={x.code} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><b>{x.buyer}</b> · {x.qty} {x.qty > 1 ? "tickets" : "ticket"}<div className="truncate text-sm text-[#5e6473]">{x.event}</div><div className="text-xs text-[#5e6473]">{x.code} · {day(x.paidAt)}</div></div><div className="text-right"><b className="tabular-nums">{rs(x.tickets)}</b><div className="mt-1"><Stage s={x.stage} /></div></div></li>)}</ul>}</Box>
++        </>) : null}
++
++        {tab === "details" ? <Box title={o.name}><dl className="space-y-2 text-sm">{[["Name", o.details.contact_name], ["Mobile", o.details.contact_phone], ["Address", o.details.address], ["PAN", `ends with ${o.details.pan_last4}`], ["Bank account", `ends with ${o.details.account_last4}`]].map(([a, b]) => <div key={a} className="flex justify-between gap-4"><dt className="text-[#5e6473]">{a}</dt><dd className="text-right font-bold">{b}</dd></div>)}</dl><div className="mt-4"><button type="button" className="min-h-12 w-full rounded-full border border-[#d5d8e6] font-bold" onClick={() => setChange(true)}>Change my details</button><p className="mt-2 text-xs text-[#5e6473]">New details need a new approval. Your events stop selling until then.</p></div></Box> : null}
++      </>) : null}
++    </main>
++  );
++}
+diff --git a/implementation/web/src/components/market/WhatsAppBooking.tsx b/implementation/web/src/components/market/WhatsAppBooking.tsx
+new file mode 100644
+index 0000000..b5efcb2
+--- /dev/null
++++ b/implementation/web/src/components/market/WhatsAppBooking.tsx
+@@ -0,0 +1,47 @@
++"use client";
++
++import { useEffect, useMemo, useState } from "react";
++import type { ShopItem } from "@/lib/marketplace/bridge";
++import { inputCls, rs } from "./ui";
++
++/** Same steps as nightlifez.com: night, passes, name / age / gender, then WhatsApp with the payment. */
++export function WhatsAppBooking({ item }: { item: ShopItem }) {
++  const [night, setNight] = useState(item.nights?.find((n) => n.left > 0)?.id ?? item.nights?.[0]?.id ?? ""), [qty, setQty] = useState(item.fix || 1), [form, setForm] = useState(false);
++  const [name, setName] = useState(""), [age, setAge] = useState(""), [gender, setGender] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
++  useEffect(() => { try { const m = JSON.parse(localStorage.getItem("nlz") || "{}") as { name?: string; age?: number; g?: string }; if (m.name) setName(m.name); if (m.age) setAge(String(m.age)); if (m.g) setGender(m.g); } catch { /* no saved details */ } }, []);
++  const n = useMemo(() => item.nights?.find((x) => x.id === night), [item, night]);
++  const left = n?.left ?? item.left ?? 0, max = Math.min(4, left), passes = item.fix || Math.min(qty, Math.max(1, max)), total = item.fix ? item.price : (n?.p ?? item.price) * passes, ask = n ? n.ask : item.ask;
++  async function book(e: React.FormEvent) {
++    e.preventDefault();
++    if (name.replace(/[^\p{L}]/gu, "").length < 2) return setErr("Please type your name.");
++    if (!Number(age)) return setErr("Please type your age.");
++    if (Number(age) < 21) return setErr("Sorry, NIGHTLIFEZ is only for people 21 and above.");
++    if (!gender) return setErr("Please choose your gender.");
++    try { localStorage.setItem("nlz", JSON.stringify({ name, age: Number(age), g: gender })); } catch { /* private window */ }
++    setBusy(true); setErr("");
++    try {
++      const r = await fetch("/api/market/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: item.slug, night: night || null, qty: passes, total, buyer: name.trim(), age: Number(age), gender }) });
++      const o = (await r.json()) as { url?: string; error?: string; reload?: boolean };
++      if (!o.url) { setErr(o.error ?? "Please try again."); if (o.reload) setTimeout(() => location.reload(), 1800); return; }
++      window.location.href = o.url;
++    } catch { setErr("No internet. Please try again."); } finally { setBusy(false); }
++  }
++  const pill = (on: boolean) => `min-h-12 rounded-xl border px-2 text-sm font-bold disabled:opacity-40 ${on ? "border-[#5b3df5] bg-[#ece8ff] text-[#4a2fe0]" : "border-[#d5d8e6] bg-white"}`;
++  return (
++    <section className="space-y-4 rounded-3xl border border-[#e4e6f0] bg-white p-5 text-[#111319]">
++      <div><h1 className="text-xl font-extrabold leading-tight">{item.name}</h1><p className="text-sm font-bold text-[#5b3df5]">{item.date}</p><p className="text-sm text-[#5e6473]">{item.place}</p></div>
++      {item.nights ? <fieldset><legend className="mb-2 text-sm font-bold">Which night?</legend><div className="grid grid-cols-3 gap-2">{item.nights.map((x) => <button key={x.id} type="button" disabled={x.left < 1} aria-pressed={night === x.id} onClick={() => setNight(x.id)} className={pill(night === x.id)}>{x.d}</button>)}</div>{n?.v ? <p className="mt-3 rounded-xl bg-[#f6f7fb] p-3 text-sm"><b>{n.v}</b><br />{n.a}</p> : null}</fieldset> : null}
++      {!item.fix ? <div className="flex items-center justify-between font-bold"><span>Passes</span><div className="flex items-center gap-4"><button type="button" aria-label="Fewer" disabled={passes < 2} onClick={() => setQty(passes - 1)} className={`${pill(false)} w-12 text-xl`}>−</button><span className="tabular-nums">{passes}</span><button type="button" aria-label="More" disabled={passes >= max} onClick={() => setQty(passes + 1)} className={`${pill(false)} w-12 text-xl`}>+</button></div></div> : null}
++      <div className="flex items-baseline justify-between border-t border-[#eef0f5] pt-4"><span className="text-[#5e6473]">Total{item.tp ? ", booking fee included" : ""}</span><b className="text-2xl tabular-nums">{rs(total)}</b></div>
++      {left < 1 ? <p className="text-center font-bold">Sold out</p> : !form ? <button type="button" onClick={() => setForm(true)} className="min-h-13 w-full rounded-full bg-[#5b3df5] px-5 py-3.5 font-bold text-white">Book now</button> : (
++        <form onSubmit={book} noValidate className="space-y-3">
++          <label className="block text-sm font-bold">Name<input className={inputCls} value={name} maxLength={28} autoComplete="name" onChange={(e) => setName(e.target.value)} placeholder="Name on the pass" /></label>
++          <label className="block text-sm font-bold">Age<input className={inputCls} value={age} maxLength={2} inputMode="numeric" onChange={(e) => { setAge(e.target.value); setErr(""); }} placeholder="21 or above" /></label>
++          <fieldset><legend className="mb-1 text-sm font-bold">Gender</legend><div className="grid grid-cols-3 gap-2">{["Man", "Woman", "Other"].map((g) => <button key={g} type="button" aria-pressed={gender === g} onClick={() => setGender(g)} className={pill(gender === g)}>{g}</button>)}</div></fieldset>
++          {err ? <p role="alert" className="text-sm font-semibold text-[#c02636]">{err}</p> : null}
++          <button disabled={busy} className="w-full rounded-full bg-[#1a9e55] px-5 py-3.5 font-bold text-white disabled:opacity-60">{busy ? "Please wait…" : `Book on WhatsApp · ${rs(total)}`}</button>
++          <p className="text-center text-xs text-[#5e6473]">WhatsApp opens with your booking. Press Send, then {ask ? "we confirm your place and send the payment" : "pay there by UPI"}.</p>
++        </form>)}
++    </section>
++  );
++}
+diff --git a/implementation/web/src/components/market/ui.tsx b/implementation/web/src/components/market/ui.tsx
+new file mode 100644
+index 0000000..c37232f
+--- /dev/null
++++ b/implementation/web/src/components/market/ui.tsx
+@@ -0,0 +1,69 @@
++"use client";
++
++import { useState, type ReactNode } from "react";
++
++export const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
++export const day = (s: string | null) => (s ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(s)) : "");
++export const inputCls = "mt-1 w-full min-h-12 rounded-xl border border-[#d5d8e6] bg-white px-3 text-base text-[#111319] outline-none focus:border-[#5b3df5]";
++
++export function Box({ title, note, children }: { title?: string; note?: string; children: ReactNode }) {
++  return (
++    <section className="rounded-3xl border border-[#e4e6f0] bg-white p-5">
++      {title ? <h2 className="text-lg font-extrabold tracking-tight">{title}</h2> : null}
++      {note ? <p className="mt-0.5 text-sm text-[#5e6473]">{note}</p> : null}
++      <div className={title ? "mt-4" : ""}>{children}</div>
++    </section>
++  );
++}
++export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
++  return (
++    <label className="block text-sm font-bold text-[#111319]">
++      {label}
++      {children}
++      {hint ? <span className="mt-1 block text-xs font-medium text-[#5e6473]">{hint}</span> : null}
++    </label>
++  );
++}
++/** A button that waits for its work and shows the answer in plain words. */
++export function Go({ children, run, quiet, disabled }: { children: ReactNode; run: () => Promise<string | void>; quiet?: boolean; disabled?: boolean }) {
++  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
++  return (
++    <div>
++      <button
++        type="button" disabled={busy || disabled}
++        onClick={async () => { setBusy(true); setMsg(null); try { const t = await run(); setMsg(t ? { ok: true, t } : null); } catch (e) { setMsg({ ok: false, t: e instanceof Error ? e.message : "Please try again." }); } finally { setBusy(false); } }}
++        className={`min-h-12 w-full rounded-full px-5 font-bold disabled:opacity-50 ${quiet ? "border border-[#d5d8e6] bg-white text-[#111319]" : "bg-[#5b3df5] text-white"}`}
++      >{busy ? "Please wait…" : children}</button>
++      {msg ? <p role="status" className={`mt-2 text-sm font-semibold ${msg.ok ? "text-[#0a7a43]" : "text-[#c02636]"}`}>{msg.t}</p> : null}
++    </div>
++  );
++}
++const TONE: Record<string, string> = { PAID: "bg-[#e3f7ec] text-[#0a7a43]", READY: "bg-[#ece8ff] text-[#4a2fe0]", MATCHED: "bg-[#ece8ff] text-[#4a2fe0]", CHECKING: "bg-[#fff3d9] text-[#8a5a00]", "REFUND DUE": "bg-[#ffe6e8] text-[#c02636]", REFUNDED: "bg-[#eef0f5] text-[#5e6473]" };
++const WORD: Record<string, string> = { CHECKING: "Checking with bank", MATCHED: "Money received", READY: "Settlement ready", PAID: "Settled", "REFUND DUE": "Refund due", REFUNDED: "Refunded", TEST: "Test" };
++export const Stage = ({ s }: { s: string }) => <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${TONE[s] ?? "bg-[#eef0f5] text-[#5e6473]"}`}>{WORD[s] ?? s}</span>;
++export function Num({ label, value, big }: { label: string; value: string; big?: boolean }) {
++  return <div className="rounded-2xl bg-[#f6f7fb] p-4"><div className={`${big ? "text-2xl" : "text-xl"} font-extrabold tabular-nums tracking-tight`}>{value}</div><div className="text-sm text-[#5e6473]">{label}</div></div>;
++}
++export async function call<T>(url: string, body: unknown): Promise<T> {
++  const r = await fetch(url, body instanceof FormData ? { method: "POST", body } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
++  const j = (await r.json().catch(() => ({ error: "Please try again." }))) as T & { error?: string };
++  if (!r.ok) throw new Error(j.error ?? "Please try again.");
++  return j;
++}
++/** Phone photos are 4 to 10 MB: make them small before sending. */
++export async function smallPhoto(f: File, max = 1600): Promise<Blob> {
++  try {
++    const bmp = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
++    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
++    return await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("photo"))), "image/jpeg", 0.85));
++  } catch { return f; }
++}
++export const LOGIN_LINK = "https://wa.me/919360403302?text=LOGIN";
++export function LoginBox({ who }: { who: string }) {
++  return (
++    <Box title="Log in with WhatsApp" note={who}>
++      <ol className="list-decimal space-y-1 pl-5 text-sm text-[#3b4050]"><li>Tap the button. WhatsApp opens with the word LOGIN.</li><li>Press Send.</li><li>Open the link we send you. It works for 10 minutes.</li></ol>
++      <a href={LOGIN_LINK} className="mt-4 flex min-h-12 items-center justify-center rounded-full bg-[#1a9e55] px-5 font-bold text-white">Log in with WhatsApp</a>
++    </Box>
++  );
++}
+diff --git a/implementation/web/src/lib/auth.ts b/implementation/web/src/lib/auth.ts
+index 97e777e..ae94e30 100644
+--- a/implementation/web/src/lib/auth.ts
++++ b/implementation/web/src/lib/auth.ts
+@@ -1,6 +1,7 @@
+ import crypto from "node:crypto";
+ import {
+   hasPermission,
++  isPlatformRole,
+   resolveGrantingRole,
+   sortRolesByPrivilege,
+   type AppRole,
+@@ -9,6 +10,7 @@ import {
+   type RoleAssignmentRecord,
+   type RoleScope
+ } from "@nightlifez/shared";
++import { isMarketplaceMode } from "./marketplace/config.ts";
+ import { getDemoSessionSecret, isDemoMode, isProductionRuntime } from "./runtimeEnv.ts";
+ 
+ export const SESSION_COOKIE_NAME = "nlz_session";
+@@ -125,6 +127,11 @@ export function extractRolesFromAssignments(assignments: readonly RoleAssignment
+   return sortRolesByPrivilege(Array.from(set));
+ }
+ 
++const MARKETPLACE_STAFF_ONLY: ReadonlySet<Permission> = new Set<Permission>([
++  "org:events:write", "org:events:publish", "org:tiers:write", "org:offers:write", "org:payments:manage", "org:refunds:decide", "org:approvals:decide",
++  "org:campaigns:write", "org:promoters:write", "org:commissions:approve", "org:commissions:pay", "org:comms:send", "org:crm:export", "org:staff:invite", "staff:boxoffice:sell"
++]);
++
+ export function assertAuthorized(
+   session: AuthSessionView,
+   permission: Permission,
+@@ -152,6 +159,11 @@ export function assertAuthorized(
+       )
+     };
+   }
++  // Marketplace mode: organisers use the simple organiser page only. The older tools could take money on
++  // their own UPI ID, or send from the brand's WhatsApp number, so those stay with NIGHTLIFEZ staff.
++  if (isMarketplaceMode() && !isPlatformRole(grantingRole) && MARKETPLACE_STAFF_ONLY.has(permission)) {
++    return { ok: false, response: Response.json({ error: "Please use the organiser page for this." }, { status: 403 }) };
++  }
+   // The role that actually authorised this action; use it as the audit actor role.
+   return { ok: true, role: grantingRole };
+ }
+diff --git a/implementation/web/src/lib/bootstrapDb.ts b/implementation/web/src/lib/bootstrapDb.ts
+index fac864b..60cba4c 100644
+--- a/implementation/web/src/lib/bootstrapDb.ts
++++ b/implementation/web/src/lib/bootstrapDb.ts
+@@ -11,6 +11,7 @@ import {
+   SYNTHETIC_QA_IDENTITIES
+ } from "@nightlifez/shared";
+ import { hashPassword } from "./auth.ts";
++import { MARKETPLACE_DDL } from "./marketplace/ddl.ts";
+ import { isCloudflareWorkersRuntime, isProductionRuntime } from "./runtimeEnv.ts";
+ 
+ declare global {
+@@ -1445,7 +1446,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
+ );
+ `;
+ 
+-export const SCHEMA_VERSION = "nlz-2026-12-16-wa-catalog-checkout-v2";
++export const SCHEMA_VERSION = "nlz-2026-12-25-organiser-marketplace-v1";
+ 
+ function getMigrationKey(): string {
+   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;
+@@ -1473,6 +1474,7 @@ async function runBootstrap(pool: Pool, migrationKey: string, skipDdlAndCities =
+     }
+     if (!skipDdlAndCities) {
+       await client.query(DDL_STATEMENTS);
++      await client.query(MARKETPLACE_DDL);
+ 
+       const existingCityCountRes = await client.query(
+         "SELECT COUNT(*)::int AS cnt FROM cities WHERE source LIKE 'LGD_%' OR source = 'CURATED_LOCALITY'"
+diff --git a/implementation/web/src/lib/crmCommsService.ts b/implementation/web/src/lib/crmCommsService.ts
+index f22d44c..9e692ea 100644
+--- a/implementation/web/src/lib/crmCommsService.ts
++++ b/implementation/web/src/lib/crmCommsService.ts
+@@ -1,4 +1,5 @@
+ import crypto from "node:crypto";
++import { isMarketplaceMode } from "./marketplace/config.ts";
+ import {
+   commsConsentSchema,
+   maskPhoneNumber,
+@@ -710,11 +711,22 @@ export async function deliverViaMetaWhatsApp(params: {
+   }
+ }
+ 
++/** Messages leave from the NIGHTLIFEZ number: only our staff, or (outside marketplace mode) an approved organiser. */
++async function assertMaySendFromBrandNumber(organizationId: string, role: string): Promise<void> {
++  if (role.startsWith("platform_")) return;
++  if (isMarketplaceMode()) throw new Error("Only NIGHTLIFEZ can send from this WhatsApp number.");
++  const pool = getPool();
++  if (!pool || !isProductionRuntime()) return;
++  const r = await pool.query("SELECT approval_status FROM organizations WHERE id = $1", [organizationId]);
++  if (r.rows[0]?.approval_status !== "APPROVED") throw new Error("This organiser is waiting for approval.");
++}
++
+ export async function queueOrScheduleComms(
+   rawInput: unknown,
+   actor: { id: string; email: string | null; role: string }
+ ): Promise<{ queued: CommunicationOutboxRecord[]; suppressedCount: number }> {
+   const input = scheduleCommsSchema.parse(rawInput);
++  await assertMaySendFromBrandNumber(input.organizationId, actor.role);
+   const nowIso = new Date().toISOString();
+   const isScheduled = input.scheduledFor && new Date(input.scheduledFor).getTime() > Date.now();
+   const consents = await listCommunicationConsents(input.organizationId);
+diff --git a/implementation/web/src/lib/marketplace/bridge.ts b/implementation/web/src/lib/marketplace/bridge.ts
+new file mode 100644
+index 0000000..d9060a9
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/bridge.ts
+@@ -0,0 +1,67 @@
++/**
++ * The one shop: the WhatsApp assistant's Durable Object works out price, stock and orders for every site.
++ * This site only (1) publishes organisers' events into the shared list, (2) passes a buyer's choice on,
++ * (3) reads paid orders back. In production this runs over Cloudflare bindings, with no public endpoint.
++ */
++export interface ShopEvent {
++  slug: string; n: string; s: string; t: string; e: string; p: number; tp: number; org: string; oid: string; eid: string;
++  cap: number; v: string; a: string; c: string; img: string | null; x: string;
++}
++export interface ShopNight { id: string; d: string; p: number; left: number; door?: boolean; ask?: boolean; v?: string; a?: string; m?: string }
++export interface ShopItem {
++  id: string; slug: string; name: string; cat: string; pic: string | null; img?: string | null; price: number; was?: number; unit?: string; fix?: number;
++  ask?: boolean; date: string; d?: string; iso?: string; place: string; what: string; left?: number; nights?: ShopNight[]; hidden?: boolean; org?: string;
++  tp?: number; oid?: string; eid?: string; start?: string;
++}
++export interface PaidOrder {
++  code: string; name: string; when: string; iso: string; place: string; qty: number; total: number; tickets?: number; fee?: number; oid?: string; eid?: string;
++  buyer: string; age: number | null; gender: string; wa: string | null; paidAt: number; pass?: string; proof?: string; test?: boolean;
++}
++export interface PlaceInput { slug: string; night?: string | null; qty: number; buyer: string; age: number; gender: string; total: number; ip: string }
++export type PlaceResult = { code: string; total: number } | { error: string; reload?: boolean };
++export interface ShopBridge {
++  list(): Promise<ShopItem[]>;
++  place(o: PlaceInput & { web: true }): Promise<PlaceResult>;
++  paidSince(ts: number): Promise<PaidOrder[]>;
++  publish(items: ShopEvent[]): Promise<void>;
++  /** Phone number for a login link the assistant sent, or null. Works once. */
++  redeemLogin(token: string): Promise<string | null>;
++}
++
++let testBridge: ShopBridge | null = null;
++export function setShopBridgeForTests(b: ShopBridge | null): void { testBridge = b; }
++
++interface Env {
++  CHAT?: { idFromName(n: string): unknown; get(id: unknown): ShopBridge };
++  BOT?: { put(k: string, v: string): Promise<void> };
++}
++function cloudflareEnv(): Env | null {
++  const store = (globalThis as unknown as Record<symbol, { env?: Env } | undefined>)[Symbol.for("__cloudflare-context__")];
++  return store?.env?.CHAT && store.env.BOT ? store.env : null;
++}
++
++export function getShopBridge(): ShopBridge | null {
++  if (testBridge) return testBridge;
++  const env = cloudflareEnv();
++  if (env) {
++    const shop = env.CHAT!.get(env.CHAT!.idFromName("__shop"));
++    return {
++      list: () => shop.list(),
++      place: (o) => shop.place(o),
++      paidSince: (ts) => shop.paidSince(ts),
++      redeemLogin: (t) => shop.redeemLogin(t),
++      publish: async (items) => { await env.BOT!.put("orgshop", JSON.stringify(items)); }
++    };
++  }
++  const url = process.env.NIGHTLIFEZ_SHOP_DEV_URL?.trim(); // local development only
++  if (url && /^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) {
++    const call = async <T>(m: string, body: unknown): Promise<T> => (await fetch(`${url}/${m}`, { method: "POST", body: JSON.stringify(body ?? null) })).json() as Promise<T>;
++    return { list: () => call("list", null), place: (o) => call("place", o), paidSince: (ts) => call("paidSince", ts), publish: (i) => call("publish", i), redeemLogin: (t) => call("redeemLogin", t) };
++  }
++  return null;
++}
++export function requireShopBridge(): ShopBridge {
++  const b = getShopBridge();
++  if (!b) throw new Error("Booking is not connected right now. Please try again in a minute.");
++  return b;
++}
+diff --git a/implementation/web/src/lib/marketplace/config.ts b/implementation/web/src/lib/marketplace/config.ts
+new file mode 100644
+index 0000000..24ad46f
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/config.ts
+@@ -0,0 +1,14 @@
++/**
++ * Marketplace mode: every buyer pays NIGHTLIFEZ on WhatsApp, organisers are settled the day after the sale.
++ * While it is on, organisers cannot collect on their own UPI ID and cannot send from the brand's WhatsApp number.
++ */
++export function isMarketplaceMode(env: Record<string, string | undefined> = process.env): boolean {
++  return env.NIGHTLIFEZ_MARKETPLACE_MODE?.trim().toLowerCase() === "true";
++}
++export const HOUSE_ORG_ID = "org-nightlifez-originals";
++export const TERMS_VERSION = "2026-12-25";
++/** Start of today in India. A sale is due for settlement once its day is over. */
++export function istDayStart(now = new Date()): Date {
++  const ist = new Date(now.getTime() + 330 * 60_000);
++  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 330 * 60_000);
++}
+diff --git a/implementation/web/src/lib/marketplace/ddl.ts b/implementation/web/src/lib/marketplace/ddl.ts
+new file mode 100644
+index 0000000..471ab49
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/ddl.ts
+@@ -0,0 +1,90 @@
++/** Tables for the organiser marketplace: verification, uploads, WhatsApp orders, bank credits, payouts. Additive only. */
++export const MARKETPLACE_DDL = `
++ALTER TABLE events ADD COLUMN IF NOT EXISTS shop_category TEXT;
++CREATE TABLE IF NOT EXISTS organiser_verifications (
++  organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
++  status TEXT NOT NULL DEFAULT 'SUBMITTED',
++  contact_name TEXT NOT NULL,
++  contact_phone TEXT NOT NULL,
++  address TEXT NOT NULL,
++  social_link TEXT,
++  gstin TEXT,
++  sealed_json TEXT NOT NULL,
++  pan_last4 TEXT NOT NULL,
++  account_last4 TEXT NOT NULL,
++  id_document_id TEXT,
++  agreed_terms_version TEXT NOT NULL,
++  agreed_at TIMESTAMPTZ NOT NULL,
++  submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++  reviewed_at TIMESTAMPTZ,
++  reviewed_by TEXT,
++  review_note TEXT,
++  payouts_paused BOOLEAN NOT NULL DEFAULT FALSE
++);
++CREATE TABLE IF NOT EXISTS media_files (
++  id TEXT PRIMARY KEY,
++  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
++  kind TEXT NOT NULL,
++  content_type TEXT NOT NULL,
++  bytes BYTEA NOT NULL,
++  created_by TEXT,
++  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS market_payouts (
++  id TEXT PRIMARY KEY,
++  organization_id TEXT NOT NULL REFERENCES organizations(id),
++  tickets_inr INTEGER NOT NULL,
++  deductions_inr INTEGER NOT NULL DEFAULT 0,
++  amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
++  order_count INTEGER NOT NULL,
++  status TEXT NOT NULL DEFAULT 'READY',
++  bank_reference TEXT,
++  created_by TEXT NOT NULL,
++  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++  paid_by TEXT,
++  paid_at TIMESTAMPTZ
++);
++CREATE UNIQUE INDEX IF NOT EXISTS idx_market_payouts_bank_ref ON market_payouts (UPPER(bank_reference)) WHERE bank_reference IS NOT NULL;
++CREATE TABLE IF NOT EXISTS market_orders (
++  code TEXT PRIMARY KEY,
++  organization_id TEXT NOT NULL REFERENCES organizations(id),
++  event_id TEXT,
++  event_name TEXT NOT NULL,
++  event_when TEXT NOT NULL,
++  event_date DATE,
++  place TEXT NOT NULL DEFAULT '',
++  qty INTEGER NOT NULL CHECK (qty > 0),
++  tickets_inr INTEGER NOT NULL CHECK (tickets_inr >= 0),
++  fee_inr INTEGER NOT NULL CHECK (fee_inr >= 0),
++  total_inr INTEGER NOT NULL,
++  buyer TEXT NOT NULL,
++  age INTEGER,
++  gender TEXT,
++  phone TEXT,
++  pass_id TEXT,
++  proof TEXT,
++  is_test BOOLEAN NOT NULL DEFAULT FALSE,
++  paid_at TIMESTAMPTZ NOT NULL,
++  bank_credit_id TEXT,
++  bank_matched_at TIMESTAMPTZ,
++  payout_id TEXT REFERENCES market_payouts(id),
++  refund_state TEXT NOT NULL DEFAULT 'NONE',
++  refund_reference TEXT,
++  refunded_at TIMESTAMPTZ,
++  recovered_payout_id TEXT REFERENCES market_payouts(id),
++  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++  CHECK (total_inr = tickets_inr + fee_inr)
++);
++CREATE INDEX IF NOT EXISTS idx_market_orders_org ON market_orders (organization_id, paid_at DESC);
++CREATE INDEX IF NOT EXISTS idx_market_orders_open ON market_orders (organization_id) WHERE payout_id IS NULL;
++CREATE TABLE IF NOT EXISTS bank_credits (
++  id TEXT PRIMARY KEY,
++  reference TEXT NOT NULL UNIQUE,
++  credited_on DATE NOT NULL,
++  amount_inr INTEGER NOT NULL,
++  narration TEXT NOT NULL,
++  order_code TEXT UNIQUE REFERENCES market_orders(code),
++  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++CREATE INDEX IF NOT EXISTS idx_bank_credits_open ON bank_credits (amount_inr, credited_on) WHERE order_code IS NULL;
++`;
+diff --git a/implementation/web/src/lib/marketplace/events.ts b/implementation/web/src/lib/marketplace/events.ts
+new file mode 100644
+index 0000000..10bfc18
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/events.ts
+@@ -0,0 +1,117 @@
++import crypto from "node:crypto";
++import { z } from "zod";
++import { recordAuditLog } from "../authStore.ts";
++import { getShopBridge, type ShopEvent } from "./bridge.ts";
++import { HOUSE_ORG_ID } from "./config.ts";
++import { buyerPrice } from "./fee.ts";
++import { markRefundDue } from "./orders.ts";
++import { assertOrganiserApproved, db, tx, type Actor } from "./organisers.ts";
++
++const CATS = { club: "nightlife", party: "parties", meet: "meetups", trips: "experiences", games: "experiences", music: "concerts", comedy: "comedy", fun: "workshops" } as const;
++type Cat = keyof typeof CATS;
++export const EVENT_CATEGORIES: { id: Cat; label: string }[] = [
++  { id: "club", label: "Club night" }, { id: "party", label: "Party" }, { id: "meet", label: "Meetup" }, { id: "music", label: "Live music" },
++  { id: "comedy", label: "Comedy" }, { id: "games", label: "Games" }, { id: "trips", label: "Trip" }, { id: "fun", label: "Workshop" }
++];
++const at = z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/, "Please choose the date and time.");
++export const organiserEventSchema = z.object({
++  id: z.string().trim().optional(),
++  title: z.string().trim().min(4, "Please type the event name.").max(90),
++  category: z.enum(Object.keys(CATS) as [Cat, ...Cat[]]),
++  starts: at, ends: at,
++  venueName: z.string().trim().min(3, "Please type the place name.").max(80),
++  venueAddress: z.string().trim().min(10, "Please type the full address of the place.").max(200),
++  about: z.string().trim().min(20, "Please write one or two lines about the event.").max(600),
++  price: z.number({ message: "Please type the ticket price." }).int("Please use whole rupees.").min(50, "The lowest ticket price is ₹50.").max(50_000),
++  tickets: z.number({ message: "Please type how many tickets you give us." }).int().min(1).max(5_000),
++  photoId: z.string().trim().regex(/^ev_[0-9a-f]{32}$/, "Please add an event photo."),
++  publish: z.boolean()
++}).refine((v) => v.ends > v.starts, { message: "The end time must be after the start time.", path: ["ends"] });
++
++const toUtc = (s: string) => new Date(`${s}:00+05:30`);
++const slugOf = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "event";
++function dateLabel(s: string): string {
++  return new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(toUtc(s));
++}
++
++/** Creates or changes an organiser's event, with its place, ticket and photo, in one step. */
++export async function saveOrganiserEvent(orgId: string, raw: unknown, actor: Actor): Promise<{ id: string; slug: string; published: boolean }> {
++  const parsed = organiserEventSchema.safeParse(raw);
++  if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
++  const v = parsed.data;
++  if (toUtc(v.starts).getTime() < Date.now()) throw new Error("The start time is already over.");
++  if (v.publish) await assertOrganiserApproved(orgId);
++  const out = await tx(async (c) => {
++    const org = (await c.query("SELECT name, rating, tenure_label, approval_status FROM organizations WHERE id = $1 FOR UPDATE", [orgId])).rows[0];
++    if (!org) throw new Error("Organiser not found.");
++    if (v.publish && org.approval_status !== "APPROVED") throw new Error("Your organiser account is waiting for approval. You can save drafts, but not publish yet.");
++    if (!(await c.query("SELECT 1 FROM media_files WHERE id = $1 AND organization_id = $2 AND kind = 'EVENT'", [v.photoId, orgId])).rowCount) throw new Error("Please add an event photo.");
++    const old = v.id ? (await c.query("SELECT * FROM events WHERE id = $1 FOR UPDATE", [v.id])).rows[0] : null;
++    if (v.id && (!old || old.organization_id !== orgId)) throw new Error("Event not found.");
++    if (old?.lifecycle_status === "CANCELLED") throw new Error("A cancelled event cannot be changed. Please make a new one.");
++    const id = old ? String(old.id) : `evt_${crypto.randomUUID().slice(0, 12)}`, slug = old ? String(old.slug) : `${slugOf(v.title)}-${crypto.randomBytes(3).toString("hex")}`;
++    if (old) { // people who already paid must get what they bought
++      const sold = (await c.query("SELECT COALESCE(SUM(qty),0)::int AS n FROM market_orders WHERE event_id = $1 AND refund_state = 'NONE' AND NOT is_test", [id])).rows[0].n as number;
++      if (sold > 0 && (new Date(old.starts_at).getTime() !== toUtc(v.starts).getTime() || old.venue_name !== v.venueName)) throw new Error(`${sold} tickets are already sold. The date and the place cannot be changed now. Please cancel the event if it moves.`);
++      if (sold > v.tickets) throw new Error(`${sold} tickets are already sold, so the number of tickets cannot be lower.`);
++    }
++    const venueSlug = `o-${id}`; // one place per event: an organiser can never change another organiser's place
++    await c.query(
++      `INSERT INTO venues (slug, name, city_slug, address, headline, summary, open_status_label, timings_json, facilities_json, sections_json, organization_id, approval_status, capacity_total)
++       VALUES ($1,$2,'bengaluru',$3,$2,$3,'','[]','[]','[]',$4,'APPROVED',$5)
++       ON CONFLICT (slug) DO UPDATE SET name=$2, address=$3, headline=$2, summary=$3, capacity_total=$5`, [venueSlug, v.venueName, v.venueAddress, orgId, v.tickets]);
++    const status = v.publish ? "PUBLISHED" : "DRAFT", art = `/api/media/${v.photoId}`;
++    await c.query(
++      `INSERT INTO events (id, slug, title, category, city_slug, venue_slug, venue_name, starts_at, ends_at, date_label, artwork_url, age_limit, organizer_name, organizer_rating, organizer_tenure, summary,
++         highlights_json, facilities_json, policies_json, lineup_json, sales_timeline_json, active_phase, accent_color, organization_id, lifecycle_status, visibility, created_by, shop_category, updated_at)
++       VALUES ($1,$2,$3,$4,'bengaluru',$5,$6,$7,$8,$9,$10,'21+',$11,$12,$13,$14,'[]','[]',$16,'[]','[]','GENERAL_SALE','#5B3DF5',$17,$18,'PUBLIC',$19,$15,NOW())
++       ON CONFLICT (id) DO UPDATE SET title=$3, category=$4, venue_name=$6, starts_at=$7, ends_at=$8, date_label=$9, artwork_url=$10, summary=$14, shop_category=$15, lifecycle_status=$18, updated_at=NOW()`,
++      [id, slug, v.title, CATS[v.category], venueSlug, v.venueName, toUtc(v.starts), toUtc(v.ends), dateLabel(v.starts), art, org.name, org.rating, org.tenure_label, v.about,
++        v.category, JSON.stringify(["21+ only. Please carry a valid ID.", "Full refund if the event is cancelled."]), orgId, status, actor.id]);
++    await c.query(
++      `INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase)
++       VALUES ($1,$2,'ga','Entry pass','Entry for one person',$3,$4,$4,4,'GENERAL_SALE') ON CONFLICT (id) DO UPDATE SET price_inr=$3, total_quota=$4, remaining_quota=$4`, [`tier_${id}`, id, v.price, v.tickets]);
++    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: old ? "EVENT_UPDATED" : "EVENT_CREATED", targetType: "event", targetId: id, afterJson: { title: v.title, price: v.price, status } }, c);
++    return { id, slug, published: v.publish };
++  });
++  await publishOrganiserEvents();
++  return out;
++}
++
++/** Stops sales at once. Everyone who paid is put on the refund list, and unpaid settlements for them stop. */
++export async function cancelOrganiserEvent(orgId: string, eventId: string, reason: string, actor: Actor) {
++  if (reason.trim().length < 5) throw new Error("Please write why the event is cancelled.");
++  const pool = await db();
++  const r = await pool.query("UPDATE events SET lifecycle_status = 'CANCELLED', moderation_notes = $3, updated_at = NOW() WHERE id = $1 AND organization_id = $2 AND lifecycle_status <> 'CANCELLED'", [eventId, orgId, reason.trim()]);
++  if (!r.rowCount) throw new Error("Event not found.");
++  await publishOrganiserEvents();
++  const codes = (await pool.query("SELECT code FROM market_orders WHERE event_id = $1 AND refund_state = 'NONE'", [eventId])).rows.map((x) => String(x.code));
++  await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "EVENT_CANCELLED", targetType: "event", targetId: eventId, afterJson: { reason, orders: codes.length } });
++  return codes.length ? markRefundDue(codes, `Event cancelled: ${reason.trim()}`, actor) : { marked: 0, undone: 0 };
++}
++
++const PUBLIC_ORIGIN = () => process.env.NIGHTLIFEZ_PUBLIC_MEDIA_ORIGIN?.trim() || "https://partner.nightlifez.com";
++/** Writes every published event of an approved organiser into the shared list (website + WhatsApp read the same one). */
++export async function publishOrganiserEvents(): Promise<number> {
++  const shop = getShopBridge();
++  const rows = (await (await db()).query(
++    `SELECT e.id, e.slug, e.title, e.summary, e.artwork_url, e.shop_category, e.venue_name, v.address, t.price_inr, t.total_quota, g.id AS oid, g.name AS org,
++       to_char(e.starts_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS s, to_char(e.ends_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS x
++     FROM events e JOIN organizations g ON g.id = e.organization_id JOIN organiser_verifications q ON q.organization_id = g.id JOIN venues v ON v.slug = e.venue_slug JOIN ticket_tiers t ON t.event_id = e.id
++     WHERE e.lifecycle_status = 'PUBLISHED' AND e.visibility = 'PUBLIC' AND g.approval_status = 'APPROVED' AND q.status = 'APPROVED' AND g.id <> $1 AND e.starts_at > NOW() ORDER BY e.starts_at LIMIT 1000`, [HOUSE_ORG_ID])).rows;
++  const items: ShopEvent[] = rows.map((r) => ({
++    slug: String(r.slug), n: String(r.title), s: String(r.s).slice(0, 10), t: String(r.s).slice(11, 16), e: String(r.x), p: buyerPrice(r.price_inr), tp: r.price_inr, org: String(r.org), oid: String(r.oid), eid: String(r.id),
++    cap: r.total_quota, v: String(r.venue_name), a: String(r.address), c: String(r.shop_category ?? "party"), img: r.artwork_url ? new URL(String(r.artwork_url), PUBLIC_ORIGIN()).href : null, x: String(r.summary)
++  }));
++  if (shop) await shop.publish(items);
++  return items.length;
++}
++
++export async function listOrganiserEvents(orgId: string) {
++  const r = await (await db()).query(
++    `SELECT e.id, e.slug, e.title, e.lifecycle_status, e.artwork_url, e.venue_name, e.summary, e.shop_category, v.address, t.price_inr, t.total_quota,
++       to_char(e.starts_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS s, to_char(e.ends_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS x, e.date_label,
++       (SELECT COALESCE(SUM(qty),0)::int FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS sold
++     FROM events e JOIN venues v ON v.slug = e.venue_slug JOIN ticket_tiers t ON t.event_id = e.id WHERE e.organization_id = $1 ORDER BY e.starts_at DESC LIMIT 100`, [orgId]);
++  return r.rows.map((e) => ({ id: String(e.id), title: String(e.title), status: String(e.lifecycle_status), photo: String(e.artwork_url ?? ""), photoId: String(e.artwork_url ?? "").split("/").pop() ?? "", venueName: String(e.venue_name), venueAddress: String(e.address), about: String(e.summary), category: String(e.shop_category ?? "party"), price: e.price_inr as number, buyerPays: buyerPrice(e.price_inr), tickets: e.total_quota as number, sold: e.sold as number, starts: String(e.s), ends: String(e.x), when: String(e.date_label) }));
++}
+diff --git a/implementation/web/src/lib/marketplace/fee.ts b/implementation/web/src/lib/marketplace/fee.ts
+new file mode 100644
+index 0000000..5874fa4
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/fee.ts
+@@ -0,0 +1,15 @@
++/** Booking fee paid by the buyer on top of the organiser's ticket price. GST is inside the fee. */
++export const BOOKING_FEE_PERCENT = 10;
++export const FEE_GST_PERCENT = 18;
++
++export function bookingFee(ticketInr: number): number {
++  if (!Number.isInteger(ticketInr) || ticketInr < 0) throw new Error("Ticket price must be a whole number of rupees.");
++  return Math.round((ticketInr * BOOKING_FEE_PERCENT) / 100);
++}
++/** What the buyer sees and pays for one ticket, from the first screen on. */
++export const buyerPrice = (ticketInr: number): number => ticketInr + bookingFee(ticketInr);
++/** Split of a fee into GST and what is left (in rupees, two decimals). */
++export function feeSplit(feeInr: number): { gst: number; net: number } {
++  const gst = Math.round((feeInr * FEE_GST_PERCENT * 100) / (100 + FEE_GST_PERCENT)) / 100;
++  return { gst, net: Math.round((feeInr - gst) * 100) / 100 };
++}
+diff --git a/implementation/web/src/lib/marketplace/house.ts b/implementation/web/src/lib/marketplace/house.ts
+new file mode 100644
+index 0000000..516b168
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/house.ts
+@@ -0,0 +1,36 @@
++import { getShopBridge, type ShopItem } from "./bridge.ts";
++import { HOUSE_ORG_ID } from "./config.ts";
++import { ensureHouseOrg } from "./orders.ts";
++import { tx } from "./organisers.ts";
++
++const CAT: Record<string, string> = { meet: "meetups", party: "parties", club: "nightlife", trips: "experiences", games: "experiences", fun: "workshops" };
++const PHOTO = "https://pay.nightlifez.com/qr/"; // served by the assistant, so photos keep working whichever site is on nightlifez.com
++/**
++ * Brings NIGHTLIFEZ's own weekly list (the same one WhatsApp sells from) into this site's catalogue.
++ * New items appear, changed prices follow, and items that left the list stop showing. Organisers' events are not touched.
++ */
++export async function syncHouseCatalogue(): Promise<{ shown: number; removed: number }> {
++  const shop = getShopBridge();
++  if (!shop) return { shown: 0, removed: 0 };
++  const items = (await shop.list()).filter((x) => !x.hidden && !x.oid);
++  if (items.length === 0) return { shown: 0, removed: 0 }; // an empty answer is a fault, never a reason to clear the site
++  return tx(async (c) => {
++    await c.query("SELECT pg_advisory_xact_lock(hashtext('market:house'))");
++    await ensureHouseOrg(c);
++    const ids: string[] = [], rows = items.map((x) => row(x)).filter((r) => { if (ids.includes(r.id)) return false; ids.push(r.id); return true; });
++    const j = JSON.stringify(rows), R = "jsonb_to_recordset($1::jsonb) AS r(id TEXT, slug TEXT, title TEXT, cat TEXT, place TEXT, starts TIMESTAMPTZ, ends TIMESTAMPTZ, label TEXT, art TEXT, about TEXT, price INT, stock INT, big BOOLEAN)";
++    await c.query(`INSERT INTO venues (slug, name, city_slug, address, headline, summary, open_status_label, timings_json, facilities_json, sections_json, organization_id, approval_status)
++      SELECT 'n-' || id, LEFT(place, 80), 'bengaluru', place, LEFT(place, 80), place, '', '[]', '[]', '[]', $2, 'APPROVED' FROM ${R} ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address, headline = EXCLUDED.headline, summary = EXCLUDED.summary`, [j, HOUSE_ORG_ID]);
++    await c.query(`INSERT INTO events (id, slug, title, category, city_slug, venue_slug, venue_name, starts_at, ends_at, date_label, artwork_url, age_limit, organizer_name, organizer_rating, organizer_tenure, summary, highlights_json, facilities_json, policies_json, lineup_json, sales_timeline_json, active_phase, accent_color, organization_id, lifecycle_status, visibility, is_featured, updated_at)
++      SELECT id, slug, title, cat, 'bengaluru', 'n-' || id, LEFT(place, 80), starts, ends, label, art, '21+', 'NIGHTLIFEZ', 100, 'NIGHTLIFEZ', about, '[]', '[]', '["21+ only. Please carry a valid ID.","Full refund if the event is cancelled."]', '[]', '[]', 'GENERAL_SALE', '#5B3DF5', $2, 'PUBLISHED', 'PUBLIC', big, NOW() FROM ${R}
++      ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, title = EXCLUDED.title, category = EXCLUDED.category, venue_name = EXCLUDED.venue_name, starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at, date_label = EXCLUDED.date_label, artwork_url = EXCLUDED.artwork_url, summary = EXCLUDED.summary, lifecycle_status = 'PUBLISHED', is_featured = EXCLUDED.is_featured, updated_at = NOW()`, [j, HOUSE_ORG_ID]);
++    await c.query(`INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase)
++      SELECT 't-' || id, id, 'ga', 'Entry pass', 'Entry pass', price, GREATEST(stock,1), stock, 4, 'GENERAL_SALE' FROM ${R} ON CONFLICT (id) DO UPDATE SET price_inr = EXCLUDED.price_inr, total_quota = EXCLUDED.total_quota, remaining_quota = EXCLUDED.remaining_quota`, [j]);
++    const gone = await c.query("UPDATE events SET lifecycle_status = 'PAUSED', updated_at = NOW() WHERE organization_id = $1 AND id LIKE 'nlz-%' AND lifecycle_status = 'PUBLISHED' AND NOT (id = ANY($2::text[]))", [HOUSE_ORG_ID, ids]);
++    return { shown: rows.length, removed: gone.rowCount ?? 0 };
++  });
++}
++function row(x: ShopItem) {
++  const first = x.nights?.[0]?.id.slice(0, 10) ?? x.iso ?? new Date().toISOString().slice(0, 10), start = x.start ?? `${first}T18:00`, s = new Date(`${start.length === 10 ? start + "T18:00" : start}:00+05:30`);
++  return { id: `nlz-${x.slug}`, slug: x.slug, title: x.name, cat: CAT[x.cat] ?? "parties", place: x.place || "Bengaluru", starts: s.toISOString(), ends: new Date(s.getTime() + 5 * 36e5).toISOString(), label: x.date, art: x.pic ? `${PHOTO}${x.pic}-1.jpg` : (x.img ?? null), about: x.what || x.name, price: x.price, stock: x.nights ? x.nights.reduce((a, n) => a + n.left, 0) : (x.left ?? 0), big: !!x.nights };
++}
+diff --git a/implementation/web/src/lib/marketplace/login.ts b/implementation/web/src/lib/marketplace/login.ts
+new file mode 100644
+index 0000000..12aa41d
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/login.ts
+@@ -0,0 +1,33 @@
++import crypto from "node:crypto";
++import { normalizePhoneNumber } from "@nightlifez/shared";
++import { hashSessionToken } from "../auth.ts";
++import { reconcileInitialPlatformAdmin } from "../otpService.ts";
++import { requireShopBridge } from "./bridge.ts";
++import { tx } from "./organisers.ts";
++
++/**
++ * Login with WhatsApp: the person sends "LOGIN" to the brand number, the assistant answers with a link that works
++ * once and for 10 minutes. WhatsApp has already proven the phone number, so no password and no paid OTP is needed.
++ */
++export async function loginWithWhatsAppToken(loginToken: string): Promise<{ token: string; admin: boolean }> {
++  if (!/^[A-Za-z0-9_-]{43}$/.test(loginToken)) throw new Error("This login link is not valid.");
++  const wa = await requireShopBridge().redeemLogin(loginToken);
++  if (!wa) throw new Error("This login link is used or older than 10 minutes. Please send LOGIN again.");
++  const phone = normalizePhoneNumber("+" + wa.replace(/^\+/, ""));
++  return tx(async (c) => {
++    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["login:" + phone]);
++    let u = (await c.query("SELECT * FROM users WHERE phone = $1", [phone])).rows[0];
++    if (!u) {
++      u = (await c.query("INSERT INTO users (id, full_name, phone, phone_verified_at, status) VALUES ($1,'NIGHTLIFEZ Member',$2,NOW(),'ACTIVE') RETURNING *", [`usr_${crypto.randomUUID().slice(0, 12)}`, phone])).rows[0];
++      await c.query("INSERT INTO role_assignments (id, user_id, role) VALUES ($1,$2,'attendee')", [`ra_${crypto.randomUUID().slice(0, 10)}`, u.id]);
++    } else {
++      if (u.status === "SUSPENDED") throw new Error("This account is suspended.");
++      await c.query("UPDATE users SET phone_verified_at = NOW() WHERE id = $1", [u.id]);
++    }
++    await reconcileInitialPlatformAdmin(c, { id: String(u.id), email: u.email ?? null, fullName: String(u.full_name), phone, phoneVerifiedAt: new Date().toISOString(), preferredCitySlug: "bengaluru", favoriteCategories: [], status: "ACTIVE", createdAt: new Date(u.created_at).toISOString() } as Parameters<typeof reconcileInitialPlatformAdmin>[1]);
++    const token = `ses_${crypto.randomBytes(32).toString("hex")}`;
++    await c.query("INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,NOW() + INTERVAL '7 days')", [`s_${crypto.randomUUID()}`, u.id, hashSessionToken(token)]);
++    const admin = (await c.query("SELECT 1 FROM role_assignments WHERE user_id = $1 AND role LIKE 'platform_%' LIMIT 1", [u.id])).rowCount! > 0;
++    return { token, admin };
++  });
++}
+diff --git a/implementation/web/src/lib/marketplace/orders.ts b/implementation/web/src/lib/marketplace/orders.ts
+new file mode 100644
+index 0000000..f7a0092
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/orders.ts
+@@ -0,0 +1,259 @@
++import crypto from "node:crypto";
++import type { PoolClient } from "pg";
++import { recordAuditLog } from "../authStore.ts";
++import { getShopBridge, type PaidOrder } from "./bridge.ts";
++import { HOUSE_ORG_ID, istDayStart } from "./config.ts";
++import { feeSplit } from "./fee.ts";
++import { db, openVerification, tx, type Actor } from "./organisers.ts";
++
++export async function ensureHouseOrg(c: { query: PoolClient["query"] }): Promise<void> {
++  await c.query(
++    `INSERT INTO organizations (id, slug, name, legal_name, contact_email, city_slug, approval_status, tenure_label)
++     VALUES ($1,'nightlifez','NIGHTLIFEZ','Jakuraa Commercial Private Limited','contact@nightlifez.com','bengaluru','APPROVED','NIGHTLIFEZ')
++     ON CONFLICT (id) DO UPDATE SET approval_status = 'APPROVED', name = 'NIGHTLIFEZ', legal_name = EXCLUDED.legal_name, tenure_label = 'NIGHTLIFEZ'`,
++    [HOUSE_ORG_ID]
++  );
++}
++
++/** Copies paid WhatsApp orders into the accounts. Safe to run any number of times. */
++export async function syncPaidOrders(): Promise<number> {
++  const shop = getShopBridge();
++  if (!shop) return 0;
++  const pool = await db();
++  const last = (await pool.query("SELECT COALESCE(EXTRACT(EPOCH FROM MAX(paid_at)) * 1000, 0)::float8 AS t FROM market_orders")).rows[0].t as number;
++  const orders = await shop.paidSince(Math.max(0, Math.floor(last) - 3 * 864e5)); // three days of overlap, duplicates are ignored
++  if (orders.length === 0) return 0;
++  return tx(async (c) => {
++    await ensureHouseOrg(c);
++    let n = 0;
++    for (const o of orders) n += await recordPaidOrder(c, o);
++    return n;
++  });
++}
++
++async function recordPaidOrder(c: PoolClient, o: PaidOrder): Promise<number> {
++  let org = HOUSE_ORG_ID, tickets = o.total, fee = 0;
++  if (o.oid && o.oid !== HOUSE_ORG_ID) {
++    if (!Number.isInteger(o.tickets) || !Number.isInteger(o.fee) || o.tickets! + o.fee! !== o.total) throw new Error(`Order ${o.code}: ticket price and fee do not add up.`);
++    if (!(await c.query("SELECT 1 FROM organizations WHERE id = $1", [o.oid])).rowCount) throw new Error(`Order ${o.code}: unknown organiser.`);
++    org = o.oid; tickets = o.tickets!; fee = o.fee!;
++  }
++  const r = await c.query(
++    `INSERT INTO market_orders (code, organization_id, event_id, event_name, event_when, event_date, place, qty, tickets_inr, fee_inr, total_inr, buyer, age, gender, phone, pass_id, proof, is_test, paid_at)
++     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,to_timestamp($19::float8/1000)) ON CONFLICT (code) DO NOTHING`,
++    [o.code, org, o.eid ?? null, o.name, o.when, /^\d{4}-\d\d-\d\d$/.test(o.iso) ? o.iso : null, o.place ?? "", o.qty, tickets, fee, o.total, o.buyer || "Guest", o.age, o.gender || null, o.wa, o.pass ?? null, o.proof ?? null, !!o.test, o.paidAt]
++  );
++  return r.rowCount ?? 0;
++}
++
++// ---- matching with the bank statement ----
++export interface BankRow { reference: string; date: string; amount: number; narration: string }
++function csvRows(text: string): string[][] {
++  const sep = (text.split("\n", 12).join("\n").match(/\t/g)?.length ?? 0) > 5 ? "\t" : ",";
++  const out: string[][] = []; let row: string[] = [], cell = "", q = false;
++  for (let i = 0; i < text.length; i++) {
++    const ch = text[i]!;
++    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
++    else if (ch === '"') q = true;
++    else if (ch === sep) { row.push(cell.trim()); cell = ""; }
++    else if (ch === "\n") { row.push(cell.replace(/\r$/, "").trim()); out.push(row); row = []; cell = ""; }
++    else cell += ch;
++  }
++  if (cell || row.length) { row.push(cell.replace(/\r$/, "").trim()); out.push(row); }
++  return out;
++}
++const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
++function isoDate(s: string): string | null {
++  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
++  m = s.match(/^(\d{1,2})[-/. ](\d{1,2}|[A-Za-z]{3})[a-z]*[-/. ](\d{4}|\d{2})\b/); if (!m) return null;
++  const mon = /^\d+$/.test(m[2]!) ? Number(m[2]) : MONTHS.indexOf(m[2]!.toLowerCase()) + 1; // Indian statements are day first
++  const day = Number(m[1]); if (mon < 1 || mon > 12 || day < 1 || day > 31) return null;
++  return `${m[3]!.length === 2 ? "20" + m[3] : m[3]}-${String(mon).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
++}
++const money = (s: string | undefined): number => { const n = Number(String(s ?? "").replace(/[₹,\s]|cr\.?$|rs\.?/gi, "")); return Number.isFinite(n) ? n : 0; };
++
++/** Reads the credits out of a bank statement saved as CSV. Finds the columns by their headings. */
++export function parseBankStatement(text: string): BankRow[] {
++  const rows = csvRows(text.replace(/^\uFEFF/, ""));
++  const h = rows.findIndex((r) => r.some((c) => /date/i.test(c)) && r.some((c) => /credit|deposit/i.test(c)));
++  if (h < 0) throw new Error("I can't find the Date and Credit/Deposit columns. Please download the statement as CSV from your bank.");
++  const head = rows[h]!, col = (rx: RegExp) => head.findIndex((c) => rx.test(c));
++  const cDate = col(/date/i), cCredit = col(/credit|deposit/i), cText = col(/narration|particular|description|remark|details/i), cRef = col(/ref|utr|cheque|chq|tran.*id/i);
++  const out: BankRow[] = [], seen = new Map<string, number>();
++  for (const r of rows.slice(h + 1)) {
++    const date = isoDate(r[cDate] ?? ""), amount = money(r[cCredit]);
++    if (!date || amount <= 0 || !Number.isInteger(amount)) continue; // orders are always whole rupees
++    const narration = (cText >= 0 ? r[cText] : "") || "", own = cRef >= 0 ? (r[cRef] ?? "").replace(/^0+$/, "") : "";
++    const utr = `${own} ${narration}`.match(/(?<!\d)\d{12}(?!\d)/)?.[0];
++    let reference = utr ?? (own ? `REF-${date}-${own}` : `ROW-${date}-${crypto.createHash("sha256").update(narration).digest("hex").slice(0, 16)}`);
++    if (!utr) { const k = `${reference}|${amount}`, n = (seen.get(k) ?? 0) + 1; seen.set(k, n); reference = `${reference}-${amount}-${n}`; }
++    out.push({ reference, date, amount, narration: narration.slice(0, 300) });
++  }
++  return out;
++}
++
++export async function importBankStatement(text: string, actor: Actor) {
++  const rows = parseBankStatement(text);
++  if (rows.length === 0) throw new Error("There is no money received in this file.");
++  if (rows.length > 5000) throw new Error("This file is too long. Please use a shorter period.");
++  return tx(async (c) => {
++    await c.query("SELECT pg_advisory_xact_lock(hashtext('market:bank'))");
++    let added = 0;
++    for (const r of rows)
++      added += (await c.query("INSERT INTO bank_credits (id, reference, credited_on, amount_inr, narration) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (reference) DO NOTHING", [`crd_${crypto.randomUUID()}`, r.reference, r.date, r.amount, r.narration])).rowCount ?? 0;
++    const matched = await matchCredits(c);
++    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "BANK_STATEMENT_IMPORTED", targetType: "bank", targetId: "statement", afterJson: { rows: rows.length, added, matched } }, c);
++    return { read: rows.length, added, matched };
++  });
++}
++/** One credit pays one order: same amount, credited on the day of the order or up to 2 days later. */
++async function matchCredits(c: PoolClient): Promise<number> {
++  const orders = (await c.query("SELECT code, total_inr, to_char(paid_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS d FROM market_orders WHERE bank_credit_id IS NULL AND NOT is_test ORDER BY paid_at FOR UPDATE")).rows;
++  let n = 0;
++  for (const o of orders) {
++    const cr = (await c.query("SELECT id FROM bank_credits WHERE order_code IS NULL AND amount_inr = $1 AND credited_on BETWEEN $2::date AND $2::date + 2 ORDER BY credited_on, created_at LIMIT 1 FOR UPDATE", [o.total_inr, o.d])).rows[0];
++    if (!cr) continue;
++    await linkCredit(c, String(o.code), String(cr.id)); n++;
++  }
++  return n;
++}
++async function linkCredit(c: PoolClient, code: string, creditId: string) {
++  await c.query("UPDATE bank_credits SET order_code = $2 WHERE id = $1", [creditId, code]);
++  await c.query("UPDATE market_orders SET bank_credit_id = $2, bank_matched_at = NOW() WHERE code = $1", [code, creditId]);
++}
++/** The owner saw the money in the bank app and types its 12-digit reference. */
++export async function confirmMoney(code: string, reference: string, actor: Actor) {
++  const ref = reference.replace(/\s/g, "");
++  if (!/^\d{12}$/.test(ref)) throw new Error("Please type the 12-digit UPI reference (UTR) from your bank app.");
++  return tx(async (c) => {
++    await c.query("SELECT pg_advisory_xact_lock(hashtext('market:bank'))");
++    const o = (await c.query("SELECT total_inr, bank_credit_id, to_char(paid_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS d FROM market_orders WHERE code = $1 FOR UPDATE", [code])).rows[0];
++    if (!o) throw new Error("Order not found.");
++    if (o.bank_credit_id) throw new Error("This order is already matched.");
++    let cr = (await c.query("SELECT id, amount_inr, order_code FROM bank_credits WHERE reference = $1 FOR UPDATE", [ref])).rows[0];
++    if (cr?.order_code) throw new Error("This reference is already used for another order.");
++    if (cr && cr.amount_inr !== o.total_inr) throw new Error(`The bank shows ₹${cr.amount_inr} for this reference, the order is ₹${o.total_inr}.`);
++    if (!cr) cr = (await c.query("INSERT INTO bank_credits (id, reference, credited_on, amount_inr, narration) VALUES ($1,$2,$3,$4,'Typed by the owner') RETURNING id", [`crd_${crypto.randomUUID()}`, ref, o.d, o.total_inr])).rows[0];
++    await linkCredit(c, code, String(cr.id));
++    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORDER_MONEY_CONFIRMED", targetType: "market_order", targetId: code, afterJson: { reference: ref } }, c);
++  });
++}
++
++// ---- settlement: the day after the sale ----
++const DUE = `o.payout_id IS NULL AND o.refund_state = 'NONE' AND o.bank_matched_at IS NOT NULL AND NOT o.is_test AND o.organization_id <> '${HOUSE_ORG_ID}'`;
++const OWED_BACK = "o.payout_id IS NOT NULL AND o.refund_state <> 'NONE' AND o.recovered_payout_id IS NULL AND NOT o.is_test";
++
++/** Makes one payout per organiser from all sales before today that are matched with the bank. */
++export async function preparePayouts(actor: Actor, now = new Date()) {
++  const before = istDayStart(now);
++  return tx(async (c) => {
++    await c.query("SELECT pg_advisory_xact_lock(hashtext('market:payouts'))");
++    const orgs = (await c.query(
++      `SELECT DISTINCT o.organization_id AS id FROM market_orders o JOIN organizations g ON g.id = o.organization_id JOIN organiser_verifications v ON v.organization_id = g.id
++       WHERE ${DUE} AND o.paid_at < $1 AND g.approval_status = 'APPROVED' AND v.status = 'APPROVED' AND NOT v.payouts_paused ORDER BY 1`, [before])).rows.map((r) => String(r.id));
++    const made: { organizationId: string; id: string; amount: number }[] = [], waiting: { organizationId: string; owes: number }[] = [];
++    for (const org of orgs) {
++      const due = (await c.query(`SELECT o.code, o.tickets_inr FROM market_orders o WHERE ${DUE} AND o.organization_id = $1 AND o.paid_at < $2 FOR UPDATE`, [org, before])).rows;
++      const back = (await c.query(`SELECT o.code, o.tickets_inr FROM market_orders o WHERE ${OWED_BACK} AND o.organization_id = $1 FOR UPDATE`, [org])).rows;
++      const sum = (l: { tickets_inr: number }[]) => l.reduce((a, x) => a + Number(x.tickets_inr), 0), tickets = sum(due), minus = sum(back), amount = tickets - minus;
++      if (amount <= 0) { if (minus > 0) waiting.push({ organizationId: org, owes: -amount }); continue; } // carried over to the next sale
++      const id = `pay_${crypto.randomUUID().slice(0, 12)}`;
++      await c.query("INSERT INTO market_payouts (id, organization_id, tickets_inr, deductions_inr, amount_inr, order_count, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)", [id, org, tickets, minus, amount, due.length, actor.id]);
++      await c.query("UPDATE market_orders SET payout_id = $1 WHERE code = ANY($2::text[])", [id, due.map((x) => x.code)]);
++      if (back.length) await c.query("UPDATE market_orders SET recovered_payout_id = $1 WHERE code = ANY($2::text[])", [id, back.map((x) => x.code)]);
++      await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "PAYOUT_PREPARED", targetType: "market_payout", targetId: id, afterJson: { org, tickets, minus, amount } }, c);
++      made.push({ organizationId: org, id, amount });
++    }
++    return { made, waiting };
++  });
++}
++export async function markPayoutPaid(id: string, bankReference: string, actor: Actor) {
++  const ref = bankReference.replace(/\s/g, "").toUpperCase();
++  if (!/^[A-Z0-9]{10,30}$/.test(ref)) throw new Error("Please type the NEFT/IMPS reference number from your bank.");
++  return tx(async (c) => {
++    const p = (await c.query("SELECT * FROM market_payouts WHERE id = $1 FOR UPDATE", [id])).rows[0];
++    if (!p) throw new Error("Payout not found.");
++    if (p.status === "PAID") throw new Error("This payout is already marked as paid.");
++    if ((await c.query("SELECT 1 FROM market_payouts WHERE UPPER(bank_reference) = $1", [ref])).rowCount) throw new Error("This reference number is already used for another payout.");
++    await c.query("UPDATE market_payouts SET status = 'PAID', bank_reference = $2, paid_by = $3, paid_at = NOW() WHERE id = $1", [id, ref, actor.id]);
++    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "PAYOUT_PAID", targetType: "market_payout", targetId: id, afterJson: { ref, amount: p.amount_inr } }, c);
++  });
++}
++
++/** An unpaid payout is undone if one of its orders must be refunded, so the organiser is never paid for it. */
++export async function markRefundDue(codes: string[], reason: string, actor: Actor) {
++  return tx(async (c) => {
++    await c.query("SELECT pg_advisory_xact_lock(hashtext('market:payouts'))");
++    const l = (await c.query("SELECT o.code, o.payout_id, p.status AS pstatus FROM market_orders o LEFT JOIN market_payouts p ON p.id = o.payout_id WHERE o.code = ANY($1::text[]) AND o.refund_state = 'NONE' FOR UPDATE OF o", [codes])).rows;
++    const undo = [...new Set(l.filter((x) => x.pstatus === "READY").map((x) => String(x.payout_id)))];
++    for (const p of undo) {
++      await c.query("UPDATE market_orders SET payout_id = NULL WHERE payout_id = $1", [p]);
++      await c.query("UPDATE market_orders SET recovered_payout_id = NULL WHERE recovered_payout_id = $1", [p]);
++      await c.query("DELETE FROM market_payouts WHERE id = $1 AND status = 'READY'", [p]);
++    }
++    await c.query("UPDATE market_orders SET refund_state = 'DUE' WHERE code = ANY($1::text[])", [l.map((x) => x.code)]);
++    if (l.length) await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "REFUND_DUE", targetType: "market_order", targetId: l.map((x) => x.code).join(",").slice(0, 200), afterJson: { reason, undonePayouts: undo } }, c);
++    return { marked: l.length, undone: undo.length };
++  });
++}
++export async function markRefundPaid(code: string, reference: string, actor: Actor) {
++  const ref = reference.replace(/\s/g, "").toUpperCase();
++  if (!/^[A-Z0-9]{10,30}$/.test(ref)) throw new Error("Please type the reference number of the refund payment.");
++  return tx(async (c) => {
++    const r = await c.query("UPDATE market_orders SET refund_state = 'REFUNDED', refund_reference = $2, refunded_at = NOW() WHERE code = $1 AND refund_state = 'DUE'", [code, ref]);
++    if (!r.rowCount) throw new Error("This order is not waiting for a refund.");
++    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "REFUND_PAID", targetType: "market_order", targetId: code, afterJson: { ref } }, c);
++  });
++}
++
++// ---- the same statement for both dashboards ----
++export type OrderStage = "TEST" | "CHECKING" | "MATCHED" | "READY" | "PAID" | "REFUND DUE" | "REFUNDED";
++export interface StatementOrder { code: string; event: string; when: string; qty: number; tickets: number; fee: number; total: number; buyer: string; paidAt: string; stage: OrderStage; organizationId: string }
++export interface Statement {
++  totals: { sold: number; passes: number; toCome: number; paidOut: number; owes: number };
++  orders: StatementOrder[];
++  payouts: { id: string; organizationId: string; tickets: number; deductions: number; amount: number; orders: number; status: string; reference: string | null; createdAt: string; paidAt: string | null }[];
++}
++const iso = (d: unknown) => (d ? new Date(String(d)).toISOString() : null);
++export async function getStatement(orgId: string | null, limit = 300): Promise<Statement> {
++  const pool = await db(), w = orgId ? "WHERE o.organization_id = $1" : "WHERE $1::text IS NULL";
++  const [t, o, p] = await Promise.all([
++    pool.query(
++      `SELECT COALESCE(SUM(o.tickets_inr) FILTER (WHERE o.refund_state='NONE'),0)::int AS sold, COALESCE(SUM(o.qty) FILTER (WHERE o.refund_state='NONE'),0)::int AS passes,
++         COALESCE(SUM(o.tickets_inr) FILTER (WHERE o.refund_state='NONE' AND (p.id IS NULL OR p.status='READY')),0)::int AS open,
++         COALESCE(SUM(o.tickets_inr) FILTER (WHERE o.refund_state<>'NONE' AND o.payout_id IS NOT NULL AND (o.recovered_payout_id IS NULL OR r.status='READY')),0)::int AS owes
++       FROM market_orders o LEFT JOIN market_payouts p ON p.id=o.payout_id LEFT JOIN market_payouts r ON r.id=o.recovered_payout_id ${w} AND NOT o.is_test`, [orgId]),
++    pool.query(`SELECT o.*, p.status AS pstatus FROM market_orders o LEFT JOIN market_payouts p ON p.id=o.payout_id ${w} ORDER BY o.paid_at DESC LIMIT $2`, [orgId, limit]),
++    pool.query(`SELECT * FROM market_payouts o ${w} ORDER BY created_at DESC LIMIT 200`, [orgId])
++  ]);
++  const paid = (await pool.query(`SELECT COALESCE(SUM(amount_inr),0)::int AS n FROM market_payouts o ${w} AND status='PAID'`, [orgId])).rows[0].n as number, x = t.rows[0];
++  return {
++    totals: { sold: x.sold, passes: x.passes, toCome: x.open, paidOut: paid, owes: x.owes },
++    orders: o.rows.map((r) => ({
++      code: String(r.code), event: String(r.event_name), when: String(r.event_when), qty: r.qty, tickets: r.tickets_inr, fee: r.fee_inr, total: r.total_inr, buyer: String(r.buyer), paidAt: iso(r.paid_at)!, organizationId: String(r.organization_id),
++      stage: r.is_test ? "TEST" : r.refund_state === "DUE" ? "REFUND DUE" : r.refund_state === "REFUNDED" ? "REFUNDED" : r.pstatus === "PAID" ? "PAID" : r.pstatus === "READY" ? "READY" : r.bank_matched_at ? "MATCHED" : "CHECKING"
++    })),
++    payouts: p.rows.map((r) => ({ id: String(r.id), organizationId: String(r.organization_id), tickets: r.tickets_inr, deductions: r.deductions_inr, amount: r.amount_inr, orders: r.order_count, status: String(r.status), reference: r.bank_reference ? String(r.bank_reference) : null, createdAt: iso(r.created_at)!, paidAt: iso(r.paid_at) }))
++  };
++}
++
++/** The owner's money page. */
++export async function getAdminMoney(actor: Actor) {
++  const pool = await db();
++  const [st, fee, orgs, credits] = await Promise.all([
++    getStatement(null),
++    pool.query(`SELECT COALESCE(SUM(fee_inr) FILTER (WHERE refund_state='NONE'),0)::int AS fees, COALESCE(SUM(total_inr) FILTER (WHERE refund_state='NONE'),0)::int AS collected,
++      COALESCE(SUM(total_inr) FILTER (WHERE organization_id='${HOUSE_ORG_ID}' AND refund_state='NONE'),0)::int AS own,
++      (SELECT COALESCE(SUM(o.tickets_inr),0)::int FROM market_orders o LEFT JOIN market_payouts p ON p.id=o.payout_id WHERE NOT o.is_test AND o.refund_state='NONE' AND o.organization_id<>'${HOUSE_ORG_ID}' AND (p.id IS NULL OR p.status='READY')) AS open
++      FROM market_orders WHERE NOT is_test`),
++    pool.query("SELECT id, name FROM organizations"),
++    pool.query("SELECT reference, to_char(credited_on,'YYYY-MM-DD') AS d, amount_inr, narration FROM bank_credits WHERE order_code IS NULL ORDER BY credited_on DESC LIMIT 100")
++  ]);
++  const bank: Record<string, { holder: string; account: string; ifsc: string }> = {};
++  for (const org of new Set(st.payouts.filter((p) => p.status === "READY").map((p) => p.organizationId))) {
++    const v = await openVerification(org, actor);
++    if (v) bank[org] = { holder: v.bankHolder, account: v.bankAccount, ifsc: v.ifsc };
++  }
++  st.totals.toCome = fee.rows[0].open as number; // organisers only, never our own events
++  return { ...st, fees: { total: fee.rows[0].fees as number, ...feeSplit(fee.rows[0].fees as number) }, collected: fee.rows[0].collected as number, own: fee.rows[0].own as number, names: Object.fromEntries(orgs.rows.map((r) => [r.id, r.name])) as Record<string, string>, unknownCredits: credits.rows, bank };
++}
+diff --git a/implementation/web/src/lib/marketplace/organisers.ts b/implementation/web/src/lib/marketplace/organisers.ts
+new file mode 100644
+index 0000000..bcd4f6e
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/organisers.ts
+@@ -0,0 +1,128 @@
++import crypto from "node:crypto";
++import type { Pool, PoolClient } from "pg";
++import { z } from "zod";
++import { recordAuditLog } from "../authStore.ts";
++import { ensureSchemaBootstrapped } from "../bootstrapDb.ts";
++import { getPool } from "../db.ts";
++import { HOUSE_ORG_ID, TERMS_VERSION } from "./config.ts";
++import { openBytes, openJson, sealBytes, sealJson } from "./seal.ts";
++
++export interface Actor { id: string; email: string | null; role: string }
++export async function db(): Promise<Pool> {
++  const pool = getPool();
++  if (!pool) throw new Error("The database is not connected.");
++  await ensureSchemaBootstrapped(pool);
++  return pool;
++}
++export async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
++  const c = await (await db()).connect();
++  try {
++    await c.query("BEGIN");
++    const r = await fn(c);
++    await c.query("COMMIT");
++    return r;
++  } catch (e) {
++    await c.query("ROLLBACK").catch(() => {});
++    throw e;
++  } finally {
++    c.release();
++  }
++}
++
++export const verificationSchema = z.object({
++  contactName: z.string().trim().min(3, "Please type your full name.").max(80),
++  contactPhone: z.string().trim().transform((s) => s.replace(/[\s-]/g, "").replace(/^(\+?91|0)(?=\d{10}$)/, "")).pipe(z.string().regex(/^[6-9]\d{9}$/, "Please type a 10-digit mobile number.")),
++  address: z.string().trim().min(15, "Please type the full address with pincode.").max(300),
++  socialLink: z.string().trim().max(200).optional().default(""),
++  gstin: z.string().trim().toUpperCase().regex(/^(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])?$/, "This GST number does not look right.").optional().default(""),
++  pan: z.string().trim().toUpperCase().regex(/^[A-Z]{5}\d{4}[A-Z]$/, "This PAN does not look right."),
++  bankHolder: z.string().trim().min(3, "Please type the account holder name.").max(100),
++  bankAccount: z.string().trim().transform((s) => s.replace(/\s/g, "")).pipe(z.string().regex(/^\d{9,18}$/, "Please check the bank account number.")),
++  bankAccountAgain: z.string().trim().transform((s) => s.replace(/\s/g, "")),
++  ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "This IFSC does not look right."),
++  idDocumentId: z.string().trim().min(5, "Please add a photo of your ID."),
++  agree: z.literal(true, { message: "Please accept the organiser terms." })
++}).refine((v) => v.bankAccount === v.bankAccountAgain, { message: "The two account numbers are not the same.", path: ["bankAccountAgain"] })
++  .refine((v) => !v.gstin || v.gstin.slice(2, 12) === v.pan, { message: "The GST number and the PAN do not match.", path: ["gstin"] });
++
++interface Sealed { pan: string; bankHolder: string; bankAccount: string; ifsc: string }
++
++export async function submitVerification(orgId: string, raw: unknown, actor: Actor) {
++  const parsed = verificationSchema.safeParse(raw);
++  if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
++  const v = parsed.data;
++  return tx(async (c) => {
++    const org = (await c.query("SELECT approval_status FROM organizations WHERE id = $1 FOR UPDATE", [orgId])).rows[0];
++    if (!org) throw new Error("Organiser not found.");
++    if (org.approval_status === "SUSPENDED") throw new Error("This organiser account is suspended.");
++    const doc = await c.query("SELECT 1 FROM media_files WHERE id = $1 AND organization_id = $2 AND kind = 'ID'", [v.idDocumentId, orgId]);
++    if (!doc.rowCount) throw new Error("Please add a photo of your ID.");
++    const secret: Sealed = { pan: v.pan, bankHolder: v.bankHolder, bankAccount: v.bankAccount, ifsc: v.ifsc };
++    await c.query(
++      `INSERT INTO organiser_verifications (organization_id, status, contact_name, contact_phone, address, social_link, gstin, sealed_json, pan_last4, account_last4, id_document_id, agreed_terms_version, agreed_at)
++       VALUES ($1,'SUBMITTED',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
++       ON CONFLICT (organization_id) DO UPDATE SET status='SUBMITTED', contact_name=$2, contact_phone=$3, address=$4, social_link=$5, gstin=$6, sealed_json=$7,
++         pan_last4=$8, account_last4=$9, id_document_id=$10, agreed_terms_version=$11, agreed_at=NOW(), submitted_at=NOW(), reviewed_at=NULL, reviewed_by=NULL, review_note=NULL`,
++      [orgId, v.contactName, v.contactPhone, v.address, v.socialLink || null, v.gstin || null, sealJson(secret, orgId), v.pan.slice(-4), v.bankAccount.slice(-4), v.idDocumentId, TERMS_VERSION]
++    );
++    // New bank details always need a new check: a stolen login must not redirect payouts.
++    await c.query("UPDATE organizations SET approval_status = 'PENDING' WHERE id = $1", [orgId]);
++    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_VERIFICATION_SUBMITTED", targetType: "organization", targetId: orgId, afterJson: { accountLast4: v.bankAccount.slice(-4) } }, c);
++    return { status: "SUBMITTED" };
++  });
++}
++
++export async function decideOrganiser(orgId: string, decision: "APPROVE" | "REJECT" | "SUSPEND", note: string, actor: Actor) {
++  if (orgId === HOUSE_ORG_ID) throw new Error("This is your own organiser account.");
++  return tx(async (c) => {
++    const org = (await c.query("SELECT approval_status FROM organizations WHERE id = $1 FOR UPDATE", [orgId])).rows[0];
++    if (!org) throw new Error("Organiser not found.");
++    const v = (await c.query("SELECT status FROM organiser_verifications WHERE organization_id = $1 FOR UPDATE", [orgId])).rows[0];
++    if (decision === "APPROVE" && !v) throw new Error("This organiser has not sent the ID and bank details yet.");
++    if (decision !== "APPROVE" && note.trim().length < 5) throw new Error("Please write the reason. The organiser will see it.");
++    const status = { APPROVE: "APPROVED", REJECT: "REJECTED", SUSPEND: "SUSPENDED" }[decision];
++    await c.query("UPDATE organizations SET approval_status = $2 WHERE id = $1", [orgId, status]);
++    await c.query("UPDATE organiser_verifications SET status = $2, reviewed_at = NOW(), reviewed_by = $3, review_note = $4 WHERE organization_id = $1", [orgId, status, actor.id, note.trim() || null]);
++    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: `ORGANISER_${decision}`, targetType: "organization", targetId: orgId, beforeJson: { status: org.approval_status }, afterJson: { status, note } }, c);
++    return { status };
++  });
++}
++
++export async function assertOrganiserApproved(orgId: string): Promise<void> {
++  const r = await (await db()).query("SELECT approval_status FROM organizations WHERE id = $1", [orgId]);
++  if (r.rows[0]?.approval_status !== "APPROVED") throw new Error("Your organiser account is waiting for approval. You can save drafts, but not publish yet.");
++}
++
++/** Full details, for the owner's check and for the bank transfer only. Every look is logged. */
++export async function openVerification(orgId: string, actor: Actor) {
++  const pool = await db();
++  const r = (await pool.query("SELECT * FROM organiser_verifications WHERE organization_id = $1", [orgId])).rows[0];
++  if (!r) return null;
++  await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_DETAILS_VIEWED", targetType: "organization", targetId: orgId });
++  return { ...openJson<Sealed>(String(r.sealed_json), orgId), contactName: String(r.contact_name), contactPhone: String(r.contact_phone), address: String(r.address), socialLink: r.social_link as string | null, gstin: r.gstin as string | null, idDocumentId: r.id_document_id as string | null };
++}
++
++const MAX_BYTES = 3 * 1024 * 1024;
++function sniff(b: Buffer): string | null {
++  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
++  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
++  if (b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP") return "image/webp";
++  return null;
++}
++export async function saveFile(orgId: string, kind: "ID" | "EVENT", bytes: Buffer, actor: Actor): Promise<string> {
++  if (bytes.length > MAX_BYTES) throw new Error("This photo is too big. Please use one below 3 MB.");
++  const type = sniff(bytes);
++  if (!type) throw new Error("Please use a JPG, PNG or WebP photo.");
++  const pool = await db();
++  const n = (await pool.query("SELECT COUNT(*)::int AS n FROM media_files WHERE organization_id = $1 AND created_at > NOW() - INTERVAL '1 day'", [orgId])).rows[0].n;
++  if (n >= 60) throw new Error("Too many photos today. Please try again tomorrow.");
++  const id = `${kind === "ID" ? "id" : "ev"}_${crypto.randomBytes(16).toString("hex")}`;
++  await pool.query("INSERT INTO media_files (id, organization_id, kind, content_type, bytes, created_by) VALUES ($1,$2,$3,$4,$5,$6)", [id, orgId, kind, type, kind === "ID" ? sealBytes(bytes, id) : bytes, actor.id]);
++  return id;
++}
++export async function readFile(id: string): Promise<{ kind: string; type: string; bytes: Buffer; organizationId: string } | null> {
++  if (!/^(id|ev)_[0-9a-f]{32}$/.test(id)) return null;
++  const r = (await (await db()).query("SELECT * FROM media_files WHERE id = $1", [id])).rows[0];
++  if (!r) return null;
++  return { kind: String(r.kind), type: String(r.content_type), organizationId: String(r.organization_id), bytes: r.kind === "ID" ? openBytes(r.bytes as Buffer, id) : (r.bytes as Buffer) };
++}
+diff --git a/implementation/web/src/lib/marketplace/seal.ts b/implementation/web/src/lib/marketplace/seal.ts
+new file mode 100644
+index 0000000..b57bebf
+--- /dev/null
++++ b/implementation/web/src/lib/marketplace/seal.ts
+@@ -0,0 +1,28 @@
++import crypto from "node:crypto";
++import { isProductionRuntime } from "../runtimeEnv.ts";
++
++/** PAN, bank account and ID files are stored encrypted (AES-256-GCM). The key is a Worker secret, never in the database. */
++function key(): Buffer {
++  const raw = process.env.NIGHTLIFEZ_KYC_KEY?.trim() ?? "";
++  if (raw.length < 32) {
++    if (isProductionRuntime()) throw new Error("NIGHTLIFEZ_KYC_KEY (32+ characters) is required to store organiser details.");
++    return crypto.createHash("sha256").update("local-development-only").digest();
++  }
++  return crypto.createHash("sha256").update(raw).digest();
++}
++export function sealBytes(plain: Uint8Array, context: string): Buffer {
++  const iv = crypto.randomBytes(12);
++  const c = crypto.createCipheriv("aes-256-gcm", key(), iv);
++  c.setAAD(Buffer.from(context));
++  const body = Buffer.concat([c.update(plain), c.final()]);
++  return Buffer.concat([iv, c.getAuthTag(), body]);
++}
++export function openBytes(sealed: Uint8Array, context: string): Buffer {
++  const b = Buffer.from(sealed);
++  const d = crypto.createDecipheriv("aes-256-gcm", key(), b.subarray(0, 12));
++  d.setAAD(Buffer.from(context));
++  d.setAuthTag(b.subarray(12, 28));
++  return Buffer.concat([d.update(b.subarray(28)), d.final()]);
++}
++export const sealJson = (v: unknown, context: string): string => sealBytes(Buffer.from(JSON.stringify(v)), context).toString("base64");
++export const openJson = <T>(v: string, context: string): T => JSON.parse(openBytes(Buffer.from(v, "base64"), context).toString("utf8")) as T;
+diff --git a/implementation/web/src/lib/operationsStore.ts b/implementation/web/src/lib/operationsStore.ts
+index 48281ce..ee52607 100644
+--- a/implementation/web/src/lib/operationsStore.ts
++++ b/implementation/web/src/lib/operationsStore.ts
+@@ -1,4 +1,5 @@
+ import crypto from "node:crypto";
++import { isProductionRuntime } from "./runtimeEnv.ts";
+ import {
+   broadcastNotificationSchema,
+   canTransitionEventStatus,
+@@ -142,6 +143,9 @@ export async function upsertOrganiserEvent(
+   const orgs = await listOrganizations([input.organizationId]);
+   const org = orgs[0];
+   if (!org) throw new Error("Organization not found.");
++  if (isProductionRuntime() && (input.lifecycleStatus ?? "PUBLISHED") === "PUBLISHED" && org.approvalStatus !== "APPROVED") {
++    throw new Error("This organiser is waiting for approval. Save the event as a draft.");
++  }
+ 
+   const slugBase = input.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+   const isNew = !input.id;
+diff --git a/implementation/web/src/lib/organiserPaymentService.ts b/implementation/web/src/lib/organiserPaymentService.ts
+index cfaa43d..8200768 100644
+--- a/implementation/web/src/lib/organiserPaymentService.ts
++++ b/implementation/web/src/lib/organiserPaymentService.ts
+@@ -1,4 +1,5 @@
+ import crypto from "node:crypto";
++import { isMarketplaceMode } from "./marketplace/config.ts";
+ import {
+   ROLE_PERMISSIONS,
+   buildDirectUpiPaymentInstructions,
+@@ -78,7 +79,7 @@ export async function getOrganiserPaymentProfile(organizationId: string): Promis
+ 
+ export async function getPublicOrganiserPaymentInfo(organizationId: string): Promise<PublicOrganiserPaymentInfo> {
+   const profile = await getOrganiserPaymentProfile(organizationId);
+-  if (!profile.upiEnabled || !isValidUpiVpa(profile.upiId)) {
++  if (isMarketplaceMode() || !profile.upiEnabled || !isValidUpiVpa(profile.upiId)) {
+     return {
+       organizationId,
+       upiEnabled: false,
+@@ -128,6 +129,7 @@ export async function upsertOrganiserPaymentProfile(
+   rawInput: unknown,
+   actor: { id: string; email: string | null; role: string }
+ ): Promise<OrganiserPaymentProfile> {
++  if (isMarketplaceMode()) throw new Error("Buyers pay NIGHTLIFEZ, and we settle to your bank account the day after the sale.");
+   const input = upsertOrganiserPaymentProfileSchema.parse(rawInput);
+   const nowIso = new Date().toISOString();
+   const next: OrganiserPaymentProfile = {
+diff --git a/implementation/web/src/lib/publicCatalog.ts b/implementation/web/src/lib/publicCatalog.ts
+index 4f1f6b0..4934388 100644
+--- a/implementation/web/src/lib/publicCatalog.ts
++++ b/implementation/web/src/lib/publicCatalog.ts
+@@ -14,7 +14,9 @@
+  * Import only from pages and route handlers (it needs the Next runtime).
+  */
+ import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
+-import type { City, EventQueryInput } from "@nightlifez/shared";
++import type { City, EventQueryInput, PulseEvent } from "@nightlifez/shared";
++import { HOUSE_ORG_ID, isMarketplaceMode } from "./marketplace/config.ts";
++import { buyerPrice } from "./marketplace/fee.ts";
+ import { getEventDetail, listAllLocations, listCitiesAndEvents } from "./repository.ts";
+ 
+ export const PUBLIC_CATALOG_TAG = "public-catalog";
+@@ -23,15 +25,25 @@ export const PUBLIC_CATALOG_TTL_S = 60;
+ export const PUBLIC_CDN_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=300";
+ const CITY_DIRECTORY_TTL_MS = 5 * 60 * 1000;
+ 
++/** Buyers see the full price from the first screen: an organiser's ticket price plus our booking fee. */
++function withFee(e: PulseEvent): PulseEvent {
++  if (!isMarketplaceMode() || !e.organizationId || e.organizationId === HOUSE_ORG_ID) return e;
++  return { ...e, tiers: e.tiers.map((t) => ({ ...t, priceInr: buyerPrice(t.priceInr) })) };
++}
++async function publicList(queryJson: string) {
++  const r = await listCitiesAndEvents(JSON.parse(queryJson) as EventQueryInput, { includeNonPublished: false });
++  return { ...r, events: r.events.map(withFee) };
++}
++
+ const cachedList = unstable_cache(
+-  async (queryJson: string) => listCitiesAndEvents(JSON.parse(queryJson) as EventQueryInput, { includeNonPublished: false }),
++  publicList,
+   ["public-cities-and-events-v1"],
+   { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
+ );
+ 
+ const cachedDetail = unstable_cache(
+   // Same visibility rule as the uncached call (drafts only outside production).
+-  async (slug: string) => getEventDetail(slug),
++  async (slug: string) => { const d = await getEventDetail(slug); return d ? { ...d, event: withFee(d.event) } : d; },
+   ["public-event-detail-v1"],
+   { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
+ );
+@@ -50,7 +62,7 @@ function queryKey(query: EventQueryInput): string {
+  */
+ export const CITY_PAGE_TTL_S = 300;
+ const cachedCityList = unstable_cache(
+-  async (queryJson: string) => listCitiesAndEvents(JSON.parse(queryJson) as EventQueryInput, { includeNonPublished: false }),
++  publicList,
+   ["public-cities-and-events-city-pages-v1"],
+   { revalidate: CITY_PAGE_TTL_S, tags: [PUBLIC_CATALOG_TAG] }
+ );
+diff --git a/implementation/web/src/lib/repository.ts b/implementation/web/src/lib/repository.ts
+index 350a2a4..f533e33 100644
+--- a/implementation/web/src/lib/repository.ts
++++ b/implementation/web/src/lib/repository.ts
+@@ -349,6 +349,7 @@ function isEventPubliclyVisible(e: PulseEvent, includeNonPublished = false, nowM
+ export const PUBLIC_EVENT_LIST_LIMIT = 500;
+ const PUBLIC_EVENTS_SQL = `SELECT * FROM events
+   WHERE lifecycle_status = 'PUBLISHED' AND visibility = 'PUBLIC' AND (publish_at IS NULL OR publish_at <= NOW())
++    AND NOT EXISTS (SELECT 1 FROM organizations g WHERE g.id = events.organization_id AND g.approval_status <> 'APPROVED')
+   ORDER BY is_featured DESC, starts_at ASC
+   LIMIT $1`;
+ 
+@@ -465,6 +466,10 @@ export async function getEventDetail(
+     offerRes.rows.map((r) => mapOfferRow(r))
+   );
+   if (!isEventPubliclyVisible(event, includeNonPublished)) return null;
++  if (!includeNonPublished && isProductionRuntime() && evtRow.organization_id) {
++    const g = await pool.query("SELECT approval_status FROM organizations WHERE id = $1", [evtRow.organization_id]);
++    if (g.rowCount && g.rows[0].approval_status !== "APPROVED") return null;
++  }
+ 
+   let venue: Venue | null = null;
+   if ((venueRes.rowCount ?? 0) > 0) {
+diff --git a/implementation/web/src/middleware.ts b/implementation/web/src/middleware.ts
+index ca4792b..45c58b5 100644
+--- a/implementation/web/src/middleware.ts
++++ b/implementation/web/src/middleware.ts
+@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
+ import { CITY_COOKIE, CITY_COOKIE_MAX_AGE_S } from "@/lib/cityRoutes";
+ import { decideCityRouting } from "@/lib/cityRouting";
+ import { classifyHost, isTrustedMutationOrigin, targetHostForSurface } from "@/lib/hostRouting";
++import { isMarketplaceMode } from "@/lib/marketplace/config";
+ import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
+ import { setSignedInHint, SIGNED_IN_HINT_COOKIE } from "@/lib/signedInHint";
+ 
+@@ -18,6 +19,8 @@ const ADMIN_ALLOWED_PREFIXES = [
+   "/policies",
+   ...LEGAL_PAGE_PREFIXES,
+   "/api/admin",
++  "/api/market",
++  "/api/media",
+   "/api/auth",
+   "/api/demo/status",
+   "/api/locations",
+@@ -36,6 +39,8 @@ const PARTNER_ALLOWED_PREFIXES = [
+   "/policies",
+   ...LEGAL_PAGE_PREFIXES,
+   "/api/organiser",
++  "/api/market",
++  "/api/media",
+   "/api/promoter",
+   "/api/venue-portal",
+   "/api/staff",
+@@ -182,6 +187,10 @@ export function middleware(request: NextRequest) {
+   if (surface === "admin") {
+     if (pathname === "/" || pathname === "") {
+       const url = request.nextUrl.clone();
++      if (isMarketplaceMode()) {
++        url.pathname = "/admin/market";
++        return NextResponse.redirect(url, 307);
++      }
+       url.pathname = "/admin";
+       const res = NextResponse.rewrite(url);
+       res.headers.set("x-nlz-surface", "admin");
+@@ -207,6 +216,10 @@ export function middleware(request: NextRequest) {
+   if (surface === "partner") {
+     if (pathname === "/" || pathname === "") {
+       const url = request.nextUrl.clone();
++      if (isMarketplaceMode()) {
++        url.pathname = "/organiser/sell";
++        return NextResponse.redirect(url, 307);
++      }
+       url.pathname = "/organiser";
+       const res = NextResponse.rewrite(url);
+       res.headers.set("x-nlz-surface", "partner");
+diff --git a/implementation/web/tests/cf-production-config.test.ts b/implementation/web/tests/cf-production-config.test.ts
+index e4730bb..bba25c5 100644
+--- a/implementation/web/tests/cf-production-config.test.ts
++++ b/implementation/web/tests/cf-production-config.test.ts
+@@ -13,14 +13,16 @@ function readJsonc(path: string): Record<string, any> {
+ 
+ test("production Wrangler config: production runtime, nightlifez.com account, automation off, no domain yet", () => {
+   const prod = readJsonc("../wrangler.production.jsonc");
+-  assert.equal(prod.name, "nightlifez-web");
++  assert.equal(prod.name, "nightlifez-portal");
+   assert.equal(prod.account_id, "56bbee1ae042d8a991d6d8b5eddad865");
+   assert.equal(prod.main, "cloudflare/production-worker.ts");
+   // Load-bearing: anything else makes the schema bootstrap seed QA/demo data into production.
+   assert.equal(prod.vars.NIGHTLIFEZ_ENV, "production");
+-  assert.deepEqual(prod.triggers.crons, ["*/5 * * * *"]);
++  assert.deepEqual(prod.triggers.crons, ["7 * * * *"]); // hourly: every 5 minutes would keep the database awake all month
++  assert.equal(prod.vars.NIGHTLIFEZ_MARKETPLACE_MODE, "true");
++  assert.equal(prod.durable_objects.bindings[0].script_name, "nightlifez-wa-ai");
+   assert.ok(prod.compatibility_flags.includes("nodejs_compat"));
+-  assert.equal(prod.services[0].service, "nightlifez-web");
++  assert.equal(prod.services[0].service, "nightlifez-portal");
+   assert.equal(prod.hyperdrive[0].binding, "HYPERDRIVE");
+   // Cutover to nightlifez.com is a separate owner-approved step.
+   assert.equal(prod.routes, undefined);
+diff --git a/implementation/web/tests/marketplace-pg.test.ts b/implementation/web/tests/marketplace-pg.test.ts
+new file mode 100644
+index 0000000..c1df92a
+--- /dev/null
++++ b/implementation/web/tests/marketplace-pg.test.ts
+@@ -0,0 +1,104 @@
++/** Organiser marketplace on real PostgreSQL: approval gate, next-day settlement, refunds, bank matching. Runs only with TEST_DATABASE_URL. */
++import assert from "node:assert/strict";
++import crypto from "node:crypto";
++import test from "node:test";
++import { ensureSchemaBootstrapped } from "../src/lib/bootstrapDb.ts";
++import { getPool, resetPoolForTests } from "../src/lib/db.ts";
++import { setShopBridgeForTests, type PaidOrder, type ShopEvent } from "../src/lib/marketplace/bridge.ts";
++import { cancelOrganiserEvent, publishOrganiserEvents, saveOrganiserEvent } from "../src/lib/marketplace/events.ts";
++import { bookingFee, buyerPrice, feeSplit } from "../src/lib/marketplace/fee.ts";
++import { confirmMoney, getAdminMoney, getStatement, importBankStatement, markPayoutPaid, markRefundPaid, parseBankStatement, preparePayouts, syncPaidOrders } from "../src/lib/marketplace/orders.ts";
++import { decideOrganiser, openVerification, saveFile, submitVerification } from "../src/lib/marketplace/organisers.ts";
++import { createOrganization } from "../src/lib/operationsStore.ts";
++
++const URL_ = process.env.TEST_DATABASE_URL?.trim();
++if (URL_ && !["127.0.0.1", "localhost"].includes(new URL(URL_).hostname)) throw new Error("Refusing to run against a non-local database.");
++
++test("booking fee: 10 percent on top, GST inside the fee", () => {
++  assert.equal(bookingFee(749), 75); assert.equal(buyerPrice(749), 824); assert.deepEqual(feeSplit(75), { gst: 11.44, net: 63.56 });
++  assert.throws(() => bookingFee(99.5));
++});
++test("bank statements: Indian dates, amounts with commas, credits only, repeated rows", () => {
++  const r = parseBankStatement('My Bank\nTxn Date,Narration,Ref No,Debit,Credit\n25/12/2026,"UPI/635900000001/a",1,,"1,648.00"\n25-Dec-26,rent,2,500,\n25-12-2026,CASH,,,"749.00"\n25-12-2026,CASH,,,749\nTotal,,,500,3146\n');
++  assert.deepEqual(r.map((x) => [x.date, x.amount]), [["2026-12-25", 1648], ["2026-12-25", 749], ["2026-12-25", 749]]);
++  assert.equal(r[0]!.reference, "635900000001"); assert.notEqual(r[1]!.reference, r[2]!.reference);
++  assert.throws(() => parseBankStatement("hello\n1,2,3"));
++});
++
++test("marketplace on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : false }, async (t) => {
++  const prev = process.env.DATABASE_URL; process.env.DATABASE_URL = URL_;
++  await resetPoolForTests(); const pool = getPool()!; await ensureSchemaBootstrapped(pool);
++  const run = crypto.randomBytes(3).toString("hex"), owner = { id: `usr-mk-${run}`, email: null, role: "platform_super_admin" }, who = { id: `usr-mo-${run}`, email: null, role: "organiser_owner" };
++  for (const u of [owner, who]) await pool.query("INSERT INTO users (id, full_name) VALUES ($1,'Test')", [u.id]);
++  let paid: PaidOrder[] = [], shown: ShopEvent[] = [], k = 0;
++  setShopBridgeForTests({ list: async () => [], place: async () => ({ error: "x" }), paidSince: async () => paid, publish: async (i) => { shown = i; }, redeemLogin: async () => null });
++  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(500)]);
++  const day = 864e5, details = (idDocumentId: string) => ({ contactName: "Ravi Kumar", contactPhone: "+91 98123 45678", address: "12, 5th Cross, Indiranagar 560038", pan: "ABCDE1234F", gstin: "", bankHolder: "Ravi", bankAccount: "12345678901", bankAccountAgain: "12345678901", ifsc: "FDRL0001234", idDocumentId, agree: true });
++  const istDay = (d: number) => new Date(d + 330 * 6e4).toISOString().slice(0, 10);
++  const starts = new Date(Date.now() + 10 * day).toISOString().slice(0, 16), ends = new Date(Date.now() + 10 * day + 36e5).toISOString().slice(0, 16);
++  try {
++    const org = (await createOrganization({ name: `Mk ${run}`, legalName: "Mk", contactEmail: "a@b.co", citySlug: "bengaluru" }, who)).id;
++    const photo = await saveFile(org, "EVENT", jpg, who);
++    const ev = (o = {}) => ({ title: `Night ${run}`, category: "club", starts, ends, venueName: "Loft 38", venueAddress: "100 Feet Road, Indiranagar", about: "Two floors of music all night.", price: 700, tickets: 50, photoId: photo, publish: true, ...o });
++    const order = (tickets: number, o: Partial<PaidOrder> = {}): PaidOrder => { const fee = bookingFee(tickets); return { code: `T${run}${++k}`, name: "Night", when: "Thu 31 Dec, 9 PM", iso: "2026-12-31", place: "Loft", qty: 1, tickets, fee, total: tickets + fee, oid: org, eid: "", buyer: "Anita", age: 26, gender: "Woman", wa: "919900011122", paidAt: Date.now() - day, ...o }; };
++    let eid = "";
++    const match = async (o: PaidOrder) => confirmMoney(o.code, String(700000000000 + parseInt(run, 16) * 100 + k), owner);
++
++    await t.test("nobody sells before approval, and new bank details stop sales again", async () => {
++      await assert.rejects(saveOrganiserEvent(org, ev(), who), /waiting for approval/);
++      await assert.rejects(decideOrganiser(org, "APPROVE", "", owner), /not sent the ID/);
++      const id = await saveFile(org, "ID", jpg, who);
++      await submitVerification(org, details(id), who); await decideOrganiser(org, "APPROVE", "", owner);
++      eid = (await saveOrganiserEvent(org, ev(), who)).id;
++      assert.deepEqual(shown.filter((x) => x.oid === org).map((x) => [x.p, x.tp, x.cap]), [[770, 700, 50]]);
++      await submitVerification(org, { ...details(id), bankAccount: "99999999999", bankAccountAgain: "99999999999" }, who); await publishOrganiserEvents();
++      assert.equal(shown.filter((x) => x.oid === org).length, 0);
++      await decideOrganiser(org, "APPROVE", "", owner); await publishOrganiserEvents(); assert.equal(shown.filter((x) => x.oid === org).length, 1);
++      assert.equal((await openVerification(org, owner))!.bankAccount, "99999999999");
++    });
++    await t.test("another organiser cannot change or cancel this event", async () => {
++      const o2 = (await createOrganization({ name: `Other ${run}`, legalName: "Other", contactEmail: "a@b.co", citySlug: "bengaluru" }, who)).id;
++      await assert.rejects(cancelOrganiserEvent(o2, eid, "because I can", who), /not found/);
++      await assert.rejects(saveOrganiserEvent(o2, ev({ id: eid, publish: false }), who), /photo|not found/);
++    });
++    await t.test("an order whose ticket and fee do not add up is never booked", async () => {
++      paid = [{ ...order(700), fee: 1 }]; await assert.rejects(syncPaidOrders(), /do not add up/);
++    });
++    await t.test("settles once, only matched sales of earlier days, even when pressed many times at once", async () => {
++      const a = order(700), b = order(1400, { qty: 2 }), today = order(700, { paidAt: Date.now() }), unmatched = order(500), testOrder = order(700, { test: true });
++      paid = [a, b, today, unmatched, testOrder]; await syncPaidOrders(); assert.equal(await syncPaidOrders(), 0);
++      k = 1; await match(a); k = 2; await match(b); k = 3; await match(today); k = 20;
++      await assert.rejects(confirmMoney(unmatched.code, String(700000000000 + parseInt(run, 16) * 100 + 1), owner), /already used/);
++      const r = (await Promise.allSettled(Array.from({ length: 8 }, () => preparePayouts(owner)))).flatMap((x) => (x.status === "fulfilled" ? x.value.made : [])).filter((x) => x.organizationId === org);
++      assert.deepEqual(r.map((x) => x.amount), [2100]);
++    });
++    await t.test("a refund undoes an unpaid settlement, and a paid one is taken from the next", async () => {
++      const first = (await getStatement(org)).payouts[0]!;
++      const { marked, undone } = await (await import("../src/lib/marketplace/orders.ts")).markRefundDue([paid[0]!.code], "wrong date", owner);
++      assert.deepEqual([marked, undone], [1, 1]); assert.equal((await getStatement(org)).payouts.length, 0);
++      const p = (await preparePayouts(owner)).made.find((x) => x.organizationId === org)!; assert.equal(p.amount, 1400); assert.notEqual(p.id, first.id);
++      await markPayoutPaid(p.id, `NEFT${run}00001`, owner); await assert.rejects(markPayoutPaid(p.id, `NEFT${run}00002`, owner), /already marked/);
++      await (await import("../src/lib/marketplace/orders.ts")).markRefundDue([paid[1]!.code], "event moved", owner);
++      assert.equal((await getStatement(org)).totals.owes, 1400);
++      const c = order(2000); paid = [...paid, c]; await syncPaidOrders(); k = 30; await match(c);
++      const n = (await preparePayouts(owner)).made.find((x) => x.organizationId === org)!; assert.equal(n.amount, 600);
++      await markPayoutPaid(n.id, `NEFT${run}00003`, owner); assert.equal((await getStatement(org)).totals.owes, 0);
++      await markRefundPaid(paid[1]!.code, `RFND${run}0001`, owner); await assert.rejects(markRefundPaid(paid[1]!.code, `RFND${run}0002`, owner));
++      const all = await getStatement(org); assert.equal(all.totals.paidOut, 2000);
++      // everything he was paid = every matched ticket he keeps: 2000
++    });
++    await t.test("a suspended organiser is not settled and does not sell", async () => {
++      const d = order(900); paid = [...paid, d]; await syncPaidOrders(); k = 40; await match(d);
++      await decideOrganiser(org, "SUSPEND", "complaints from buyers", owner); await publishOrganiserEvents();
++      assert.equal(shown.filter((x) => x.oid === org).length, 0); assert.equal((await preparePayouts(owner)).made.filter((x) => x.organizationId === org).length, 0);
++    });
++    await t.test("bank statement matches one credit to one order and never twice", async () => {
++      const amt = 5000 + parseInt(run.slice(0, 3), 16), x = order(amt, { paidAt: Date.now() }), y = order(amt, { paidAt: Date.now() }); paid = [x, y]; await syncPaidOrders();
++      const u = String(800000000000 + parseInt(run, 16) * 10), csv = `Date,Details,Credit\n${istDay(Date.now())},UPI ${u},${x.total}\n`;
++      assert.equal((await importBankStatement(csv, owner)).matched, 1); assert.equal((await importBankStatement(csv, owner)).matched, 0);
++      const m = await getAdminMoney(owner); assert.equal(m.orders.filter((o) => [x.code, y.code].includes(o.code) && o.stage === "CHECKING").length, 1);
++    });
++  } finally {
++    setShopBridgeForTests(null); process.env.DATABASE_URL = prev; if (prev === undefined) delete process.env.DATABASE_URL; await resetPoolForTests();
++  }
++});
+diff --git a/implementation/web/tests/never-cached.test.ts b/implementation/web/tests/never-cached.test.ts
+index 39c52cc..57c06fe 100644
+--- a/implementation/web/tests/never-cached.test.ts
++++ b/implementation/web/tests/never-cached.test.ts
+@@ -29,6 +29,8 @@ function files(dir: string, name: string): string[] {
+ 
+ /** API routes (path under /api) that may be cached by the CDN: public catalogue, no session. */
+ const CDN_CACHED_APIS = ["events", "events/[slug]", "locations"];
++/** Public event photos under unguessable, never-changing names. ID photos have their own guarded, never-cached route. */
++const PUBLIC_FILE_APIS = ["media/[id]"];
+ 
+ /** A response header or segment config that lets a shared cache keep the response. */
+ const SHARED_CACHE =
+@@ -64,7 +66,7 @@ test("no API route that reads a session/cookie sets a shared-cache header", () =
+ 
+ test("only the allow-listed public catalogue APIs can be cached at all", () => {
+   const offenders = files("src/app/api", "route.ts")
+-    .filter((f) => !CDN_CACHED_APIS.includes(apiRoute(f)))
++    .filter((f) => ![...CDN_CACHED_APIS, ...PUBLIC_FILE_APIS].includes(apiRoute(f)))
+     .filter((f) => SHARED_CACHE.test(code(f)));
+   assert.deepEqual(offenders, []);
+ });
+diff --git a/implementation/web/wrangler.production.jsonc b/implementation/web/wrangler.production.jsonc
+index 923afbf..4a77e64 100644
+--- a/implementation/web/wrangler.production.jsonc
++++ b/implementation/web/wrangler.production.jsonc
+@@ -12,7 +12,7 @@
+ //   verified database identity.
+ {
+   "$schema": "node_modules/wrangler/config-schema.json",
+-  "name": "nightlifez-web",
++  "name": "nightlifez-portal",
+   "account_id": "56bbee1ae042d8a991d6d8b5eddad865",
+   // OpenNext fetch handler + scheduled() for the 5-minute recovery sweep.
+   "main": "cloudflare/production-worker.ts",
+@@ -24,19 +24,23 @@
+     "directory": ".open-next/assets",
+     "binding": "ASSETS"
+   },
+-  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "nightlifez-web" }],
+-  // Same cadence as Vercel Cron: hold expiry, WhatsApp checkout sweep, stale-send recovery,
+-  // PDF pass retries. Authenticated with this Worker's CRON_SECRET.
+-  "triggers": { "crons": ["*/5 * * * *"] },
++  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "nightlifez-portal" }],
++  // Once an hour: copies paid orders, refreshes the event list. Not every 5 minutes: that would keep
++  // the database awake all month (about 180 of the 100 free hours). Pages also refresh orders on open.
++  "triggers": { "crons": ["7 * * * *"] },
+   // Workers Paid allows up to 5 minutes; keep a tight ceiling so a runaway request fails fast.
+   "limits": { "cpu_ms": 30000 },
+   "observability": { "enabled": true },
++  // The one shop: price, stock and orders live in the WhatsApp assistant's object "__shop".
++  "durable_objects": { "bindings": [{ "name": "CHAT", "class_name": "Chat", "script_name": "nightlifez-wa-ai" }] },
++  "kv_namespaces": [{ "binding": "BOT", "id": "e61a445d2093493db674447fb57b29ac" }],
+   // scripts/cf-prod/hyperdrive.mjs replaces the placeholder with the created config's ID.
+   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "HYPERDRIVE_ID_PLACEHOLDER" }],
+   // Non-secret settings. Every customer-facing automation switch is OFF here, so a plain
+   // redeploy always turns them back off; turning one on is an owner-approved --var.
+   "vars": {
+     "NIGHTLIFEZ_ENV": "production",
++    "NIGHTLIFEZ_MARKETPLACE_MODE": "true",
+     "PASS_PDF_ENABLED": "false",
+     "WHATSAPP_PASS_DELIVERY_ENABLED": "false",
+     "WHATSAPP_COMMERCE_AUTOMATION_ENABLED": "false",
+-- 
+2.43.0
+

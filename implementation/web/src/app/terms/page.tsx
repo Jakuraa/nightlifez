@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalDocument, LEGAL_CONTACT_EMAIL, type LegalSection } from "@/components/legal/LegalDocument";
 
-const TERMS_EFFECTIVE_DATE = "5 December 2026";
+const TERMS_EFFECTIVE_DATE = "27 December 2026";
 
 export const metadata: Metadata = {
   title: "Terms of Service | nightlifez",
@@ -49,18 +49,18 @@ const sections: LegalSection[] = [
   },
   {
     id: "payments",
-    title: "Payments by Direct UPI",
+    title: "Prices and payments",
     body: (
       <>
         <p>
-          Paid bookings are paid directly to the organiser&apos;s UPI ID using your own UPI app. NIGHTLIFEZ does not
-          collect, hold or process the payment and does not use a payment gateway. After paying, you submit the UPI
-          transaction reference (UTR); the organiser verifies it and your tickets are issued once the payment is verified.
+          The price you see includes the organiser&apos;s ticket price and the NIGHTLIFEZ booking fee. You pay the full
+          amount to NIGHTLIFEZ by UPI inside our WhatsApp chat. NIGHTLIFEZ keeps the booking fee and passes the ticket
+          price on to the organiser. Your pass comes in the same chat after the payment.
         </p>
         <ul>
-          <li>Submit only a genuine UTR for the exact amount shown. Each UTR can be used once per organiser.</li>
-          <li>Bookings not paid and submitted before the displayed payment window ends may expire and release their seats.</li>
-          <li>If an organiser rejects your payment reference, your booking is not confirmed. Contact the organiser or us for help.</li>
+          <li>Pay only the exact amount shown, and only in our WhatsApp chat or on our website.</li>
+          <li>A booking that is not paid within the time shown can expire, and its place is sold to somebody else.</li>
+          <li>We check payments with our bank. A pass without a real payment is not valid.</li>
         </ul>
       </>
     )
@@ -82,8 +82,8 @@ const sections: LegalSection[] = [
     body: (
       <p>
         Refunds follow the organiser&apos;s published cancellation window and our{" "}
-        <Link href="/policies/refunds">Refund and Cancellation Policy</Link>. Because payments go directly to organisers,
-        approved refunds are paid by the organiser. When a refund is approved, the related tickets and access links are
+        <Link href="/policies/refunds">Refund and Cancellation Policy</Link>. If an event is cancelled,
+        you get the full amount back, and NIGHTLIFEZ pays the refund. When a refund is approved, the related tickets and access links are
         cancelled.
       </p>
     )
@@ -93,7 +93,9 @@ const sections: LegalSection[] = [
     title: "Organisers, venues, staff and promoters",
     body: (
       <ul>
-        <li>Partners must provide accurate organisation and UPI details, verify payments honestly and only issue tickets for verified payments.</li>
+        <li>Organisers must give true details about themselves, their bank account and their events, and may sell only events they really run.</li>
+        <li>NIGHTLIFEZ settles the ticket price to the organiser&apos;s bank account the day after the sale, once the payment shows in our bank. If an event is cancelled, the organiser gives back the ticket money, and we may take it from the next settlement.</li>
+        <li>Organisers are responsible for the staff logins they create.</li>
         <li>Partners may use attendee data only to run the relevant event and must respect attendees&apos; marketing consent choices.</li>
         <li>Promoter commissions are earned only on genuine, verified bookings attributed to the promoter&apos;s link and may be reversed if a booking is refunded or found fraudulent.</li>
         <li>Access to partner and admin consoles is limited to the roles granted; do not attempt to access other organisations&apos; data.</li>
@@ -116,7 +118,7 @@ const sections: LegalSection[] = [
     body: (
       <p>
         The Service is provided on an &quot;as is&quot; and &quot;as available&quot; basis. To the extent permitted by law,
-        NIGHTLIFEZ is not liable for events run by organisers, for payments made directly to organisers, or for indirect or
+        NIGHTLIFEZ is not liable for events run by organisers, or for indirect or
         consequential losses. Nothing in these Terms limits rights you have under applicable consumer protection law.
       </p>
     )

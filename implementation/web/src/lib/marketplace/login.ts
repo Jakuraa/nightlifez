@@ -13,6 +13,16 @@ export async function loginWithWhatsAppToken(loginToken: string): Promise<{ toke
   if (!/^[A-Za-z0-9_-]{43}$/.test(loginToken)) throw new Error("This login link is not valid.");
   const wa = await requireShopBridge().redeemLogin(loginToken);
   if (!wa) throw new Error("This login link is used or older than 10 minutes. Please send LOGIN again.");
+  return openSession(wa);
+}
+/** The same on a computer: the phone number and the 6 digits from the WhatsApp chat. */
+export async function loginWithWhatsAppCode(rawPhone: string, code: string): Promise<{ token: string; admin: boolean }> {
+  let phone: string; try { phone = normalizePhoneNumber(rawPhone); } catch { throw new Error("Please type the 10-digit number you use on WhatsApp."); }
+  const wa = await requireShopBridge().redeemCode(phone.replace(/\D/g, ""), code.replace(/\D/g, ""));
+  if (!wa) throw new Error("This code is not right, or it is older than 10 minutes. Send LOGIN ORGANISER again for a new one.");
+  return openSession(wa);
+}
+async function openSession(wa: string): Promise<{ token: string; admin: boolean }> {
   const phone = normalizePhoneNumber("+" + wa.replace(/^\+/, ""));
   return tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["login:" + phone]);
