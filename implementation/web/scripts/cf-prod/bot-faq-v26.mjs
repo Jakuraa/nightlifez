@@ -16,7 +16,7 @@ export const REPLACE = [
   { from: FIRST, to: NEW_QA.map(entry).join("") + FIRST },
   { from: "one ID photo, PAN and your bank account. We check it", to: "one ID photo, PAN, your bank account and your UPI ID. We check it" },
   { from: "Send your ID and bank details once", to: "Send your ID, bank details and UPI ID once" },
-  { from: "- Approval: name, address, ID, PAN, bank account, entered in the account only.", to: "- Approval: name, address, ID, PAN, bank account and UPI ID (or tick \"I have no UPI ID\"), entered in the account only. Settlements go to the bank account or the UPI ID.\n- Events can be edited after publishing; once tickets are sold the date and place stay fixed. Sales can be paused and started again. The organiser brings the place and permissions." },
+  { from: "- Approval: name, address, ID, PAN, bank account, entered in the account only. Usually checked the same day. Events can be prepared before.", to: "- Approval: name, address, ID, PAN, bank account and UPI ID (or tick \"I have no UPI ID\"), entered in the account only. Settlements go to the bank account or the UPI ID. Usually checked the same day. Events can be prepared before.\n- Events can be edited after publishing; once tickets are sold the date and place stay fixed. Sales can be paused and started again. The organiser brings the place and permissions." },
   { from: "Never ask for bank, ID or card details in the chat.", to: "Never ask for bank, UPI, ID or card details in the chat." }
 ];
 export function patch(source) {
