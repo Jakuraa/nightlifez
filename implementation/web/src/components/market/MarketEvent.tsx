@@ -22,7 +22,7 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
   const price = next?.p ?? item?.price ?? getMinTierPrice(event.tiers), was = item?.was && item.was > price ? item.was : 0, meet = Boolean(item?.speed);
   const day = next?.d.split(",")[0] ?? item?.d ?? event.dateLabel;
   const kind = kindOf(x?.kind), missing = x?.minGuests ? Math.max(0, x.minGuests - x.going) : 0, phone = x?.phone ?? "", which = { event: undefined, class: undefined, call: "Which time?", member: "Which membership?", guide: undefined }[kind.id];
-  const facts: [string, string][] = [["When", item?.date ?? event.dateLabel], ...(x?.doors ? [["Doors", clock(x.doors)] as [string, string]] : []), ["Where", x?.online ? "Online. The link comes with your pass." : item?.place ?? address], ...(x?.pickups.length ? [["Pickup", x.pickups.map((q) => `${q.place}${q.time ? `, ${clock(q.time)}` : ""}`).join(" · ")] as [string, string]] : []), ...(x?.daily && kind.id !== "member" ? [["Entry", "Your pass works once on each day."] as [string, string]] : []), ...(x?.dress ? [["Dress", x.dress] as [string, string]] : []), ["Age", x && (x.online || kind.id !== "event") ? "For people from 21 up." : "A 21+ night. Bring your ID."], ["By", event.organizerName]];
+  const facts: [string, string][] = [["When", (x ? null : item?.date) ?? event.dateLabel], ...(x?.doors ? [["Doors", clock(x.doors)] as [string, string]] : []), ["Where", x?.online ? "Online. The link comes with your pass." : item?.place ?? address], ...(x?.pickups.length ? [["Pickup", x.pickups.map((q) => `${q.place}${q.time ? `, ${clock(q.time)}` : ""}`).join(" · ")] as [string, string]] : []), ...(x?.daily && kind.id !== "member" ? [["Entry", "Your pass works once on each day."] as [string, string]] : []), ...(x?.dress ? [["Dress", x.dress] as [string, string]] : []), ["Age", x ? (x.online ? "For people from 21 up." : "For people from 21 up. Bring your ID.") : "A 21+ night. Bring your ID."], ["By", event.organizerName]];
   const asked: [string, string][] = meet ? [
     ["Who will come?", "The places are 50-50: half for women, half for men. Every 5 minutes you sit with a new person."],
     ["Can I come alone?", "Yes, that is the best way 😊 You sit with someone from the first bell."],
@@ -63,7 +63,7 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
             <img src={event.artworkUrl ?? "/art/evt-solstice.svg"} alt="" fetchPriority="high" className="aspect-[2/1] w-full object-cover object-[50%_25%] lg:aspect-[16/9]" />
             <div className="p-5">
               <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">{event.title}</h1>
-              {meet ? <p className="mt-1 text-lg font-bold leading-snug text-[#5b3df5]">Meet someone new every 5 minutes</p> : <p className="mt-1 font-bold text-[#5b3df5]">{item?.date ?? event.dateLabel}</p>}
+              {meet ? <p className="mt-1 text-lg font-bold leading-snug text-[#5b3df5]">Meet someone new every 5 minutes</p> : <p className="mt-1 font-bold text-[#5b3df5]">{(x ? null : item?.date) ?? event.dateLabel}</p>}
               <p className="mt-2 text-[#3b4050]">{meet && next?.v ? <>📅 {day}, from 6 PM<br />📍 {next.v}, {item?.city ?? "Bengaluru"}</> : x?.online ? <>💻 Online</> : <>📍 {item?.place ?? address}</>}</p>
               <p className="mt-2 text-2xl font-extrabold tabular-nums">{was ? <s className="mr-2 text-lg font-bold text-[#5e6473]"><span className="sr-only">Later price </span>{formatInr(was)}</s> : null}{price && (item?.types?.length ?? 0) > 1 ? <span className="mr-1 text-base font-bold text-[#5e6473]">from</span> : null}{price ? formatInr(price) : (item?.types?.length ?? 0) > 1 ? "Free and paid" : "Free"}<span className="text-sm font-semibold text-[#5e6473]">{item?.unit ?? ""}</span>{was ? <span className="ml-2 inline-block rounded-lg bg-[#e3f7ec] px-2 py-1 align-middle text-sm font-bold text-[#0a7a43]">Save {formatInr(was - price)}</span> : null}</p>
               {x?.rests.length ? <p className="mt-2 text-sm font-semibold text-[#3b4050]">{x.rests.length === 1 && (item?.types?.length ?? 1) <= 1 ? `You pay ${formatInr(x.rests[0]!.now)} now and ${formatInr(x.rests[0]!.rest)} at the venue.` : "For some tickets you pay a part now and the rest at the venue."}</p> : null}
@@ -83,7 +83,7 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
         <aside className="hidden lg:block"><div className="sticky top-32 space-y-4">{book}{org}</div></aside>
       </main>
       {tags && (tags.meta || tags.google) ? <OrganiserTags tags={tags} name={event.title} price={price} by={event.organizerName} /> : null}
-      {item ? <BookBar from={(item.types?.length ?? 0) > 1} price={price} was={was || undefined} date={day} /> : null}
+      {item ? <BookBar label={x?.approve ? "Ask to join" : undefined} from={(item.types?.length ?? 0) > 1} price={price} was={was || undefined} date={x ? event.dateLabel : day} /> : null}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import type { Results as ResultsData } from "@/lib/admin/results";
 import type { Viewer } from "@/lib/admin/access";
 import type { Insights } from "@/lib/insights/service";
 import { type Filter, filterQuery, type Period } from "@/lib/insights/dims";
+import { Row } from "./analytics";
 import { FilterLine, TimePick, VisitorFilter } from "./filters";
 import { resetClientSession } from "@/lib/clientSession";
 import { day, LoginBox, rs } from "@/components/market/ui";
@@ -16,7 +17,7 @@ import { Card, Grid, ink, useData, Wait } from "./parts";
 import { Ads, Behaviour, Findings, findings, FunnelCard, rupee, TimeCard, Visitors } from "./views";
 import { OrganiserDesk } from "./leads";
 import { ContactBook, OwnerBooks } from "./accounts";
-import { Customers, Events, Money, Orders, Requests, WhatsApp, type Control, type Market, type People } from "./tools";
+import { Customers, Events, Money, Orders, OrgAds, Requests, WhatsApp, type Control, type Market, type People } from "./tools";
 import type { Overview } from "./system";
 
 const Team = dynamic(() => import("./system").then((m) => m.Team), { loading: () => <Wait state="load" reload={async () => {}} /> });
@@ -47,10 +48,10 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
   const money = useData<ResultsData>(ready && need("results") ? `/api/admin/results?period=${period}` : null, statsKey, 600_000), insta = useData<InstagramView>(ready && need("instagram") ? `/api/admin/instagram?period=${period}` : null, statsKey, 600_000);
   const people = useData<People>(ready && full && need("customers", "orders", "whatsapp") ? "/api/admin/customers" : null, undefined, 60_000);
   const ctl = useData<Control>(ready && full && can("whatsapp") && need("home", "events", "whatsapp") ? "/api/admin/control" : null, undefined, 60_000);
-  const market = useData<Market>(ready && full && can("money") && need("home", "events", "money", "organisers") ? "/api/market/admin" : null);
+  const market = useData<Market>(ready && full && can("money") && need("home", "events", "money", "organisers", "ads") ? "/api/market/admin" : null);
   const old = useData<Overview>(ready && full && need("team", "settings") ? "/api/admin/overview" : null);
   const d = ins.data, m = market.data, c = ctl.data, waitOrg = m?.organisers.filter((o) => o.details_status === "SUBMITTED" && o.status !== "SUSPENDED").length ?? 0, ask = (c?.bookings.length ?? 0) + (c?.areas.length ?? 0);
-  const badge: Partial<Record<Tab, number>> = { organisers: waitOrg + (m?.ads.filter((a) => a.status === "HELD").length ?? 0), money: m ? m.money.asks.length + m.money.payouts.filter((p) => p.status === "READY").length : 0, whatsapp: ask }, title = TABS.find((t) => t[0] === tab)![1];
+  const badge: Partial<Record<Tab, number>> = { organisers: waitOrg, ads: m?.ads.filter((a) => a.status === "HELD").length ?? 0, money: m ? m.money.asks.length + m.money.payouts.filter((p) => p.status === "READY").length : 0, whatsapp: ask }, title = TABS.find((t) => t[0] === tab)![1];
   const out = async () => { resetClientSession(); await fetch("/api/auth/signout", { method: "POST" }).catch(() => {}); location.href = "/"; };
   if (ins.state === "login" || ins.state === "closed") return <main className="mx-auto min-h-screen max-w-md px-4 pt-16"><LoginBox who={statsKey ? "This private link is closed or not complete. Ask NIGHTLIFEZ for a new one." : ins.state === "closed" ? "This account has no access yet. Ask the super admin, or log in from the owner's phone." : "Send LOGIN from the owner's phone."} /></main>;
   const link = (t: (typeof TABS)[number], phone = false) => <button key={t[0]} type="button" aria-current={tab === t[0] ? "page" : undefined} onClick={() => go(t[0])} className={phone ? `flex min-h-12 items-center gap-3 rounded-2xl border px-4 text-left font-bold ${tab === t[0] ? "border-[#5b3df5] bg-[#f5f3ff]" : "border-[#e4e6f0]"}` : `flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-bold ${tab === t[0] ? "bg-[#5b3df5] text-white" : "text-white/75 hover:bg-white/10 hover:text-white"}`}><Icon d={t[2]} />{t[1]}{badge[t[0]] ? <span className="ml-auto rounded-full bg-[#e0662f] px-2 text-xs leading-5 text-white">{badge[t[0]]}</span> : null}</button>;
@@ -59,12 +60,13 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
     <div className="min-h-screen bg-[#f6f7fb] text-[#111319] lg:pl-56">
       <style dangerouslySetInnerHTML={{ __html: "[data-testid=site-footer]{display:none!important}body>div.flex-1{padding-bottom:0!important}" }} />
       <aside className="fixed inset-y-0 left-0 z-50 hidden w-56 flex-col gap-1 overflow-y-auto bg-[#111319] p-3 lg:flex"><a href="/" className="mb-3 flex items-center gap-2.5 px-2 pt-2 text-white"><img src="/brand/nightlifez-globe.png" alt="" className="size-8 rounded-lg" /><span><b className="block leading-tight">NIGHTLIFEZ</b><span className="text-xs text-white/60">{who?.kind === "investor" ? "Investor view" : who?.kind === "team" ? "Team view" : statsKey ? "Numbers" : who?.kind === "staff" ? "Team" : "Super admin"}</span></span></a><nav aria-label="Admin" className="space-y-0.5">{tabs.map((t) => link(t))}</nav>{full ? <button type="button" onClick={() => void out()} className="mt-auto min-h-11 rounded-xl px-3 text-left text-sm font-bold text-white/60 hover:text-white">Log out</button> : null}</aside>
-      <header className="sticky top-0 z-40 border-b border-[#e4e6f0] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 lg:px-6"><h1 className="text-lg font-extrabold tracking-tight">{title}</h1><span className={`text-xs ${ink}`} role="status">{d ? <><b className={d.online ? "text-[#0a7a43]" : ""}>● {num(d.online)} online</b><span className="hidden sm:inline"> · {day(d.updated)}</span></> : ""}</span>{TIMED.includes(tab) ? <div className="flex w-full flex-wrap gap-1.5 sm:ml-auto sm:w-auto"><TimePick value={period} set={setPeriod} />{tab === "behaviour" || tab === "events" ? <VisitorFilter filter={filter} set={setFilter} options={d?.options} /> : null}</div> : null}</div></header>
+      <header className="sticky top-0 z-40 border-b border-[#e4e6f0] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 lg:px-6"><h1 className="text-lg font-extrabold tracking-tight">{title}</h1><span className={`text-xs ${ink}`} role="status">{d ? <><b className={d.online ? "text-[#0a7a43]" : ""}>● {num(d.online)} online</b><span className="hidden sm:inline"> · {day(d.updated)}</span></> : ""}</span>{TIMED.includes(tab) ? <div className="flex w-full flex-wrap gap-1.5 sm:ml-auto sm:w-auto"><Row><TimePick value={period} set={setPeriod} /></Row>{tab === "behaviour" || tab === "events" ? <VisitorFilter filter={filter} set={setFilter} options={d?.options} /> : null}</div> : null}</div></header>
 
       <main className="mx-auto max-w-6xl px-3 pb-28 pt-4 sm:px-4 lg:px-6 lg:pb-12">
         {!d ? <Wait state={ins.state} reload={ins.reload} /> : (<div className={ins.data?.period === period ? "" : "opacity-50"}><p className={`mb-3 px-1 text-sm ${ink}`}>{HELP[tab]}</p>{tab === "behaviour" || tab === "events" ? <div className="mb-3"><FilterLine filter={filter} set={setFilter} /></div> : null}
           {tab === "home" ? <Home d={d} ads={ads.data} c={c} m={m} go={(t) => { if (tabs.some((x) => x[0] === t)) go(t); }} statsKey={statsKey} people={who?.kind !== "investor"} reload={async () => { await ctl.reload(); }} /> : null}
           {tab === "behaviour" ? <Behaviour d={d} statsKey={statsKey} people={who?.kind !== "investor"} filter={filter} set={setFilter} /> : null}
+          {tab === "ads" && m && !statsKey ? <div className="mb-4"><OrgAds d={m} reload={market.reload} /></div> : null}
           {tab === "ads" ? (ads.data ? <Ads a={ads.data} d={d} /> : <Wait state={ads.state} reload={ads.reload} />) : null}
           {tab === "results" ? (money.data ? <Results r={money.data} d={d} edit={Boolean(boss)} reload={money.reload} /> : <Wait state={money.state} reload={money.reload} />) : null}
           {tab === "instagram" ? (insta.data ? <Instagram g={insta.data} /> : <Wait state={insta.state} reload={insta.reload} />) : null}
@@ -88,7 +90,7 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
 
 function Home({ d, ads, c, m, go, statsKey, people, reload }: { people: boolean; d: Insights; ads: AdsView | null; c: Control | null; m: Market | null; go: (t: string) => void; statsKey?: string; reload: () => Promise<void> }) {
   const s = d.steps, b = d.before, sales = d.events.reduce((a, e) => a + e.sales, 0), sold = d.events.reduce((a, e) => a + e.paid, 0), wait = m?.organisers.filter((o) => o.details_status === "SUBMITTED" && o.status !== "SUSPENDED").length ?? 0, check = m?.money.orders.filter((o) => o.stage === "CHECKING").length ?? 0, refund = m?.money.orders.filter((o) => o.stage === "REFUND DUE").length ?? 0, failed = c?.days.at(-1)?.failed ?? 0, asks = (c?.bookings.length ?? 0) + (c?.areas.length ?? 0);
-  const todo = ([[wait, wait === 1 ? "organiser waits for approval" : "organisers wait for approval", "organisers"], [m?.ads.filter((x) => x.status === "HELD").length ?? 0, "paid ads of organisers to approve", "organisers"], [check, `paid ${check === 1 ? "order" : "orders"} to check with your bank`, "money"], [refund, refund === 1 ? "buyer waits for a refund" : "buyers wait for a refund", "money"], [failed, `WhatsApp ${failed === 1 ? "message" : "messages"} failed today`, "whatsapp"]] as const).filter(([n]) => n);
+  const todo = ([[wait, wait === 1 ? "organiser waits for approval" : "organisers wait for approval", "organisers"], [m?.ads.filter((x) => x.status === "HELD").length ?? 0, m?.ads.filter((x) => x.status === "HELD").length === 1 ? "paid ad of an organiser to approve" : "paid ads of organisers to approve", "ads"], [check, `paid ${check === 1 ? "order" : "orders"} to check with your bank`, "money"], [refund, refund === 1 ? "buyer waits for a refund" : "buyers wait for a refund", "money"], [failed, `WhatsApp ${failed === 1 ? "message" : "messages"} failed today`, "whatsapp"]] as const).filter(([n]) => n);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

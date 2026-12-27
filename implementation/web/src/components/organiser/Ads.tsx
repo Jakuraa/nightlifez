@@ -17,7 +17,7 @@ const META = "utm_source=meta&utm_campaign={{campaign.name}}&utm_content={{ad.na
 
 /** Three simple parts: what brings buyers, let us run an ad, measure your own ads. Nothing has to be made by hand first. */
 export function Ads({ d, o, org, openId }: TabProps & { openId: string }) {
-  const { data, state, reload } = useData<AdsData>(api(org, "view=ads"), undefined, 120_000), onSale = (d.events ?? []).filter((e) => !e.over && e.status === "PUBLISHED"), live = (d.events ?? []).filter((e) => !e.over && e.status !== "CANCELLED");
+  const { data, state, reload } = useData<AdsData>(api(org, "view=ads"), undefined, 120_000), onSale = (d.events ?? []).filter((e) => !e.over && e.status === "PUBLISHED").sort((a, b) => a.starts.localeCompare(b.starts)), live = (d.events ?? []).filter((e) => !e.over && e.status !== "CANCELLED");
   const [part, setPart] = useState<Part>(openId ? "run" : "results");
   if (!data) return <Wait state={state} reload={reload} />;
   return (

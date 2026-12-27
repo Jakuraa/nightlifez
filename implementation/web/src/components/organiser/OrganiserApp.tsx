@@ -15,8 +15,7 @@ import { API, api, ROLE, type Home } from "./types";
 const Door = dynamic(() => import("./Door").then((m) => m.Door), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Numbers = dynamic(() => import("./Numbers").then((m) => m.NumbersTab), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Ads = dynamic(() => import("./Ads").then((m) => m.Ads), { loading: () => <Wait state="load" reload={async () => {}} /> });
-const load = { loading: () => <Wait state="load" reload={async () => {}} /> };
-const Help = dynamic(() => import("./Help").then((m) => m.Help), load), SettingsTab = dynamic(() => import("./Settings").then((m) => m.SettingsTab), load);
+const Help = dynamic(() => import("./Help").then((m) => m.Help), { loading: () => <Wait state="load" reload={async () => {}} /> }), SettingsTab = dynamic(() => import("./Settings").then((m) => m.SettingsTab), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Team = dynamic(() => import("./Team").then((m) => m.Team), { loading: () => <Wait state="load" reload={async () => {}} /> });
 
 export type Tab = "home" | "events" | "door" | "numbers" | "ads" | "money" | "team" | "account" | "help";

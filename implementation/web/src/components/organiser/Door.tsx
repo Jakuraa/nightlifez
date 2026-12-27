@@ -13,7 +13,7 @@ import { api } from "./types";
 const time = (s: string) => new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(s));
 
 export function Door({ d, o, org, openId }: TabProps & { openId: string }) {
-  const list = useMemo(() => (d.events ?? []).filter((e) => e.status !== "DRAFT" && e.status !== "CANCELLED").sort((a, b) => Number(a.over) - Number(b.over) || (a.over ? b.starts.localeCompare(a.starts) : a.starts.localeCompare(b.starts))), [d.events]);
+  const list = useMemo(() => (d.events ?? []).filter((e) => e.status !== "DRAFT" && e.status !== "CANCELLED").sort((a, b) => Number(a.over) - Number(b.over) || Number(["member", "guide"].includes(a.extras.kind)) - Number(["member", "guide"].includes(b.extras.kind)) || (a.over ? b.starts.localeCompare(a.starts) : a.starts.localeCompare(b.starts))), [d.events]);
   const [id, setId] = useState(openId || list[0]?.id || ""), [q, setQ] = useState(""), [only, setOnly] = useState<"all" | "out" | "in">("all"), [bus, setBus] = useState(""), [kind, setKind] = useState(""), [scan, setScan] = useState(false), [add, setAdd] = useState(false), [at, setAt] = useState<Guest | null>(null), [last, setLast] = useState<CheckResult | null>(null), [n, setN] = useState(40);
   useEffect(() => { if (openId) setId(openId); }, [openId]);
   const v = useData<DoorView>(id ? api(org, `view=door&fresh=1&event=${id}`) : null, undefined, 20_000), x = v.data;

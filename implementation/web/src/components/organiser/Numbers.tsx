@@ -5,7 +5,7 @@ import { rs } from "@/components/market/ui";
 import { Bars, C, Donut, Heat, Lines, num, pct, Tile } from "@/components/admin/charts";
 import type { Sales } from "@/lib/insights/sales";
 import { Card, Chip, Grid, List, Pick, useData, Wait } from "@/components/admin/parts";
-import { AudienceReport, BehaviourReport, ExploreReport, LiveReport, OverviewReport, ReturnReport, SourcesReport } from "@/components/admin/analytics";
+import { Row, AudienceReport, BehaviourReport, ExploreReport, LiveReport, OverviewReport, ReturnReport, SourcesReport } from "@/components/admin/analytics";
 import { FilterLine, TimePick, VisitorFilter } from "@/components/admin/filters";
 import { findings, Findings } from "@/components/admin/views";
 import { type Dim, type Filter, filterQuery, type Period } from "@/lib/insights/dims";
@@ -28,9 +28,9 @@ export function NumbersTab({ d: home, org, go, openId }: TabProps & { openId: st
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><Pick<Part> label="Part" value={part} set={setPart} items={[["sales", "Sales"], ["future", "Forecast"], ["visitors", "Visitors"]]} /><select aria-label="Event" value={event} onChange={(e) => setEvent(e.target.value)} className="min-h-11 max-w-full rounded-xl border border-[#d5d8e6] bg-white px-3 text-base font-semibold sm:max-w-72"><option value="">All my events</option>{events.map((e) => <option key={e.id} value={e.id}>{e.title}, {e.when}</option>)}</select></div>
-      {part === "future" ? <p className="text-sm text-[#5e6473]">Coming events only.</p> : part === "sales" ? <Pick label="Time" value={days} set={setDays} items={[["7", "7 days"], ["30", "30 days"], ["90", "90 days"]]} /> : <><div className="flex flex-wrap items-center gap-1.5"><TimePick value={period} set={setPeriod} /><VisitorFilter filter={filter} set={setFilter} options={d?.options} hide={hide} /></div><FilterLine filter={filter} set={setFilter} hide={hide} /></>}
+      {part === "future" ? <p className="text-sm text-[#5e6473]">Coming events only.</p> : part === "sales" ? <Pick label="Time" value={days} set={setDays} items={[["7", "7 days"], ["30", "30 days"], ["90", "90 days"]]} /> : <><div className="flex flex-wrap items-center gap-1.5"><Row><TimePick value={period} set={setPeriod} /></Row><VisitorFilter filter={filter} set={setFilter} options={d?.options} hide={hide} /></div><FilterLine filter={filter} set={setFilter} hide={hide} /></>}
       {money ? <SalesView org={org} event={event} days={days} future={part === "future"} go={go} /> : !d || !props ? <Wait state={state} reload={reload} /> : !d.steps.visitors && !cut && !d.customers.buyers ? <Card title="No visitors in this time"><p className="text-[#5e6473]">Share your event link. Everybody who opens it shows here within a minute.</p><button type="button" onClick={() => go("events")} className="mt-4 min-h-12 rounded-full bg-[#5b3df5] px-6 font-bold text-white">Share my event</button></Card> : (<div className={`space-y-4 ${old ? "opacity-50" : ""}`}>
-        <Pick<View> label="Report" value={view} set={setView} items={VIEWS} />
+        <Row><Pick<View> label="Report" value={view} set={setView} items={VIEWS} /></Row>
         {view === "all" ? <><OverviewReport {...props} /><Card title="What the numbers say"><Findings list={findings(d).map((f) => (f.tab === "customers" ? { ...f, tip: "Remind your people: the payment and the pass are in their WhatsApp chat." } : f))} go={(t: string) => (t === "ads" ? go("ads") : setView("how"))} /></Card></> : null}
         {view === "live" ? <LiveReport d={d} /> : null}
         {view === "from" ? <SourcesReport {...props} /> : null}

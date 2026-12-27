@@ -19,7 +19,7 @@ const METRIC: Record<Metric, string> = { visitors: "Visitors", views: "Pages see
 export function OverviewReport({ d, filter, set, hide = [] }: ReportProps) {
   const [m, setM] = useState<Metric>("visitors"), s = d.steps, b = d.before, sales = d.timeline.reduce((a, t) => a + t.sales, 0), orders = d.timeline.reduce((a, t) => a + t.paid, 0), to = (k: Dim) => (hide.includes(k) ? undefined : (name: string) => set({ ...filter, [k]: name }));
   const line = { visitors: d.timeline.map((t) => t.visitors), views: d.timeline.map((t) => t.views), form: d.timeline.map((t) => t.booked), paid: d.timeline.map((t) => t.paid), sales: d.timeline.map((t) => t.sales) }[m], was = m === "visitors" && d.timeline.some((t) => t.was) ? d.timeline.map((t) => t.was ?? 0) : null;
-  const tile = (k: Metric, value: string, now?: number, then?: number, sub?: string) => <div className={`rounded-2xl ${m === k ? "ring-2 ring-[#5b3df5]" : ""}`}><Tile label={METRIC[k]} value={value} now={b ? now : undefined} then={b ? then : undefined} vs={b?.label} sub={sub} onClick={() => setM(k)} /></div>;
+  const tile = (k: Metric, value: string, now?: number, then?: number, sub?: string) => <div className={`grid rounded-2xl [&>*]:w-full ${m === k ? "ring-2 ring-[#5b3df5]" : ""}`}><Tile label={METRIC[k]} value={value} now={b ? now : undefined} then={b ? then : undefined} vs={b?.label} sub={sub} onClick={() => setM(k)} /></div>;
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{tile("visitors", num(s.visitors), s.visitors, b?.steps.visitors)}{tile("views", num(d.views), undefined, undefined, s.visitors ? `${(d.views / s.visitors).toFixed(1)} for each visitor` : undefined)}{tile("form", num(s.form), s.form, b?.steps.form)}{tile("paid", num(orders), undefined, undefined, `${pct(orders, s.visitors)} of visitors`)}{tile("sales", rs(sales))}</div>
@@ -103,6 +103,8 @@ export function BehaviourReport({ d, filter }: ReportProps) {
 
 export const ReturnReport = ({ d }: { d: Insights }) => <div className="space-y-4"><Card title="Who comes back" note="Of the people who came for the first time on a day, how many opened the site again on the days after."><Cohort rows={d.cohort} /></Card><Grid><Card title="New or back"><Donut label="Visitors" parts={parts(d.dims.who)} /></Card><Card title="Do they buy?"><GroupTable rows={d.dims.who} name="Visitors" /></Card></Grid></div>;
 
+/** On a phone the choices stay in one row that slides, so the numbers start higher. */
+export const Row = ({ children }: { children: React.ReactNode }) => <div className="-mx-4 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:overflow-visible sm:px-0 max-sm:[&_[role=group]]:w-max max-sm:[&_[role=group]]:flex-nowrap max-sm:[&_button]:shrink-0 max-sm:[&_button]:whitespace-nowrap">{children}</div>;
 type Shape = "bars" | "pie" | "columns" | "table";
 /** Put your own report together: what to compare, which number, which picture. */
 export function ExploreReport({ d, filter, set, hide = [] }: ReportProps) {

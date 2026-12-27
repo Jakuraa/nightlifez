@@ -7,7 +7,7 @@ import type { Story } from "@/lib/insights/story";
 import type { AdsView, AdRow, PayRow, Way } from "@/lib/admin/ads";
 import { day, rs } from "@/components/market/ui";
 import { Bars, C, Funnel, Lines, num, pct, Split, Tile } from "./charts";
-import { AudienceReport, BehaviourReport, ExploreReport, LiveReport, OverviewReport, ReturnReport, SourcesReport } from "./analytics";
+import { Row, AudienceReport, BehaviourReport, ExploreReport, LiveReport, OverviewReport, ReturnReport, SourcesReport } from "./analytics";
 import { Card, Chip, Grid, ink, List, Panel, Pick, useData, Wait } from "./parts";
 
 export type Go = (tab: string) => void;
@@ -72,7 +72,7 @@ export function Behaviour({ d, statsKey, people = true, filter, set }: { d: Insi
   const [sub, setSub] = useState<Sub>("all"), b = d.behaviour, props = { d, filter, set };
   return (
     <div className="space-y-4">
-      <Pick<Sub> label="Report" value={sub} set={setSub} items={[["all", "Overview"], ["live", "Right now"], ["from", "Sources"], ["who", "Audience"], ["how", "Behaviour"], ["pages", "Pages"], ["back", "Coming back"], ["own", "Explore"], ...(people ? [["people", "Each visitor"] as const] : []), ["speed", "Speed"]]} />
+      <Row><Pick<Sub> label="Report" value={sub} set={setSub} items={[["all", "Overview"], ["live", "Right now"], ["from", "Sources"], ["who", "Audience"], ["how", "Behaviour"], ["pages", "Pages"], ["back", "Coming back"], ["own", "Explore"], ...(people ? [["people", "Each visitor"] as const] : []), ["speed", "Speed"]]} /></Row>
       {sub === "all" ? <OverviewReport {...props} /> : sub === "live" ? <LiveReport d={d} /> : sub === "from" ? <SourcesReport {...props} /> : sub === "who" ? <AudienceReport {...props} /> : sub === "how" ? <><BehaviourReport {...props} /><Few n={d.steps.visitors} need={30} what="visitors" /></> : sub === "back" ? <ReturnReport d={d} /> : sub === "own" ? <ExploreReport {...props} /> : null}
       {sub === "pages" ? <Grid>
         <Card title="First page" note="Where visitors land, and what happens there." wide><List rows={b.landing} id={(p) => p.path} step={6} empty="No visitors yet." first={2} cols={[{ name: "Page", main: true, get: (p) => p.name }, { name: "Visitors", get: (p) => num(p.visitors), sort: (p) => p.visitors }, { name: "Left at once", get: (p) => share(p.quick), sort: (p) => p.quick ?? 0 }, { name: "Tapped Book", get: (p) => num(p.booked), sort: (p) => p.booked }, { name: "Book rate", get: (p) => pct(p.booked, p.visitors), sort: (p) => p.booked / p.visitors }]} /></Card>

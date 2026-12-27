@@ -105,7 +105,7 @@ export async function runAds(force: string | null = null): Promise<number> {
     if (hold) {
       const h = await pool.query("UPDATE organiser_ads SET status = 'HELD', note = $2 WHERE id = $1 AND status <> 'HELD'", [a.id, hold]);
       // the owner hears it once, in his own chat
-      if (h.rowCount) await callBot("__asks", "toOwner", `📣 A paid ad waits for your yes.\n\n${a.title}, budget ${rs(a.paid_inr)}\n${x.brief?.headline ?? ""}\n\nRead it and tap Approve: https://nightlifez.com/admin#organisers`).catch((e) => console.warn("[ads] owner note", e instanceof Error ? e.message : e));
+      if (h.rowCount) await callBot("__asks", "toOwner", `📣 A paid ad waits for your yes.\n\n${a.title}, budget ${rs(a.paid_inr)}\n${x.brief?.headline ?? ""}\n\nRead it and tap Approve: https://nightlifez.com/admin#ads`).catch((e) => console.warn("[ads] owner note", e instanceof Error ? e.message : e));
       continue;
     }
     // one runner at a time: the row is taken before Meta is asked
