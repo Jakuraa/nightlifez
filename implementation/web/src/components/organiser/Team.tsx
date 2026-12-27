@@ -13,7 +13,7 @@ export function Team({ org, o }: TabProps) {
   const { data, state, reload } = useData<TeamData>(api(org, "view=team")), [f, setF] = useState(empty), [at, setAt] = useState<TeamData["team"][number] | null>(null);
   if (!data) return <Wait state={state} reload={reload} />;
   const roles = (value: TeamRole, set: (r: TeamRole) => void) => <fieldset><legend className="text-sm font-bold">What do they do?</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">{ROLES.map((r) => <button key={r} type="button" aria-pressed={value === r} onClick={() => set(r)} className={`rounded-2xl border p-3 text-left ${value === r ? "border-[#5b3df5] bg-[#f1eeff]" : "border-[#d5d8e6] bg-white"}`}><b className="block">{ROLE[r][0]}</b><span className="text-sm text-[#5e6473]">{ROLE[r][1]}</span></button>)}</div></fieldset>;
-  const invite = `You are in the team of ${o.name} on NIGHTLIFEZ.\n\n1. Send LOGIN ORGANISER on WhatsApp to +91 93604 03302 from this number\n2. Open the link you get\n\nOn a computer: https://partner.nightlifez.com`;
+  const invite = `You are in the team of ${o.name} on NIGHTLIFEZ.\n\n1. Open https://partner.nightlifez.com\n2. Type this WhatsApp number\n3. Type the 6-digit code you get on WhatsApp`;
   return (
     <div className="space-y-4">
       <Card title="Add somebody" note="They log in with their own WhatsApp number and see only their part. Bank details, settlements and cancelling stay with you.">

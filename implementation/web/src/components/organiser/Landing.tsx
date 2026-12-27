@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { bookingFee } from "@/lib/marketplace/fee";
 import { rs } from "@/components/market/ui";
-import { Login, ORGANISER_LOGIN } from "./Login";
+import { Login } from "./Login";
 
 const WHAT: [string, string, string][] = [
   ["Tickets and phases", "Early bird, phase 2, couple, VIP, free. Each opens and closes by itself, at the time or number you set.", "M4 7h16v4a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 7v11"],
@@ -11,9 +11,10 @@ const WHAT: [string, string, string][] = [
   ["Your team", "Door staff, marketing and accounts get their own login and see only their part.", "M9 11a4 4 0 100-8 4 4 0 000 8zm-7 9c0-4 3-6 7-6s7 2 7 6m1-9a3 3 0 100-6m5 15c0-3-2-5-4-5.500"],
   ["Analytics and forecast", "Sales by day and hour, who buys, where they stop, and how many tickets you will likely sell.", "M4 20V10m6 10V4m6 16v-7m4 7H2"],
   ["Ads that run by themselves", "Choose a budget, we make and run the Instagram ad. Your own Meta and Google ads are found and counted without any set-up.", "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3"],
+  ["Accounts built in", "Every sale, refund, ad and settlement with its balance. Add your costs and see the profit of each event.", "M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"],
   ["Money on request", "Tap “Request my money” from the day after the sale. Every sale and settlement with its bank reference.", "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8"]
 ];
-const STEPS: [string, string][] = [["Log in with WhatsApp", "Type your brand name. That's all to begin."], ["Add your event", "Photo, place, time and tickets. About 3 minutes."], ["Send your details once", "ID and bank account. We check every organiser, usually the same day."], ["Share your link", "Your people pay by UPI in WhatsApp and get the pass there."]];
+const STEPS: [string, string][] = [["Log in with a WhatsApp code", "Type your brand name. That's all to begin."], ["Add your event", "Photo, place, time and tickets. About 3 minutes."], ["Send your details once", "ID and bank account. We check every organiser, usually the same day."], ["Share your link", "Your people pay by UPI in WhatsApp and get the pass there."]];
 const ASK: [string, string][] = [
   ["What does it cost me?", "Nothing. The buyer pays a 10% booking fee on top of your ticket. You get your full ticket price."],
   ["When do I get my money?", "From the day after the sale you tap “Request my money”. We check it with our bank and send it; it usually arrives 2 to 3 hours after that. You don't wait until your event is over."],
@@ -23,6 +24,8 @@ const ASK: [string, string][] = [
   ["Can I give free tickets?", "Yes. Free tickets have no fee for you or your guests. The pass comes at once on WhatsApp."],
   ["Which events can I sell?", "Real events in India for people aged 21 and above: club nights, parties, live music, comedy, meetups, games, trips and workshops."]
 ];
+const POINTS = ["No setup fee, no monthly fee", "You keep 100% of your ticket price", "Tickets, door, team and accounts", "Works on your phone"];
+const Point = ({ x }: { x: string }) => <li className="flex items-center gap-2.5"><span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-[#7ef0b0] text-sm font-black text-[#0b3d22]">✓</span>{x}</li>;
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 
 export function Landing() {
@@ -34,13 +37,14 @@ export function Landing() {
       <section className="bg-[#150f33] text-white">
         <div className="mx-auto max-w-6xl px-4 pb-10 pt-5 sm:px-6 lg:pb-16">
           <header className="flex items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><span className="font-extrabold tracking-tight">NIGHTLIFEZ <span className="font-medium text-white/70">for organisers</span></span></header>
-          <div className="mt-8 grid items-start gap-8 lg:mt-14 lg:grid-cols-[1.15fr_1fr] lg:gap-14">
+          <div className="mt-6 grid items-start gap-6 lg:mt-14 lg:grid-cols-[1.15fr_1fr] lg:gap-14">
             <div>
-              <h1 className="text-balance text-[2.5rem] font-extrabold leading-[1.02] tracking-tight sm:text-6xl">Sell today. Your money comes tomorrow.</h1>
-              <p className="mt-4 max-w-xl text-lg text-white/80">List your event free. Your buyers pay by UPI in WhatsApp. Ask for your full ticket price the day after the sale.</p>
-              <ul className="mt-6 grid gap-2.5 font-semibold sm:grid-cols-2">{["No setup fee, no monthly fee", "You keep 100% of your ticket price", "Tickets, door and team in one place", "Works on your phone"].map((x) => <li key={x} className="flex items-center gap-2.5"><span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-[#7ef0b0] text-sm font-black text-[#0b3d22]">✓</span>{x}</li>)}</ul>
+              <h1 className="text-balance text-[2.1rem] font-extrabold leading-[1.05] tracking-tight sm:text-6xl">Sell today. Ask for your money tomorrow.</h1>
+              <p className="mt-3 max-w-xl text-white/80 sm:text-lg">List your event free. Buyers pay by UPI in WhatsApp. You keep your full ticket price.</p>
+              <ul className="mt-6 hidden gap-2.5 font-semibold lg:grid lg:grid-cols-2">{POINTS.map((x) => <Point key={x} x={x} />)}</ul>
             </div>
             <div id="start" className="scroll-mt-6"><Login /></div>
+            <ul className="grid gap-2.5 font-semibold sm:grid-cols-2 lg:hidden">{POINTS.map((x) => <Point key={x} x={x} />)}</ul>
           </div>
         </div>
       </section>
@@ -72,7 +76,7 @@ export function Landing() {
         <div className="mt-4 divide-y divide-[#e4e6f0] rounded-3xl border border-[#e4e6f0] bg-white px-5">{ASK.map(([q, a]) => <details key={q} className="group"><summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-2 font-bold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-[#5b3df5] transition-transform group-open:rotate-45">+</span></summary><p className="pb-4 text-[#3b4050]">{a}</p></details>)}</div>
         <p className="mt-6 text-sm text-[#5e6473]"><a className="underline" href="https://nightlifez.com/how-it-works#organisers">How it works</a> · <a className="underline" href="https://nightlifez.com/organiser-terms">Terms for organisers</a> · <a className="underline" href="https://nightlifez.com/privacy">Privacy</a> · <a className="underline" href="mailto:contact@nightlifez.com">contact@nightlifez.com</a> · <a className="underline" href="https://nightlifez.com">nightlifez.com</a></p>
       </section>
-      <div inert={!bar} className={`fixed inset-x-0 bottom-0 z-30 border-t border-[#e4e6f0] bg-white p-3 transition-transform nlz-safe-bottom lg:hidden ${bar ? "" : "translate-y-full"}`}><a href={ORGANISER_LOGIN} className="flex min-h-12 items-center justify-center rounded-full bg-[#147a41] font-bold text-white">Start free on WhatsApp</a></div>
+      <div inert={!bar} className={`fixed inset-x-0 bottom-0 z-30 border-t border-[#e4e6f0] bg-white p-3 transition-transform nlz-safe-bottom lg:hidden ${bar ? "" : "translate-y-full"}`}><a href="#start" className="flex min-h-12 items-center justify-center rounded-full bg-[#5b3df5] font-bold text-white">Start free</a></div>
     </main>
   );
 }

@@ -10,8 +10,11 @@ import { Share } from "./Share";
 import { api, eventUrl, stateOf, tierState, type Ev } from "./types";
 
 export function Events({ d, o, org, reload, go, openId }: TabProps & { openId: string }) {
-  const [f, setF] = useState<Form | null>(null), [show, setShow] = useState<"coming" | "past">("coming"), [codes, setCodes] = useState<Ev | null>(null), all = d.events ?? [], owner = o.role === "OWNER", ok = o.status === "APPROVED";
+  const [f, put] = useState<Form | null>(null), [show, setShow] = useState<"coming" | "past">("coming"), [codes, setCodes] = useState<Ev | null>(null), all = d.events ?? [], owner = o.role === "OWNER", ok = o.status === "APPROVED";
   const list = all.filter((e) => (show === "past") === (e.over || e.status === "CANCELLED")).sort((a, b) => (show === "past" ? b.starts.localeCompare(a.starts) : a.starts.localeCompare(b.starts)));
+  // the Back key of the phone closes the form, it does not leave the page
+  const setF = (x: Form | null) => { if (x) { history.pushState({ nlzForm: 1 }, ""); put(x); } else if ((history.state as { nlzForm?: number } | null)?.nlzForm) history.back(); else put(null); };
+  useEffect(() => { const back = () => put(null); addEventListener("popstate", back); return () => removeEventListener("popstate", back); }, []);
   useEffect(() => { const e = all.find((x) => x.id === openId); if (e) setF(toForm(e, false)); }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (f) return <EventForm key={f.id || "new"} first={f} d={d} ok={ok} org={org} close={() => { setF(null); window.scrollTo(0, 0); }} saved={async () => { await reload(); setF(null); setShow("coming"); window.scrollTo(0, 0); }} />;
   return (

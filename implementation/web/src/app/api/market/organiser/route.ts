@@ -5,11 +5,12 @@ import { buyersHost } from "@/lib/marketplace/bridge";
 import { addGuest, checkIn, getDoor, removeGuest, undoCheckIn } from "@/lib/marketplace/door";
 import { getSales } from "@/lib/insights/sales";
 import { listAds, orderAd, stopAd } from "@/lib/marketplace/adrun";
+import { asRange, COSTS, getAccounts, getSettlement, INCOMES, removeEntry, saveEntry } from "@/lib/marketplace/accounts";
 import { TERMS_VERSION } from "@/lib/marketplace/config";
 import { cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listCodes, listOrganiserEvents, pauseOrganiserEvent, removeCode, saveCode, saveOrganiserEvent } from "@/lib/marketplace/events";
 import { CHANNELS, customerSummary, getTags, linkNames, listSources, makeLink, removeLink, saveTags, setSpend } from "@/lib/marketplace/links";
 import { askForMoney, getStatement, organiserBalance, syncPaidOrders } from "@/lib/marketplace/orders";
-import { db, saveFile, submitVerification, type Actor } from "@/lib/marketplace/organisers";
+import { checkBrandName, db, saveContact, saveFile, submitVerification, type Actor } from "@/lib/marketplace/organisers";
 import { listTeam, markSeen, pickSeat, removeMember, saveMember, seatsOf, teamHistory, type Power, type Seat } from "@/lib/marketplace/team";
 import { createOrganization } from "@/lib/operationsStore";
 import { invalidatePublicCatalog } from "@/lib/publicCatalog";
@@ -57,6 +58,8 @@ export async function GET(request: Request) {
       return ok({ ...d, visitors: d.visitors.slice(0, 60).map((r) => ({ ...r, id: "", name: "" })), notes: [], customers });
     }
     if (view === "sales") { const x = need(seat, "insights"), n = Number(q.get("days")); await sync(); return ok(await getSales(x.orgId, q.get("event") || null, [7, 30, 90].includes(n) ? n : 30)); }
+    if (view === "accounts") { const x = need(seat, "money"), r = asRange(q.get("from"), q.get("to")); await sync(); return ok({ ...(await getAccounts(x.orgId, r.from, r.to)), costKinds: COSTS, incomeKinds: INCOMES }); }
+    if (view === "settlement") { const x = need(seat, "money"), r = await getSettlement(x.orgId, q.get("id") ?? ""); return r ? ok(r) : fail("Settlement not found.", 404); }
     if (view === "codes") { const x = need(seat, "events"); return ok({ codes: await listCodes(x.orgId, q.get("event") ?? "") }); }
     if (view === "ads") { const x = need(seat, "ads"); await sync(); const [sources, tags, ads, b] = await Promise.all([listSources(x.orgId, host), getTags(x.orgId), listAds(x.orgId), organiserBalance(x.orgId)]); return ok({ sources, tags, ads: ads.map(({ organiser: _o, ...a }) => { void _o; return a; }), fromSales: x.powers.includes("money") ? b.sure : 0 }); }
     if (view === "team") { const x = need(seat, "owner"); const [team, history] = await Promise.all([listTeam(x.orgId), teamHistory(x.orgId)]); return ok({ team, history }); }
@@ -83,12 +86,16 @@ export async function POST(request: Request) {
       if (seats.some((x) => x.role === "OWNER")) return fail("You already have an organiser account.");
       const name = String(b.name ?? "").trim();
       if (name.length < 3 || name.length > 60) return fail("Please type your brand name.");
+      await checkBrandName(name);
       const o = await createOrganization({ name, legalName: name, contactEmail: s.user.email ?? `${s.user.id}@organiser.nightlifez.com`, citySlug: "bengaluru" }, actor);
       return ok({ ok: true, id: o.id });
     }
     const who = async (x: Seat) => ({ ...actor, name: x.role === "OWNER" ? "Owner" : (await listTeam(x.orgId)).find((t) => t.phone === s.user!.phone)?.name ?? "Team" });
     switch (b.action) {
       case "verify": return ok(await submitVerification(need(seat, "owner").orgId, b.details, actor));
+      case "contact": await saveContact(need(seat, "owner").orgId, (b.details ?? {}) as Record<string, unknown>, actor); return ok({ ok: true });
+      case "book": await saveEntry(need(seat, "money").orgId, b, actor); return ok({ ok: true });
+      case "bookOff": await removeEntry(need(seat, "money").orgId, String(b.id ?? ""), actor); return ok({ ok: true });
       case "event": { const r = await saveOrganiserEvent(need(seat, "events").orgId, b.event, actor); invalidatePublicCatalog(); return ok(r); }
       case "pause": { const r = await pauseOrganiserEvent(need(seat, "events").orgId, String(b.id ?? ""), b.on === true, actor); invalidatePublicCatalog(); return ok(r); }
       // a cancelled event costs money, so only the owner can do it

@@ -4,7 +4,10 @@ import { getSessionFromRequest } from "@/lib/authStore";
 import { publishOrganiserEvents, cancelOrganiserEvent } from "@/lib/marketplace/events";
 import { listAds, runAds, saveSetting, setting, stopAd } from "@/lib/marketplace/adrun";
 import { callBot } from "@/lib/marketplace/bridge";
-import { confirmMoney, getAdminMoney, importBankStatement, markPayoutPaid, markRefundDue, markRefundPaid, preparePayouts, settleRequests, syncPaidOrders } from "@/lib/marketplace/orders";
+import { asRange, getAccounts, getOwnerAccounts, getSettlement, removeEntry, saveEntry } from "@/lib/marketplace/accounts";
+import { HOUSE_ORG_ID } from "@/lib/marketplace/config";
+import { listContacts, syncContacts } from "@/lib/marketplace/contacts";
+import { confirmMoney, getAdminMoney, importBankStatement, markNotReceived, markPayoutPaid, markRefundDue, markRefundPaid, preparePayouts, settleRequests, skippedOrders, syncPaidOrders } from "@/lib/marketplace/orders";
 import { db, decideOrganiser, openVerification, type Actor } from "@/lib/marketplace/organisers";
 import { recordAuditLog } from "@/lib/authStore";
 import { invalidatePublicCatalog } from "@/lib/publicCatalog";
@@ -26,12 +29,17 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url), one = url.searchParams.get("organiser");
     if (one) return NextResponse.json({ details: await openVerification(one, o.actor) }, { headers: no });
+    const view = url.searchParams.get("view"), org = url.searchParams.get("org"), r = asRange(url.searchParams.get("from"), url.searchParams.get("to"));
+    if (view === "accounts") return NextResponse.json(org ? await getAccounts(org, r.from, r.to) : await getOwnerAccounts(r.from, r.to), { headers: no });
+    if (view === "settlement") { const p = await getSettlement(null, url.searchParams.get("id") ?? ""); return p ? NextResponse.json(p, { headers: no }) : fail("Settlement not found.", 404); }
+    if (view === "contacts") { await syncContacts().catch((e) => console.error("[contacts]", e instanceof Error ? e.message : e)); return NextResponse.json({ contacts: await listContacts() }, { headers: no }); }
     let syncError: string | null = null;
     await syncPaidOrders().catch((e) => { syncError = e instanceof Error ? e.message : String(e); });
+    if (!syncError && skippedOrders().length) syncError = skippedOrders().join(" ").slice(0, 400);
     const pool = await db();
     const [orgs, events, money, ads, autoAds, meta] = await Promise.all([
-      pool.query(`SELECT g.id, g.name, g.approval_status AS status, g.created_at, u.phone, v.contact_name, v.submitted_at, v.review_note, COALESCE(v.payouts_paused,FALSE) AS paused, (v.organization_id IS NOT NULL) AS has_details
-        FROM organizations g LEFT JOIN organiser_verifications v ON v.organization_id = g.id LEFT JOIN users u ON u.id = g.created_by WHERE g.created_by IS NOT NULL ORDER BY (g.approval_status = 'PENDING' AND v.organization_id IS NOT NULL) DESC, g.created_at DESC LIMIT 200`),
+      pool.query(`SELECT g.id, g.name, g.approval_status AS status, g.created_at, u.phone, v.contact_name, v.submitted_at, v.review_note, v.status AS details_status, COALESCE(v.payouts_paused,FALSE) AS paused, (v.organization_id IS NOT NULL) AS has_details
+        FROM organizations g LEFT JOIN organiser_verifications v ON v.organization_id = g.id LEFT JOIN users u ON u.id = g.created_by WHERE g.created_by IS NOT NULL ORDER BY (v.status = 'SUBMITTED' AND g.approval_status <> 'SUSPENDED') DESC NULLS LAST, g.created_at DESC LIMIT 200`),
       pool.query(`SELECT e.id, e.title, e.date_label, e.venue_name, e.lifecycle_status AS status, e.organization_id, (SELECT MIN(t.price_inr) FROM ticket_tiers t WHERE t.event_id = e.id) AS price_inr, (SELECT SUM(t.total_quota)::int FROM ticket_tiers t WHERE t.event_id = e.id) AS total_quota FROM events e JOIN organiser_verifications v ON v.organization_id = e.organization_id
         WHERE e.starts_at > NOW() - INTERVAL '7 days' AND e.lifecycle_status <> 'DRAFT' ORDER BY e.starts_at LIMIT 200`),
       getAdminMoney(o.actor),
@@ -67,7 +75,12 @@ export async function POST(request: Request) {
       case "money": await confirmMoney(b.code ?? "", b.reference ?? "", actor); await settleRequests(actor); await runAds().catch((e) => console.error("[ads]", e)); return NextResponse.json({ ok: true }, { headers: no });
       case "payouts": return NextResponse.json(await preparePayouts(actor), { headers: no });
       case "paid": await markPayoutPaid(b.id ?? "", b.reference ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
-      case "refund": return NextResponse.json(await markRefundDue([b.code ?? ""], b.reason ?? "", actor), { headers: no });
+      case "refund": { const r = await markRefundDue([b.code ?? ""], b.reason ?? "", actor, b.only === "ticket"); await settleRequests(actor); return NextResponse.json(r, { headers: no }); }
+      case "notReceived": await markNotReceived(b.code ?? "", actor); await settleRequests(actor); return NextResponse.json({ ok: true }, { headers: no });
+      // pays the part the bank has shown; the rest comes with the next request
+      case "payPart": { const r = await preparePayouts(actor, new Date(), b.org ?? "-"); if (!r.made.length) return fail("Nothing of this organiser is matched with the bank yet."); return NextResponse.json(r, { headers: no }); }
+      case "draw": await saveEntry(HOUSE_ORG_ID, { ...b, kind: "DRAW", amount: Number(b.amount) }, actor); return NextResponse.json({ ok: true }, { headers: no });
+      case "drawOff": await removeEntry(HOUSE_ORG_ID, b.id ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
       case "refunded": await markRefundPaid(b.code ?? "", b.reference ?? "", actor); return NextResponse.json({ ok: true }, { headers: no });
       case "cancelEvent": { const r = await cancelOrganiserEvent(b.org ?? "", b.id ?? "", b.reason ?? "", actor); invalidatePublicCatalog(); return NextResponse.json(r, { headers: no }); }
       default: return fail("Unknown action.");

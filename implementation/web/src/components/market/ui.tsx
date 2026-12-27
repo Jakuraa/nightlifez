@@ -39,7 +39,7 @@ export function Go({ children, run, quiet, disabled }: { children: ReactNode; ru
   );
 }
 const TONE: Record<string, string> = { PAID: "bg-[#e3f7ec] text-[#0a7a43]", READY: "bg-[#ece8ff] text-[#4a2fe0]", MATCHED: "bg-[#ece8ff] text-[#4a2fe0]", CHECKING: "bg-[#fff3d9] text-[#8a5a00]", "REFUND DUE": "bg-[#ffe6e8] text-[#c02636]", REFUNDED: "bg-[#eef0f5] text-[#5e6473]" };
-const WORD: Record<string, string> = { CHECKING: "Checking with bank", MATCHED: "Money received", READY: "Settlement ready", PAID: "Settled", "REFUND DUE": "Refund due", REFUNDED: "Refunded", TEST: "Test", FREE: "Free" };
+const WORD: Record<string, string> = { CHECKING: "Checking with bank", MATCHED: "Money received", READY: "Settlement ready", PAID: "Settled", "REFUND DUE": "Refund due", REFUNDED: "Refunded", "NOT RECEIVED": "Money not received", TEST: "Test", FREE: "Free" };
 export const Stage = ({ s }: { s: string }) => <span className={`inline-block rounded-xl px-2.5 py-1 text-xs font-bold leading-4 ${TONE[s] ?? "bg-[#eef0f5] text-[#5e6473]"}`}>{WORD[s] ?? s}</span>;
 export function Num({ label, value, big }: { label: string; value: string; big?: boolean }) {
   return <div className="rounded-2xl bg-[#f6f7fb] p-4"><div className={`${big ? "text-2xl" : "text-xl"} font-extrabold tabular-nums tracking-tight`}>{value}</div><div className="text-sm text-[#5e6473]">{label}</div></div>;

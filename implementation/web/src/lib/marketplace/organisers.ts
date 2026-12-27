@@ -65,11 +65,27 @@ export async function submitVerification(orgId: string, raw: unknown, actor: Act
          pan_last4=$8, account_last4=$9, id_document_id=$10, agreed_terms_version=$11, agreed_at=NOW(), submitted_at=NOW(), reviewed_at=NULL, reviewed_by=NULL, review_note=NULL`,
       [orgId, v.contactName, v.contactPhone, v.address, v.socialLink || null, v.gstin || null, sealJson(secret, orgId), v.pan.slice(-4), v.bankAccount.slice(-4), v.idDocumentId, TERMS_VERSION]
     );
-    // New bank details always need a new check: a stolen login must not redirect payouts.
-    await c.query("UPDATE organizations SET approval_status = 'PENDING' WHERE id = $1", [orgId]);
+    // New bank details always need a new check: a stolen login must not redirect payouts. An approved organiser keeps selling
+    // meanwhile; only his settlements wait (they need an approved verification).
+    if (org.approval_status !== "APPROVED") await c.query("UPDATE organizations SET approval_status = 'PENDING' WHERE id = $1", [orgId]);
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_VERIFICATION_SUBMITTED", targetType: "organization", targetId: orgId, afterJson: { accountLast4: v.bankAccount.slice(-4) } }, c);
     return { status: "SUBMITTED" };
   });
+}
+
+/** Phone, address and link can change without a new check. Name, PAN, ID and bank cannot. */
+export async function saveContact(orgId: string, raw: Record<string, unknown>, actor: Actor) {
+  const v = z.object({ contactPhone: verificationSchema.shape.contactPhone, address: verificationSchema.shape.address, socialLink: verificationSchema.shape.socialLink }).safeParse(raw);
+  if (!v.success) throw new Error(v.error.issues[0]!.message);
+  const r = await (await db()).query("UPDATE organiser_verifications SET contact_phone = $2, address = $3, social_link = $4 WHERE organization_id = $1", [orgId, v.data.contactPhone, v.data.address, v.data.socialLink || null]);
+  if (!r.rowCount) throw new Error("Please send your details first.");
+  await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORGANISER_CONTACT_CHANGED", targetType: "organization", targetId: orgId });
+}
+/** A brand name must not look like ours or belong to another approved organiser. */
+export async function checkBrandName(name: string): Promise<void> {
+  const key = (s: string) => s.toLowerCase().replace(/1|!/g, "i").replace(/0/g, "o").replace(/3/g, "e").replace(/5/g, "s").replace(/[^a-z]/g, "");
+  if (/n[iy]g?h?t+l+[iy]f+e*[zs]/.test(key(name))) throw new Error("NIGHTLIFEZ is our own name. Please type the name of your brand.");
+  if ((await (await db()).query("SELECT 1 FROM organizations WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) AND approval_status = 'APPROVED' LIMIT 1", [name])).rowCount) throw new Error("Another organiser already uses this name. Please add your city or a word to it.");
 }
 
 export async function decideOrganiser(orgId: string, decision: "APPROVE" | "REJECT" | "SUSPEND", note: string, actor: Actor) {
@@ -87,7 +103,7 @@ export async function decideOrganiser(orgId: string, decision: "APPROVE" | "REJE
     return { status };
   });
   const { tellOrganiser } = await import("./orders.ts");
-  await tellOrganiser(orgId, decision === "APPROVE" ? "✅ You are approved!\n\nPublish your event now and share its link with your people. Your money comes the day after each sale." : decision === "REJECT" ? `One small thing to correct in your details:\n\n${note.trim()}` : `Your organiser account is on hold:\n\n${note.trim()}`);
+  await tellOrganiser(orgId, decision === "APPROVE" ? "✅ You are approved!\n\nPublish your event now and share its link with your people. From the day after a sale you can ask for your money in your account." : decision === "REJECT" ? `One small thing to correct in your details:\n\n${note.trim()}` : `Your organiser account is on hold:\n\n${note.trim()}`);
   return out;
 }
 

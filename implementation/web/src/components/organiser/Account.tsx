@@ -4,11 +4,12 @@ import { useState } from "react";
 import { call, Field, Go, inputCls } from "@/components/market/ui";
 import { Card } from "@/components/admin/parts";
 import type { TabProps } from "./OrganiserApp";
+import { InstallCard } from "@/components/InstallApp";
 import { Photo } from "./Photo";
 import { api, type Details } from "./types";
 
 export function Account({ o, org, reload, go }: TabProps) {
-  const [change, setChange] = useState(false), d = o.details;
+  const [change, setChange] = useState(false), [edit, setEdit] = useState(false), d = o.details;
   if (o.status === "SUSPENDED") return <Card title="Your account is on hold"><p>{d?.review_note ?? "Please write to NIGHTLIFEZ on WhatsApp."}</p></Card>;
   if (!d || change || o.status === "REJECTED") return (
     <div className="space-y-4">
@@ -18,10 +19,17 @@ export function Account({ o, org, reload, go }: TabProps) {
   return (
     <div className="space-y-4">
       {o.status === "PENDING" ? <Card title="We are checking your details"><p>You hear from us on WhatsApp, usually the same day. You can prepare your event now and publish it after approval.</p></Card> : null}
-      <Card title={o.name}><dl className="divide-y divide-[#eef0f5] text-sm">{([["Name", d.contact_name], ["Mobile", d.contact_phone], ["Address", d.address], ["Instagram or website", d.social_link || "–"], ["GST number", d.gstin || "–"], ["PAN", `ends with ${d.pan_last4}`], ["Bank account", `ends with ${d.account_last4}`]] as const).map(([a, b]) => <div key={a} className="flex justify-between gap-4 py-3"><dt className="text-[#5e6473]">{a}</dt><dd className="min-w-0 break-words text-right font-bold">{b}</dd></div>)}</dl>
-        <button type="button" className="mt-4 min-h-12 w-full rounded-full border border-[#d5d8e6] font-bold sm:w-auto sm:px-6" onClick={() => setChange(true)}>Change my details</button><p className="mt-2 text-sm text-[#5e6473]">New details need a new approval. Your events stop selling until then.</p></Card>
+      {o.status === "APPROVED" && d.status === "SUBMITTED" ? <Card title="We are checking your new details"><p>Your events keep selling. Settlements wait until the check is done, usually the same day.</p></Card> : null}
+      {edit ? <Contact d={d} org={org} close={() => setEdit(false)} reload={reload} /> : <Card title={o.name}><dl className="divide-y divide-[#eef0f5] text-sm">{([["Name", d.contact_name], ["Mobile", d.contact_phone], ["Address", d.address], ["Instagram or website", d.social_link || "–"], ["GST number", d.gstin || "–"], ["PAN", `ends with ${d.pan_last4}`], ["Bank account", `ends with ${d.account_last4}`]] as const).map(([a, b]) => <div key={a} className="flex justify-between gap-4 py-3"><dt className="text-[#5e6473]">{a}</dt><dd className="min-w-0 break-words text-right font-bold">{b}</dd></div>)}</dl>
+        <div className="mt-4 grid gap-2 sm:flex"><button type="button" className="min-h-12 rounded-full border border-[#d5d8e6] px-6 font-bold" onClick={() => setEdit(true)}>Change phone or address</button><button type="button" className="min-h-12 rounded-full border border-[#d5d8e6] px-6 font-bold" onClick={() => setChange(true)}>Change bank or ID</button></div><p className="mt-3 text-sm text-[#5e6473]">We check a new bank account or ID before the next settlement. Your events keep selling.</p></Card>}
+      <InstallCard always />
     </div>
   );
+}
+
+function Contact({ d, org, close, reload }: { d: Details; org: string; close: () => void; reload: () => Promise<void> }) {
+  const [f, setF] = useState({ contactPhone: d.contact_phone ?? "", address: d.address ?? "", socialLink: d.social_link ?? "" });
+  return <Card title="Phone and address" action={<button type="button" onClick={close} className="min-h-11 px-3 font-bold text-[#5b3df5]">Back</button>}><div className="grid gap-4 sm:grid-cols-2"><Field label="Mobile number"><input className={inputCls} inputMode="tel" value={f.contactPhone} onChange={(e) => setF({ ...f, contactPhone: e.target.value })} /></Field><Field label="Instagram or website" hint="Optional"><input className={inputCls} value={f.socialLink} onChange={(e) => setF({ ...f, socialLink: e.target.value })} /></Field><div className="sm:col-span-2"><Field label="Full address with pincode"><input className={inputCls} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field></div></div><div className="mt-5 sm:max-w-xs"><Go run={async () => { await call(api(org), { action: "contact", details: f }); await reload(); close(); }}>Save</Go></div></Card>;
 }
 
 const STEPS = ["About you", "Your ID", "Your bank"] as const;

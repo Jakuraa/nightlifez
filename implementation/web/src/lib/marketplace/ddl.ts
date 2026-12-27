@@ -239,4 +239,32 @@ CREATE TABLE IF NOT EXISTS organiser_terms (
 );
 CREATE TABLE IF NOT EXISTS market_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_bank_credits_open ON bank_credits (amount_inr, credited_on) WHERE order_code IS NULL;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS refund_inr INTEGER;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS refund_due_at TIMESTAMPTZ;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS refund_reason TEXT;
+ALTER TABLE market_payouts ADD COLUMN IF NOT EXISTS account_last4 TEXT;
+CREATE INDEX IF NOT EXISTS idx_market_orders_payout ON market_orders (payout_id) WHERE payout_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS book_entries (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT REFERENCES events(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('COST','INCOME','DRAW')),
+  category TEXT NOT NULL,
+  amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
+  what TEXT NOT NULL,
+  party TEXT NOT NULL DEFAULT '',
+  on_date DATE NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_book_entries_org ON book_entries (organization_id, on_date);
+CREATE TABLE IF NOT EXISTS wa_contacts (
+  phone TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('ORGANISER','TEAM','GUEST')),
+  name TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  first_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (phone, category)
+);
 `;

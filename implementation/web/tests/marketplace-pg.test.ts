@@ -7,7 +7,7 @@ import { getPool, resetPoolForTests } from "../src/lib/db.ts";
 import { setShopBridgeForTests, type PaidOrder, type ShopEvent } from "../src/lib/marketplace/bridge.ts";
 import { cancelOrganiserEvent, publishOrganiserEvents, saveOrganiserEvent } from "../src/lib/marketplace/events.ts";
 import { bookingFee, buyerPrice, feeSplit } from "../src/lib/marketplace/fee.ts";
-import { confirmMoney, getAdminMoney, getStatement, importBankStatement, markPayoutPaid, markRefundPaid, parseBankStatement, preparePayouts, syncPaidOrders } from "../src/lib/marketplace/orders.ts";
+import { confirmMoney, getAdminMoney, getStatement, importBankStatement, markPayoutPaid, markRefundPaid, parseBankStatement, preparePayouts, skippedOrders, syncPaidOrders } from "../src/lib/marketplace/orders.ts";
 import { decideOrganiser, openVerification, saveFile, submitVerification } from "../src/lib/marketplace/organisers.ts";
 import { createOrganization } from "../src/lib/operationsStore.ts";
 
@@ -44,7 +44,7 @@ test("marketplace on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : fals
     let eid = "";
     const match = async (o: PaidOrder) => confirmMoney(o.code, String(700000000000 + parseInt(run, 16) * 100 + k), owner);
 
-    await t.test("nobody sells before approval, and new bank details stop sales again", async () => {
+    await t.test("nobody sells before approval; new bank details stop settlements, not sales", async () => {
       await assert.rejects(saveOrganiserEvent(org, ev(), who), /waiting for approval/);
       await assert.rejects(decideOrganiser(org, "APPROVE", "", owner), /not sent the ID/);
       const id = await saveFile(org, "ID", jpg, who);
@@ -52,7 +52,7 @@ test("marketplace on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : fals
       eid = (await saveOrganiserEvent(org, ev(), who)).id;
       assert.deepEqual(shown.filter((x) => x.oid === org).map((x) => [x.p, x.tp, x.cap]), [[770, 700, 50]]);
       await submitVerification(org, { ...details(id), bankAccount: "99999999999", bankAccountAgain: "99999999999" }, who); await publishOrganiserEvents();
-      assert.equal(shown.filter((x) => x.oid === org).length, 0);
+      assert.equal(shown.filter((x) => x.oid === org).length, 1);
       await decideOrganiser(org, "APPROVE", "", owner); await publishOrganiserEvents(); assert.equal(shown.filter((x) => x.oid === org).length, 1);
       assert.equal((await openVerification(org, owner))!.bankAccount, "99999999999");
     });
@@ -62,7 +62,7 @@ test("marketplace on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : fals
       await assert.rejects(saveOrganiserEvent(o2, ev({ id: eid, publish: false }), who), /photo|not found/);
     });
     await t.test("an order whose ticket and fee do not add up is never booked", async () => {
-      paid = [{ ...order(700), fee: 1 }]; await assert.rejects(syncPaidOrders(), /do not add up/);
+      paid = [{ ...order(700), fee: 1 }]; assert.equal(await syncPaidOrders(), 0); assert.match(skippedOrders().join(), /do not add up/); paid = [];
     });
     await t.test("settles once, only matched sales of earlier days, even when pressed many times at once", async () => {
       const a = order(700), b = order(1400, { qty: 2 }), today = order(700, { paidAt: Date.now() }), unmatched = order(500), testOrder = order(700, { test: true });

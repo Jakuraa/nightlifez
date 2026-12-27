@@ -4,7 +4,7 @@ import { recordAuditLog } from "../authStore.ts";
 import { getShopBridge, type ShopCode, type ShopEvent } from "./bridge.ts";
 import { HOUSE_ORG_ID } from "./config.ts";
 import { buyerPrice } from "./fee.ts";
-import { markRefundDue } from "./orders.ts";
+import { markRefundDue, syncPaidOrders } from "./orders.ts";
 import { assertOrganiserApproved, db, tx, type Actor } from "./organisers.ts";
 
 const CATS = { club: "nightlife", party: "parties", meet: "meetups", trips: "experiences", games: "meetups", music: "concerts", comedy: "comedy", fun: "workshops" } as const;
@@ -155,6 +155,7 @@ export async function cancelOrganiserEvent(orgId: string, eventId: string, reaso
   const r = await pool.query("UPDATE events SET lifecycle_status = 'CANCELLED', moderation_notes = $3, updated_at = NOW() WHERE id = $1 AND organization_id = $2 AND lifecycle_status <> 'CANCELLED'", [eventId, orgId, reason.trim()]);
   if (!r.rowCount) throw new Error("Event not found.");
   await publishOrganiserEvents();
+  await syncPaidOrders().catch((e) => console.error("[market] sync at cancel", e instanceof Error ? e.message : e)); // somebody may have paid a moment ago
   const codes = (await pool.query("SELECT code FROM market_orders WHERE event_id = $1 AND refund_state = 'NONE'", [eventId])).rows.map((x) => String(x.code));
   await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "EVENT_CANCELLED", targetType: "event", targetId: eventId, afterJson: { reason, orders: codes.length } });
   return codes.length ? markRefundDue(codes, `Event cancelled: ${reason.trim()}`, actor) : { marked: 0, undone: 0 };
@@ -167,8 +168,8 @@ export async function publishOrganiserEvents(): Promise<number> {
   const rows = (await (await db()).query(
     `SELECT e.id, e.slug, e.title, e.summary, e.artwork_url, e.shop_category, e.city_slug, e.venue_name, v.address, ${TIERS}, g.id AS oid, g.name AS org, e.extra_json, e.visibility, ${IST("e.sales_end")} AS cl, EXISTS (SELECT 1 FROM organiser_codes k WHERE k.event_id = e.id) AS cd,
        to_char(e.starts_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS s, to_char(e.ends_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS x
-     FROM events e JOIN organizations g ON g.id = e.organization_id JOIN organiser_verifications q ON q.organization_id = g.id JOIN venues v ON v.slug = e.venue_slug
-     WHERE e.lifecycle_status = 'PUBLISHED' AND e.visibility IN ('PUBLIC','UNLISTED') AND g.approval_status = 'APPROVED' AND q.status = 'APPROVED' AND g.id <> $1 AND COALESCE(e.sales_end, e.starts_at) > NOW() ORDER BY e.starts_at LIMIT 1000`, [HOUSE_ORG_ID])).rows;
+     FROM events e JOIN organizations g ON g.id = e.organization_id JOIN venues v ON v.slug = e.venue_slug
+     WHERE e.lifecycle_status = 'PUBLISHED' AND e.visibility IN ('PUBLIC','UNLISTED') AND g.approval_status = 'APPROVED' AND g.id <> $1 AND COALESCE(e.sales_end, e.starts_at) > NOW() ORDER BY e.starts_at LIMIT 1000`, [HOUSE_ORG_ID])).rows;
   const items: ShopEvent[] = rows.filter((r) => r.tiers?.length).map((r) => { const tiers = r.tiers as TierRow[], low = Math.min(...tiers.filter((t) => !t.hidden).map((t) => t.price_inr)), x = readExtras(r.extra_json); return {
     slug: String(r.slug), n: String(r.title), s: String(r.s).slice(0, 10), t: String(r.s).slice(11, 16), e: String(r.x), p: buyerPrice(low), tp: low, org: String(r.org), oid: String(r.oid), eid: String(r.id),
     cap: tiers.reduce((a, t) => a + t.total_quota, 0), types: tiers.map((t) => ({ id: tierKey(t.id, String(r.id)), n: t.name, p: buyerPrice(t.price_inr), tp: t.price_inr, cap: t.total_quota, ad: t.admits, min: t.min, max: t.max, ...(t.f ? { f: t.f } : {}), ...(t.u ? { u: t.u } : {}), ...(t.af ? { af: t.af } : {}), ...(t.hidden ? { hid: true as const } : {}), ...(t.perks ? { x: t.perks } : {}) })),

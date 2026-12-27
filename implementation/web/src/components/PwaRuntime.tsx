@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -7,9 +8,12 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+import type {} from "./InstallApp";
+
 const DISMISS_KEY = "nlz_pwa_install_dismissed_v1";
 
 export function PwaRuntime() {
+  const inside = /^\/(organiser|admin)/.test(usePathname() ?? ""); // these pages have their own install card
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [dismissed, setDismissed] = useState(true);
   const [isIosHint, setIsIosHint] = useState(false);
@@ -26,14 +30,18 @@ export function PwaRuntime() {
       (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
     if (alreadyStandalone) return;
 
+    let no = false;
     try {
-      if (localStorage.getItem(DISMISS_KEY) === "1") return;
+      no = localStorage.getItem(DISMISS_KEY) === "1";
     } catch {
       // ignore storage errors
     }
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
+      window.nlzInstall = e as BeforeInstallPromptEvent;
+      window.dispatchEvent(new Event("nlz-install"));
+      if (no) return;
       setDeferredPrompt(e as BeforeInstallPromptEvent);
       setDismissed(false);
     };
@@ -42,7 +50,7 @@ export function PwaRuntime() {
 
     const ua = window.navigator.userAgent;
     const isIos = /iPhone|iPad|iPod/i.test(ua) && !/CriOS|FxiOS/i.test(ua);
-    if (isIos) {
+    if (isIos && !no) {
       setIsIosHint(true);
       setDismissed(false);
     }
@@ -52,7 +60,7 @@ export function PwaRuntime() {
     };
   }, []);
 
-  if (dismissed || (!deferredPrompt && !isIosHint)) {
+  if (inside || dismissed || (!deferredPrompt && !isIosHint)) {
     return null;
   }
 

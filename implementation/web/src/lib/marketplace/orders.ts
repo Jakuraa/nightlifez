@@ -15,6 +15,8 @@ export async function ensureHouseOrg(c: { query: PoolClient["query"] }): Promise
   );
 }
 
+let lastSkipped: string[] = [];
+export const skippedOrders = () => lastSkipped;
 /** Copies paid WhatsApp orders into the accounts. Safe to run any number of times. */
 export async function syncPaidOrders(): Promise<number> {
   const shop = getShopBridge();
@@ -24,12 +26,19 @@ export async function syncPaidOrders(): Promise<number> {
   const orders = await shop.paidSince(Math.max(0, Math.floor(last) - 3 * 864e5)); // three days of overlap, duplicates are ignored
   if (orders.length === 0) return 0;
   const fresh: PaidOrder[] = [];
+  const skipped: string[] = [];
   const n = await tx(async (c) => {
+    skipped.length = 0; fresh.length = 0;
     await ensureHouseOrg(c);
     let k = 0;
-    for (const o of orders) { const added = await recordPaidOrder(c, o); k += added; if (added && o.oid && !o.kind && !o.test && Date.now() - o.paidAt < 3 * 36e5) fresh.push(o); }
+    for (const o of orders) {
+      await c.query("SAVEPOINT one"); // one order that cannot be read must never stop the accounts of everybody else
+      try { const added = await recordPaidOrder(c, o); k += added; if (added && o.oid && !o.kind && !o.test && Date.now() - o.paidAt < 3 * 36e5) fresh.push(o); await c.query("RELEASE SAVEPOINT one"); }
+      catch (e) { await c.query("ROLLBACK TO SAVEPOINT one"); if (e instanceof Error && !(e as { code?: string }).code) skipped.push(e.message); else throw e; }
+    }
     return k;
   });
+  lastSkipped = skipped; if (skipped.length) console.error("[market] orders not taken into the accounts", skipped.join(" | ").slice(0, 500));
   for (const org of new Set(fresh.map((o) => o.oid!))) { // the organiser hears about a sale in WhatsApp, if his free 24 hours are open
     const mine = fresh.filter((o) => o.oid === org), qty = mine.reduce((a, o) => a + o.qty, 0), sum = mine.reduce((a, o) => a + (o.tickets ?? 0), 0);
     await tellOrganiser(org, `🎉 ${qty} new ${qty === 1 ? "ticket" : "tickets"} ${sum ? "sold" : "booked"}\n${[...new Set(mine.map((o) => o.name))].join("\n")}${sum ? `\n\n₹${sum.toLocaleString("en-IN")} is yours. Ask for it from tomorrow in your account.` : ""}`);
@@ -57,6 +66,8 @@ async function recordPaidOrder(c: PoolClient, o: PaidOrder): Promise<number> {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,to_timestamp($19::float8/1000),$20,$21,$22,$23,$24,$25,$26,$27,CASE WHEN $11 = 0 THEN NOW() END) ON CONFLICT (code) DO NOTHING`,
     [o.code, org, o.eid ?? null, o.name, o.when, /^\d{4}-\d\d-\d\d$/.test(o.iso) ? o.iso : null, o.place ?? "", o.qty, tickets, fee, o.total, o.buyer || "Guest", o.age, o.gender || null, o.wa, o.pass ?? null, o.proof ?? null, !!o.test, o.paidAt, o.tid ?? null, o.tn ?? null, Math.max(1, Math.min(20, Number(o.admits) || 1)), o.src ? String(o.src).slice(0, 40) : null, o.kind === "ad" ? "AD" : "TICKET", o.promo ?? null, Math.max(0, Math.round(Number(o.off) || 0)), o.ans?.length ? JSON.stringify(o.ans) : null]
   );
+  // paid in the same minutes in which the event was cancelled: the buyer gets his money back, the organiser is not paid for it
+  if (r.rowCount && org !== HOUSE_ORG_ID && o.eid) await c.query("UPDATE market_orders SET refund_state = 'DUE', refund_due_at = NOW(), refund_reason = 'Event cancelled' WHERE code = $1 AND EXISTS (SELECT 1 FROM events WHERE id = $2 AND lifecycle_status = 'CANCELLED')", [o.code, o.eid]);
   return r.rowCount ?? 0;
 }
 
@@ -122,7 +133,7 @@ export async function importBankStatement(text: string, actor: Actor) {
 }
 /** One credit pays one order: same amount, credited on the day of the order or up to 2 days later. */
 async function matchCredits(c: PoolClient): Promise<number> {
-  const orders = (await c.query("SELECT code, total_inr, to_char(paid_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS d FROM market_orders WHERE bank_credit_id IS NULL AND total_inr > 0 AND NOT is_test ORDER BY paid_at FOR UPDATE")).rows;
+  const orders = (await c.query("SELECT code, total_inr, to_char(paid_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS d FROM market_orders WHERE bank_credit_id IS NULL AND total_inr > 0 AND NOT is_test AND refund_state <> 'VOID' ORDER BY paid_at FOR UPDATE")).rows;
   let n = 0;
   for (const o of orders) {
     const cr = (await c.query("SELECT id FROM bank_credits WHERE order_code IS NULL AND amount_inr = $1 AND credited_on BETWEEN $2::date AND $2::date + 2 ORDER BY credited_on, created_at LIMIT 1 FOR UPDATE", [o.total_inr, o.d])).rows[0];
@@ -141,9 +152,10 @@ export async function confirmMoney(code: string, reference: string, actor: Actor
   if (!/^\d{12}$/.test(ref)) throw new Error("Please type the 12-digit UPI reference (UTR) from your bank app.");
   return tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext('market:bank'))");
-    const o = (await c.query("SELECT total_inr, bank_credit_id, to_char(paid_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS d FROM market_orders WHERE code = $1 FOR UPDATE", [code])).rows[0];
+    const o = (await c.query("SELECT total_inr, bank_credit_id, refund_state, to_char(paid_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS d FROM market_orders WHERE code = $1 FOR UPDATE", [code])).rows[0];
     if (!o) throw new Error("Order not found.");
     if (o.bank_credit_id) throw new Error("This order is already matched.");
+    if (o.refund_state === "VOID") await c.query("UPDATE market_orders SET refund_state = 'NONE', refund_reason = NULL WHERE code = $1", [code]); // the money came after all
     let cr = (await c.query("SELECT id, amount_inr, order_code FROM bank_credits WHERE reference = $1 FOR UPDATE", [ref])).rows[0];
     if (cr?.order_code) throw new Error("This reference is already used for another order.");
     if (cr && cr.amount_inr !== o.total_inr) throw new Error(`The bank shows ₹${cr.amount_inr} for this reference, the order is ₹${o.total_inr}.`);
@@ -192,7 +204,10 @@ export async function settleRequests(actor: Actor, now = new Date()) {
   const open = (await (await db()).query("SELECT organization_id AS org, before_at FROM payout_requests WHERE status = 'OPEN'")).rows;
   for (const q of open) {
     const wait = (await (await db()).query("SELECT 1 FROM market_orders WHERE organization_id = $1 AND payout_id IS NULL AND refund_state = 'NONE' AND bank_matched_at IS NULL AND NOT is_test AND paid_at < $2 LIMIT 1", [q.org, q.before_at])).rowCount;
-    if (!wait) await preparePayouts(actor, now, String(q.org));
+    if (wait) continue;
+    const { made } = await preparePayouts(actor, now, String(q.org));
+    // everything he asked for was refunded or used meanwhile: the request ends, so he can ask again later
+    if (!made.length && (await organiserBalance(String(q.org))).canAsk <= 0) await (await db()).query("UPDATE payout_requests SET status = 'CLOSED', done_at = NOW() WHERE organization_id = $1 AND status = 'OPEN'", [q.org]);
   }
 }
 
@@ -213,7 +228,7 @@ export async function preparePayouts(actor: Actor, now = new Date(), only: strin
       const sum = (l: { tickets_inr: number }[]) => l.reduce((a, x) => a + Number(x.tickets_inr), 0), tickets = sum(due), minus = sum(back), other = adj.reduce((a, x) => a + Number(x.amount_inr), 0), amount = tickets - minus + other;
       if (amount <= 0) { if (minus > 0 || other < 0) waiting.push({ organizationId: org, owes: -amount }); continue; } // carried over to the next sale
       const id = `pay_${crypto.randomUUID().slice(0, 12)}`;
-      await c.query("INSERT INTO market_payouts (id, organization_id, tickets_inr, deductions_inr, amount_inr, order_count, created_by, other_inr) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [id, org, tickets, minus, amount, due.length, actor.id, other]);
+      await c.query("INSERT INTO market_payouts (id, organization_id, tickets_inr, deductions_inr, amount_inr, order_count, created_by, other_inr, account_last4) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT account_last4 FROM organiser_verifications WHERE organization_id = $2))", [id, org, tickets, minus, amount, due.length, actor.id, other]);
       await c.query("UPDATE market_orders SET payout_id = $1 WHERE code = ANY($2::text[])", [id, due.map((x) => x.code)]);
       if (back.length) await c.query("UPDATE market_orders SET recovered_payout_id = $1 WHERE code = ANY($2::text[])", [id, back.map((x) => x.code)]);
       if (adj.length) await c.query("UPDATE organiser_adjustments SET payout_id = $1 WHERE id = ANY($2::text[])", [id, adj.map((x) => x.id)]);
@@ -231,8 +246,10 @@ export async function markPayoutPaid(id: string, bankReference: string, actor: A
     const p = (await c.query("SELECT * FROM market_payouts WHERE id = $1 FOR UPDATE", [id])).rows[0];
     if (!p) throw new Error("Payout not found.");
     if (p.status === "PAID") throw new Error("This payout is already marked as paid.");
+    const v = (await c.query("SELECT v.status, v.payouts_paused, v.account_last4 FROM organiser_verifications v WHERE v.organization_id = $1", [p.organization_id])).rows[0];
+    if (v?.status !== "APPROVED") throw new Error("This organiser's bank details are new. Please approve them first, then pay.");
     if ((await c.query("SELECT 1 FROM market_payouts WHERE UPPER(bank_reference) = $1", [ref])).rowCount) throw new Error("This reference number is already used for another payout.");
-    await c.query("UPDATE market_payouts SET status = 'PAID', bank_reference = $2, paid_by = $3, paid_at = NOW() WHERE id = $1", [id, ref, actor.id]);
+    await c.query("UPDATE market_payouts SET status = 'PAID', bank_reference = $2, paid_by = $3, paid_at = NOW(), account_last4 = $4 WHERE id = $1", [id, ref, actor.id, v.account_last4]);
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "PAYOUT_PAID", targetType: "market_payout", targetId: id, afterJson: { ref, amount: p.amount_inr } }, c);
     return { id: String(p.organization_id), amount: p.amount_inr as number };
   });
@@ -240,10 +257,11 @@ export async function markPayoutPaid(id: string, bankReference: string, actor: A
 }
 
 /** An unpaid payout is undone if one of its orders must be refunded, so the organiser is never paid for it. */
-export async function markRefundDue(codes: string[], reason: string, actor: Actor) {
+export async function markRefundDue(codes: string[], reason: string, actor: Actor, onlyTicket = false) {
   return tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext('market:payouts'))");
     const l = (await c.query("SELECT o.code, o.payout_id, p.status AS pstatus FROM market_orders o LEFT JOIN market_payouts p ON p.id = o.payout_id WHERE o.code = ANY($1::text[]) AND o.refund_state = 'NONE' FOR UPDATE OF o", [codes])).rows;
+    if (codes.length === 1 && !l.length) throw new Error("This order is refunded already.");
     const undo = [...new Set(l.filter((x) => x.pstatus === "READY").map((x) => String(x.payout_id)))];
     for (const p of undo) {
       await c.query("UPDATE market_orders SET payout_id = NULL WHERE payout_id = $1", [p]);
@@ -253,9 +271,18 @@ export async function markRefundDue(codes: string[], reason: string, actor: Acto
       await c.query("INSERT INTO payout_requests (id, organization_id, asked_inr, before_at, created_by) SELECT $2, organization_id, amount_inr, created_at, created_by FROM market_payouts WHERE id = $1 ON CONFLICT DO NOTHING", [p, `rq_${crypto.randomUUID().slice(0, 12)}`]);
       await c.query("DELETE FROM market_payouts WHERE id = $1 AND status = 'READY'", [p]);
     }
-    await c.query("UPDATE market_orders SET refund_state = 'DUE' WHERE code = ANY($1::text[])", [l.map((x) => x.code)]);
+    // a cancelled event gives back everything, a buyer who cancels himself gets the ticket price and the booking fee stays
+    await c.query("UPDATE market_orders SET refund_state = CASE WHEN total_inr = 0 THEN 'REFUNDED' ELSE 'DUE' END, refund_due_at = NOW(), refund_reason = $2, refund_inr = CASE WHEN $3 THEN tickets_inr ELSE total_inr END WHERE code = ANY($1::text[])", [l.map((x) => x.code), reason.slice(0, 200), onlyTicket]);
     if (l.length) await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "REFUND_DUE", targetType: "market_order", targetId: l.map((x) => x.code).join(",").slice(0, 200), afterJson: { reason, undonePayouts: undo } }, c);
     return { marked: l.length, undone: undo.length };
+  });
+}
+/** The money of an order never reached the bank: the order leaves all accounts and its pass no longer opens the door. */
+export async function markNotReceived(code: string, actor: Actor) {
+  return tx(async (c) => {
+    const r = await c.query("UPDATE market_orders SET refund_state = 'VOID', refund_reason = 'Money not received', refund_due_at = NOW() WHERE code = $1 AND refund_state = 'NONE' AND bank_matched_at IS NULL AND payout_id IS NULL RETURNING total_inr", [code]);
+    if (!r.rowCount) throw new Error("This order is matched with the bank already.");
+    await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "ORDER_NOT_RECEIVED", targetType: "market_order", targetId: code, afterJson: { total: r.rows[0].total_inr } }, c);
   });
 }
 export async function markRefundPaid(code: string, reference: string, actor: Actor) {
@@ -269,8 +296,8 @@ export async function markRefundPaid(code: string, reference: string, actor: Act
 }
 
 // ---- the same statement for both dashboards ----
-export type OrderStage = "FREE" | "TEST" | "CHECKING" | "MATCHED" | "READY" | "PAID" | "REFUND DUE" | "REFUNDED";
-export interface StatementOrder { type: string; code: string; event: string; when: string; qty: number; tickets: number; fee: number; total: number; buyer: string; paidAt: string; stage: OrderStage; organizationId: string; promo: string; off: number; ad: boolean; answers: { q: string; a: string }[] }
+export type OrderStage = "FREE" | "TEST" | "CHECKING" | "MATCHED" | "READY" | "PAID" | "REFUND DUE" | "REFUNDED" | "NOT RECEIVED";
+export interface StatementOrder { type: string; code: string; event: string; when: string; qty: number; tickets: number; fee: number; total: number; buyer: string; paidAt: string; stage: OrderStage; refund: number; organizationId: string; promo: string; off: number; ad: boolean; answers: { q: string; a: string }[] }
 export interface Statement {
   totals: { sold: number; passes: number; toCome: number; paidOut: number; owes: number };
   orders: StatementOrder[];
@@ -287,7 +314,8 @@ export async function getStatement(orgId: string | null, limit = 300): Promise<S
          COALESCE(SUM(o.tickets_inr) FILTER (WHERE o.refund_state='NONE' AND (p.id IS NULL OR p.status='READY')),0)::int AS open,
          COALESCE(SUM(o.tickets_inr) FILTER (WHERE o.refund_state<>'NONE' AND o.payout_id IS NOT NULL AND (o.recovered_payout_id IS NULL OR r.status='READY')),0)::int AS owes
        FROM market_orders o LEFT JOIN market_payouts p ON p.id=o.payout_id LEFT JOIN market_payouts r ON r.id=o.recovered_payout_id ${w} AND NOT o.is_test`, [orgId]),
-    pool.query(`SELECT o.*, p.status AS pstatus FROM market_orders o LEFT JOIN market_payouts p ON p.id=o.payout_id ${w} ORDER BY o.paid_at DESC LIMIT $2`, [orgId, limit]),
+    pool.query(`SELECT * FROM (SELECT o.*, p.status AS pstatus, ROW_NUMBER() OVER (ORDER BY o.paid_at DESC) AS rn FROM market_orders o LEFT JOIN market_payouts p ON p.id=o.payout_id ${w}) z
+      WHERE rn <= $2 OR (NOT is_test AND total_inr > 0 AND (refund_state = 'DUE' OR (refund_state = 'NONE' AND bank_matched_at IS NULL))) ORDER BY paid_at DESC LIMIT 5000`, [orgId, limit]),
     pool.query(`SELECT * FROM market_payouts o ${w} ORDER BY created_at DESC LIMIT 200`, [orgId])
   ]);
   const paid = (await pool.query(`SELECT COALESCE(SUM(amount_inr),0)::int AS n FROM market_payouts o ${w} AND status='PAID'`, [orgId])).rows[0].n as number, x = t.rows[0];
@@ -297,8 +325,8 @@ export async function getStatement(orgId: string | null, limit = 300): Promise<S
     ...(ask ? { ask } : {}),
     totals: { sold: x.sold, passes: x.passes, toCome: x.open, paidOut: paid, owes: x.owes },
     orders: o.rows.map((r) => ({
-      type: String(r.type_name ?? ""), code: String(r.code), event: String(r.event_name), when: String(r.event_when), qty: r.qty, tickets: r.tickets_inr, fee: r.fee_inr, total: r.total_inr, buyer: String(r.buyer), paidAt: iso(r.paid_at)!, organizationId: String(r.organization_id), promo: String(r.promo ?? ""), off: r.off_inr ?? 0, ad: r.kind === "AD", answers: r.answers_json ?? [],
-      stage: r.is_test ? "TEST" : r.total_inr === 0 ? "FREE" : r.refund_state === "DUE" ? "REFUND DUE" : r.refund_state === "REFUNDED" ? "REFUNDED" : r.pstatus === "PAID" ? "PAID" : r.pstatus === "READY" ? "READY" : r.bank_matched_at ? "MATCHED" : "CHECKING"
+      type: String(r.type_name ?? ""), code: String(r.code), event: String(r.event_name), when: String(r.event_when), qty: r.qty, tickets: r.tickets_inr, fee: r.fee_inr, total: r.total_inr, buyer: String(r.buyer), paidAt: iso(r.paid_at)!, organizationId: String(r.organization_id), promo: String(r.promo ?? ""), off: r.off_inr ?? 0, ad: r.kind === "AD", answers: r.answers_json ?? [], refund: r.refund_state === "DUE" || r.refund_state === "REFUNDED" ? r.refund_inr ?? r.total_inr : 0,
+      stage: r.is_test ? "TEST" : r.refund_state === "VOID" ? "NOT RECEIVED" : r.total_inr === 0 ? "FREE" : r.refund_state === "DUE" ? "REFUND DUE" : r.refund_state === "REFUNDED" ? "REFUNDED" : r.pstatus === "PAID" ? "PAID" : r.pstatus === "READY" ? "READY" : r.bank_matched_at ? "MATCHED" : "CHECKING"
     })),
     payouts: p.rows.map((r) => ({ id: String(r.id), organizationId: String(r.organization_id), tickets: r.tickets_inr, deductions: r.deductions_inr, other: r.other_inr ?? 0, amount: r.amount_inr, orders: r.order_count, status: String(r.status), reference: r.bank_reference ? String(r.bank_reference) : null, createdAt: iso(r.created_at)!, paidAt: iso(r.paid_at) }))
   };
@@ -309,7 +337,7 @@ export async function getAdminMoney(actor: Actor) {
   const pool = await db();
   const [st, fee, orgs, credits, asks] = await Promise.all([
     getStatement(null),
-    pool.query(`SELECT COALESCE(SUM(fee_inr) FILTER (WHERE refund_state='NONE'),0)::int AS fees, COALESCE(SUM(total_inr) FILTER (WHERE refund_state='NONE'),0)::int AS collected,
+    pool.query(`SELECT COALESCE(SUM(CASE WHEN refund_state='NONE' THEN fee_inr WHEN refund_state IN ('DUE','REFUNDED') AND kind='TICKET' AND organization_id<>'${HOUSE_ORG_ID}' THEN total_inr-COALESCE(refund_inr,total_inr) ELSE 0 END),0)::int AS fees, COALESCE(SUM(total_inr) FILTER (WHERE refund_state='NONE'),0)::int AS collected,
       COALESCE(SUM(total_inr) FILTER (WHERE organization_id='${HOUSE_ORG_ID}' AND kind='TICKET' AND refund_state='NONE'),0)::int AS own, COALESCE(SUM(total_inr) FILTER (WHERE kind='AD' AND refund_state='NONE'),0)::int AS adbudget,
       (SELECT COALESCE(SUM(o.tickets_inr),0)::int FROM market_orders o LEFT JOIN market_payouts p ON p.id=o.payout_id WHERE NOT o.is_test AND o.refund_state='NONE' AND o.organization_id<>'${HOUSE_ORG_ID}' AND (p.id IS NULL OR p.status='READY')) AS open
       FROM market_orders WHERE NOT is_test`),
@@ -319,6 +347,7 @@ export async function getAdminMoney(actor: Actor) {
   ]);
   const bank: Record<string, { holder: string; account: string; ifsc: string }> = {};
   for (const org of new Set(st.payouts.filter((p) => p.status === "READY").map((p) => p.organizationId))) {
+    if ((await pool.query("SELECT status FROM organiser_verifications WHERE organization_id = $1", [org])).rows[0]?.status !== "APPROVED") continue; // new, unchecked bank details are never shown for a payment
     const v = await openVerification(org, actor);
     if (v) bank[org] = { holder: v.bankHolder, account: v.bankAccount, ifsc: v.ifsc };
   }

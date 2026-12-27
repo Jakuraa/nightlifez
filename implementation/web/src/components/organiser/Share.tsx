@@ -25,5 +25,5 @@ export function ShareBody({ url, text, file }: { url: string; text: string; file
 export function Share({ e, label = "Share" }: { e: Ev; label?: string }) {
   const [open, setOpen] = useState(false);
   return <><button type="button" onClick={() => setOpen(true)} className="min-h-11 rounded-full bg-[#5b3df5] px-5 text-sm font-bold text-white">{label}</button>
-    {open ? <Panel title={`Share ${e.title}`} close={() => setOpen(false)}><ShareBody url={eventUrl(e.slug)} file={e.slug} text={`${e.title}\n📅 ${e.when}\n📍 ${e.venueName}\n🎟️ ${e.types.length > 1 ? "from " : ""}${rs(e.buyerPays)}\n\nBook here 👇`} /></Panel> : null}</>;
+    {open ? <Panel title={`Share ${e.title}`} close={() => setOpen(false)}><ShareBody url={eventUrl(e.slug)} file={e.slug} text={`${e.title}\n📅 ${e.when}\n📍 ${e.venueName}\n🎟️ ${e.types.length > 1 && e.buyerPays ? "from " : ""}${e.buyerPays ? rs(e.buyerPays) : "Free entry"}\n\nBook here 👇`} /></Panel> : null}</>;
 }

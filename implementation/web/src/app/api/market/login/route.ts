@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSessionCookieName } from "@/lib/auth";
 import { targetHostForSurface } from "@/lib/hostRouting";
-import { loginWithWhatsAppCode, loginWithWhatsAppToken } from "@/lib/marketplace/login";
+import { loginWithWhatsAppCode, loginWithWhatsAppToken, sendLoginCode } from "@/lib/marketplace/login";
+import { saveContact } from "@/lib/marketplace/contacts";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
 import { shouldUseSecureCookie } from "@/lib/runtimeEnv";
 import { setSignedInHint } from "@/lib/signedInHint";
@@ -19,27 +20,37 @@ export function GET(request: Request) {
 }
 export async function POST(request: Request) {
   if (!(await checkSharedRateLimit(`market-login:${getTrustedClientIp(request)}`, 40, 60_000))) return page("Please wait", "<p>Too many tries. Please try again in a minute.</p>", 429);
-  const cookie = (res: NextResponse, token: string) => {
+  const partner = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "").startsWith("partner.");
+  // the number goes into the contact book, organisers and guests apart. A fault here never stops a login
+  const keep = (k: { phone: string; admin: boolean }) => k.admin ? Promise.resolve() : saveContact(k.phone, partner ? "ORGANISER" : "GUEST", "", "Login").catch((e) => console.error("[contacts]", e instanceof Error ? e.message : e));
+  const cookie = (res: NextResponse, token: string, admin: boolean) => {
     const secure = shouldUseSecureCookie(request);
-    res.cookies.set(getSessionCookieName(), token, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: 60 * 60 * 24 * 7 });
+    res.cookies.set(getSessionCookieName(), token, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: 60 * 60 * 24 * (admin ? 7 : 30) });
     setSignedInHint(res, secure);
     res.headers.set("cache-control", "no-store");
     return res;
   };
   if (request.headers.get("content-type")?.startsWith("application/json")) { // a computer: phone number and 6 digits
     try {
-      const b = (await request.json()) as { phone?: string; code?: string };
-      return cookie(NextResponse.json({ ok: true }), (await loginWithWhatsAppCode(String(b.phone ?? ""), String(b.code ?? ""))).token);
+      const b = (await request.json()) as { phone?: string; code?: string; send?: boolean };
+      if (b.send) {
+        // each code can cost money, so one address gets few of them
+        if (!(await checkSharedRateLimit(`market-otp:${getTrustedClientIp(request)}`, 10, 10 * 60_000))) throw new Error("Too many codes from here. Please use the green WhatsApp button.");
+        await sendLoginCode(String(b.phone ?? "")); return NextResponse.json({ ok: true }, { headers: { "cache-control": "no-store" } });
+      }
+      const k = await loginWithWhatsAppCode(String(b.phone ?? ""), String(b.code ?? ""));
+      await keep(k);
+      return cookie(NextResponse.json({ ok: true }), k.token, k.admin);
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Login failed." }, { status: 400, headers: { "cache-control": "no-store" } }); }
   }
   try {
-    const { token, admin } = await loginWithWhatsAppToken(String((await request.formData()).get("t") ?? ""));
+    const k = await loginWithWhatsAppToken(String((await request.formData()).get("t") ?? "")), { token, admin } = k; await keep(k);
     const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "", proto = new URL(request.url).protocol;
     // on the organisers' address everybody opens the organiser page, also the owner of NIGHTLIFEZ
     const surface = admin && !host.startsWith("partner.") ? "admin" : "partner", target = targetHostForSurface(surface, host);
     // The cookie belongs to this host. The assistant sends the owner to admin. and organisers to partner., so they already match.
     const res = NextResponse.redirect(target === host ? `${proto}//${target}/` : new URL(surface === "admin" ? "/admin" : "/organiser/sell", `${proto}//${host}`), 303);
-    return cookie(res, token);
+    return cookie(res, token, admin);
   } catch (e) {
     return page("Please log in again", `<p>${(e instanceof Error ? e.message : "Login failed.").replace(/[<>&"]/g, "")}</p>`, 400);
   }

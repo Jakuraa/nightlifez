@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { call, Field, Go, inputCls, rs } from "@/components/market/ui";
 import { Card, Pick } from "@/components/admin/parts";
 import type { TabProps } from "./OrganiserApp";
@@ -14,7 +14,9 @@ const NONE: EvExtras = { doors: "", lineup: [], includes: [], rules: [], faq: []
 const newType = (name = "", free = false): FormType => ({ id: "", name, free, price: "", tickets: "", admits: 1, sold: 0, from: "", until: "", min: 1, max: 4, hidden: false, after: "", perks: "", more: false });
 export const blank = (): Form => ({ id: "", title: "", category: "club", city: "bengaluru", starts: "", ends: "", venueName: "", venueAddress: "", about: "", photoId: "", types: [newType("Entry pass")], sold: 0, x: { ...NONE }, weeks: 1 });
 const move = (s: string, ms: number) => (s ? new Date(Date.parse(`${s}:00Z`) + ms).toISOString().slice(0, 16) : ""), WEEK = 7 * 864e5;
-export const toForm = (e: Ev, copy: boolean): Form => { const w = (s: string) => (copy ? move(s, WEEK) : s); return { id: copy ? "" : e.id, title: e.title, category: e.category, city: e.city, starts: w(e.starts), ends: w(e.ends), venueName: e.venueName, venueAddress: e.venueAddress, about: e.about, photoId: e.photoId, sold: copy ? 0 : e.sold, x: { ...NONE, ...e.extras }, weeks: 1,
+/** A copy moves on by whole weeks until it is at least a day away: same weekday, same time. */
+const weeksOn = (starts: string) => Math.max(1, Math.floor((Date.parse(`${now()}:00Z`) + 864e5 - Date.parse(`${starts}:00Z`)) / WEEK) + 1);
+export const toForm = (e: Ev, copy: boolean): Form => { const by = copy ? weeksOn(e.starts) * WEEK : 0, w = (s: string) => (copy ? move(s, by) : s); return { id: copy ? "" : e.id, title: e.title, category: e.category, city: e.city, starts: w(e.starts), ends: w(e.ends), venueName: e.venueName, venueAddress: e.venueAddress, about: e.about, photoId: e.photoId, sold: copy ? 0 : e.sold, x: { ...NONE, ...e.extras }, weeks: 1,
   types: e.types.map((t) => ({ id: copy ? "" : t.id, name: t.name, free: t.price === 0, price: t.price ? String(t.price) : "", tickets: String(t.tickets), admits: t.admits, sold: copy ? 0 : t.sold, from: w(t.from), until: w(t.until), min: t.min, max: t.max, hidden: t.hidden, after: t.after, perks: t.perks, more: Boolean(t.from || t.until || t.hidden || t.after || t.perks || t.min > 1 || t.max !== 4) })) }; };
 const IDEAS: [string, number, boolean][] = [["Early bird", 1, false], ["Phase 2", 1, false], ["Couple", 2, false], ["Women", 1, false], ["VIP", 1, false], ["Group of 5", 5, false], ["Free entry", 1, true], ["Guest list", 1, true]];
 const nice = (s: string) => (s ? new Date(`${s}:00Z`).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "UTC" }) : "");
@@ -32,16 +34,22 @@ function Lines({ label, hint, value, set, max, place }: { label: string; hint?: 
 const Tick = ({ on, set, children, note }: { on: boolean; set: (v: boolean) => void; children: string; note?: string }) => <label className="flex items-start gap-3"><input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#5b3df5]" checked={on} onChange={(e) => set(e.target.checked)} /><span><b className="block text-sm">{children}</b>{note ? <span className="text-xs text-[#5e6473]">{note}</span> : null}</span></label>;
 
 export function EventForm({ first, d, ok, org, close, saved }: { first: Form; d: TabProps["d"]; ok: boolean; org: string; close: () => void; saved: () => Promise<void> }) {
-  const [e, setE] = useState(first), put = (x: Partial<Form>) => setE((v) => ({ ...v, ...x })), x = e.x, ex = (y: Partial<EvExtras>) => setE((v) => ({ ...v, x: { ...v.x, ...y } }));
+  const KEY = `nlz_event_${org}`, fresh = !first.id && !first.title;
+  const [e, setE] = useState(first), [kept, setKept] = useState(false), put = (x: Partial<Form>) => setE((v) => ({ ...v, ...x })), x = e.x, ex = (y: Partial<EvExtras>) => setE((v) => ({ ...v, x: { ...v.x, ...y } }));
+  // a new event is kept on this phone while it is typed: a call or a look into another app must not cost the work
+  useEffect(() => { if (!fresh) return; try { const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as { at: number; e: Form } | null; if (s && Date.now() - s.at < 7 * 864e5 && s.e?.types?.length) { setE({ ...blank(), ...s.e, id: "" }); setKept(true); } } catch { /* private window */ } }, [KEY, fresh]);
+  useEffect(() => { if (first.id || e === first) return; const t = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), e })); } catch { /* private window */ } }, 400); return () => clearTimeout(t); }, [e, first, KEY]);
+  const forget = () => { try { localStorage.removeItem(KEY); } catch { /* private window */ } };
   const text = (k: "title" | "venueName" | "venueAddress" | "starts" | "ends", p: Record<string, unknown> = {}) => <input className={inputCls} value={e[k]} onChange={(y) => put({ [k]: y.target.value })} {...p} />;
   const type = (i: number, y: Partial<FormType>) => put({ types: e.types.map((t, k) => (k === i ? { ...t, ...y } : y.name !== undefined && t.after === e.types[i]!.name ? { ...t, after: y.name } : t)) });
   const save = (publish: boolean) => async () => {
     const missing = e.types.find((t) => !t.free && !Number(t.price)); if (missing) throw new Error(`Please type a price for “${missing.name || "your ticket"}”, or choose Free.`);
-    await call(api(org), { action: "event", event: { id: e.id || undefined, title: e.title, category: e.category, city: e.city, starts: e.starts, ends: e.ends, venueName: e.venueName, venueAddress: e.venueAddress, about: e.about, photoId: e.photoId, extras: { ...x, lineup: x.lineup.filter((l) => l.name.trim()), faq: x.faq.filter((q) => q.q.trim() && q.a.trim()), questions: x.questions.filter((q) => q.q.trim()) }, weeks: e.id ? 1 : e.weeks, publish, types: e.types.map((t) => ({ id: t.id, name: t.name, price: t.free ? 0 : Number(t.price), tickets: Number(t.tickets), admits: t.admits, from: t.from, until: t.until, min: t.min, max: t.max, hidden: t.hidden, after: t.after, perks: t.perks })) } }); await saved(); };
+    await call(api(org), { action: "event", event: { id: e.id || undefined, title: e.title, category: e.category, city: e.city, starts: e.starts, ends: e.ends, venueName: e.venueName, venueAddress: e.venueAddress, about: e.about, photoId: e.photoId, extras: { ...x, lineup: x.lineup.filter((l) => l.name.trim()), faq: x.faq.filter((q) => q.q.trim() && q.a.trim()), questions: x.questions.filter((q) => q.q.trim()) }, weeks: e.id ? 1 : e.weeks, publish, types: e.types.map((t) => ({ id: t.id, name: t.name, price: t.free ? 0 : Number(t.price), tickets: Number(t.tickets), admits: t.admits, from: t.from, until: t.until, min: t.min, max: t.max, hidden: t.hidden, after: t.after, perks: t.perks })) } }); if (!first.id) forget(); await saved(); };
   const money = e.types.reduce((a, t) => a + (t.free ? 0 : Number(t.price) || 0) * (Number(t.tickets) || 0), 0), all = e.types.reduce((a, t) => a + (Number(t.tickets) || 0), 0);
   const count = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : ""), said = (l: string[], none: string) => l.filter(Boolean).join(", ") || none;
   return (
     <div className="space-y-4">
+      {kept ? <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#ece8ff] px-4 py-2 text-sm font-semibold"><span>We kept what you typed last time.</span><button type="button" className="min-h-11 font-bold text-[#4326d6]" onClick={() => { forget(); setE(blank()); setKept(false); }}>Start empty</button></div> : null}
       <Card title={e.id ? "Change event" : "New event"} note={e.sold ? `${e.sold} tickets are sold, so the date and the place are fixed.` : undefined} action={<button type="button" className="min-h-11 px-3 font-bold text-[#5b3df5]" onClick={close}>Back</button>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2"><Field label="Event photo" hint="A wide photo works best. No phone numbers or payment codes on it."><Photo kind="EVENT" org={org} value={e.photoId} onDone={(id) => put({ photoId: id })} /></Field></div>

@@ -108,6 +108,7 @@ export function middleware(request: NextRequest) {
     pathname === "/apple-touch-icon.png" ||
     pathname === "/og-nightlifez.png" ||
     pathname === "/manifest.webmanifest" ||
+    pathname === "/organiser.webmanifest" ||
     pathname === "/sw.js" ||
     pathname === "/offline"
   ) {
@@ -327,7 +328,7 @@ export const config = {
   matcher: [
     {
       source:
-        "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|sw\\.js|api/cron/).*)",
+        "/((?!_next/static|_next/image|art/|brand/|icons/|\\.well-known/|favicon\\.ico|apple-touch-icon\\.png|og-nightlifez\\.png|manifest\\.webmanifest|organiser\\.webmanifest|sw\\.js|api/cron/).*)",
       has: [{ type: "host", value: "(?:admin|partner|demo)\\..*" }]
     },
     "/",

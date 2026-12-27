@@ -12,6 +12,7 @@ import { day, LoginBox, rs } from "@/components/market/ui";
 import { num, pct, Tile } from "./charts";
 import { Card, Grid, ink, useData, Wait } from "./parts";
 import { Ads, Behaviour, Findings, findings, FunnelCard, rupee, TimeCard, Visitors } from "./views";
+import { ContactBook, OwnerBooks } from "./accounts";
 import { Customers, Events, Money, Orders, Organisers, Requests, WhatsApp, type Control, type Market, type People } from "./tools";
 import type { Overview } from "./system";
 
@@ -21,7 +22,7 @@ const Instagram = dynamic(() => import("./growth").then((m) => m.Instagram), { l
 const Share = dynamic(() => import("./growth").then((m) => m.Share), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Settings = dynamic(() => import("./system").then((m) => m.Settings), { loading: () => <Wait state="load" reload={async () => {}} /> });
 
-const TABS = [["home", "Home", "M3 11l9-8 9 8v10h-6v-6H9v6H3z"], ["results", "Results", "M4 19h16M6 16v-5m4 5V7m4 9v-7m4 7V4"], ["behaviour", "Behaviour", "M4 20V10m6 10V4m6 16v-7m4 7H2"], ["ads", "Ads", "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3"], ["instagram", "Instagram", "M4 8a4 4 0 014-4h8a4 4 0 014 4v8a4 4 0 01-4 4H8a4 4 0 01-4-4zM12 9a3 3 0 100 6 3 3 0 000-6zM16.500 7.500h.01"], ["customers", "Customers", "M9 11a4 4 0 100-8 4 4 0 000 8zm-7 9c0-4 3-6 7-6s7 2 7 6m1-9a3 3 0 100-6m5 15c0-3-2-5-4-5.500"], ["events", "Events", "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4"], ["orders", "Orders", "M4 7h16v4a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 7v11"], ["money", "Money", "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8"], ["organisers", "Organisers", "M4 21V8l8-5 8 5v13M9 21v-6h6v6"], ["whatsapp", "WhatsApp", "M4 20l1.500-4A8 8 0 1112 20a8 8 0 01-4-1z"], ["team", "Team", "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"], ["settings", "Settings", "M4 7h10m4 0h2M4 17h2m4 0h10M16 5v4M8 15v4"]] as const;
+const TABS = [["home", "Home", "M3 11l9-8 9 8v10h-6v-6H9v6H3z"], ["results", "Results", "M4 19h16M6 16v-5m4 5V7m4 9v-7m4 7V4"], ["behaviour", "Behaviour", "M4 20V10m6 10V4m6 16v-7m4 7H2"], ["ads", "Ads", "M3 11v3l12 5V6L3 11zm12-2a4 4 0 010 7M6 15v4h3"], ["instagram", "Instagram", "M4 8a4 4 0 014-4h8a4 4 0 014 4v8a4 4 0 01-4 4H8a4 4 0 01-4-4zM12 9a3 3 0 100 6 3 3 0 000-6zM16.500 7.500h.01"], ["customers", "Customers", "M9 11a4 4 0 100-8 4 4 0 000 8zm-7 9c0-4 3-6 7-6s7 2 7 6m1-9a3 3 0 100-6m5 15c0-3-2-5-4-5.500"], ["events", "Events", "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4"], ["orders", "Orders", "M4 7h16v4a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 7v11"], ["money", "Money", "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8"], ["accounts", "Accounts", "M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"], ["organisers", "Organisers", "M4 21V8l8-5 8 5v13M9 21v-6h6v6"], ["whatsapp", "WhatsApp", "M4 20l1.500-4A8 8 0 1112 20a8 8 0 01-4-1z"], ["team", "Team", "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"], ["settings", "Settings", "M4 7h10m4 0h2M4 17h2m4 0h10M16 5v4M8 15v4"]] as const;
 type Tab = (typeof TABS)[number][0];
 const MAIN: Tab[] = ["home", "behaviour", "ads", "customers"], TIMED: Tab[] = ["home", "results", "behaviour", "ads", "instagram", "events"];
 const PERIODS: [Period, string][] = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "7 days"], ["month", "30 days"]];
@@ -31,7 +32,7 @@ const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" className="size-
 /** One line on top of every page: what it is for. */
 const HELP: Record<Tab, string> = {
   home: "Today at a glance. The red line in the funnel is where most people leave.", results: "Money in, money out, and what each visitor costs.", instagram: "How many people see your page, and how many come to the website.", behaviour: "What visitors do on the website, and where they stop.", ads: "What each ad costs and what it brings. Judge an ad by Book taps and sales, not by views.",
-  customers: "Everybody who wrote to us or filled the form. Tap a name to read and answer.", events: "How many people see each event. Tap an event to open it or stop its sale.", orders: "Every booking. Green means the money is paid.", money: "Money in, your fee, and what you owe organisers.",
+  customers: "Everybody who wrote to us or filled the form. Tap a name to read and answer.", events: "How many people see each event. Tap an event to open it or stop its sale.", orders: "Every booking. Green means the money is paid.", money: "Match the bank, pay organisers, refund buyers.", accounts: "Your commission, whose money is in the bank, and the book of every organiser.",
   organisers: "Check papers, approve or stop an organiser.", whatsapp: "The AI, the messages and the bookings waiting for you.", team: "Share the numbers with investors and your team, or give somebody a login.", settings: "Activity log, support, website and cities.",
 };
 export function AdminApp({ statsKey }: { statsKey?: string }) {
@@ -46,7 +47,7 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
   const ctl = useData<Control>(ready && full && can("whatsapp") && need("home", "events", "whatsapp") ? "/api/admin/control" : null, undefined, 60_000);
   const market = useData<Market>(ready && full && can("money") && need("home", "events", "money", "organisers") ? "/api/market/admin" : null);
   const old = useData<Overview>(ready && full && need("team", "settings") ? "/api/admin/overview" : null);
-  const d = ins.data, m = market.data, c = ctl.data, waitOrg = m?.organisers.filter((o) => o.status === "PENDING" && o.has_details).length ?? 0, ask = (c?.bookings.length ?? 0) + (c?.areas.length ?? 0);
+  const d = ins.data, m = market.data, c = ctl.data, waitOrg = m?.organisers.filter((o) => o.details_status === "SUBMITTED" && o.status !== "SUSPENDED").length ?? 0, ask = (c?.bookings.length ?? 0) + (c?.areas.length ?? 0);
   const badge: Partial<Record<Tab, number>> = { organisers: waitOrg + (m?.ads.filter((a) => a.status === "HELD").length ?? 0), money: m ? m.money.asks.length + m.money.payouts.filter((p) => p.status === "READY").length : 0, whatsapp: ask }, title = TABS.find((t) => t[0] === tab)![1];
   const out = async () => { resetClientSession(); await fetch("/api/auth/signout", { method: "POST" }).catch(() => {}); location.href = "/"; };
   if (ins.state === "login" || ins.state === "closed") return <main className="mx-auto min-h-screen max-w-md px-4 pt-16"><LoginBox who={statsKey ? "This private link is closed or not complete. Ask NIGHTLIFEZ for a new one." : ins.state === "closed" ? "This account has no access yet. Ask the super admin, or log in from the owner's phone." : "Send LOGIN from the owner's phone."} /></main>;
@@ -65,10 +66,11 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
           {tab === "ads" ? (ads.data ? <Ads a={ads.data} d={d} /> : <Wait state={ads.state} reload={ads.reload} />) : null}
           {tab === "results" ? (money.data ? <Results r={money.data} d={d} edit={Boolean(boss)} reload={money.reload} /> : <Wait state={money.state} reload={money.reload} />) : null}
           {tab === "instagram" ? (insta.data ? <Instagram g={insta.data} /> : <Wait state={insta.state} reload={insta.reload} />) : null}
-          {tab === "customers" ? (people.data ? <Customers p={people.data} reload={people.reload} /> : <Wait state={people.state} reload={people.reload} />) : null}
+          {tab === "customers" ? (people.data ? <div className="space-y-4"><Customers p={people.data} reload={people.reload} />{can("money") && full ? <ContactBook /> : null}</div> : <Wait state={people.state} reload={people.reload} />) : null}
           {tab === "orders" ? (people.data ? <Orders p={people.data} /> : <Wait state={people.state} reload={people.reload} />) : null}
           {tab === "events" ? <Events d={d} c={c} m={m} reload={ctl.reload} reloadMarket={market.reload} /> : null}
           {tab === "money" ? (m ? <Money d={m} reload={market.reload} /> : <Wait state={market.state} reload={market.reload} />) : null}
+          {tab === "accounts" ? <OwnerBooks /> : null}
           {tab === "organisers" ? (m ? <Organisers d={m} reload={market.reload} /> : <Wait state={market.state} reload={market.reload} />) : null}
           {tab === "whatsapp" ? (c ? <WhatsApp c={c} p={people.data} reload={ctl.reload} /> : <Wait state={ctl.state} reload={ctl.reload} />) : null}
           {tab === "team" ? (old.data ? <div className="space-y-4"><Share /><Team o={old.data} reload={old.reload} /></div> : <Wait state={old.state} reload={old.reload} />) : null}
@@ -83,7 +85,7 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
 }
 
 function Home({ d, ads, c, m, go, statsKey, people, reload }: { people: boolean; d: Insights; ads: AdsView | null; c: Control | null; m: Market | null; go: (t: string) => void; statsKey?: string; reload: () => Promise<void> }) {
-  const s = d.steps, b = d.before, sales = d.events.reduce((a, e) => a + e.sales, 0), sold = d.events.reduce((a, e) => a + e.paid, 0), wait = m?.organisers.filter((o) => o.status === "PENDING" && o.has_details).length ?? 0, check = m?.money.orders.filter((o) => o.stage === "CHECKING").length ?? 0, refund = m?.money.orders.filter((o) => o.stage === "REFUND DUE").length ?? 0, failed = c?.days.at(-1)?.failed ?? 0, asks = (c?.bookings.length ?? 0) + (c?.areas.length ?? 0);
+  const s = d.steps, b = d.before, sales = d.events.reduce((a, e) => a + e.sales, 0), sold = d.events.reduce((a, e) => a + e.paid, 0), wait = m?.organisers.filter((o) => o.details_status === "SUBMITTED" && o.status !== "SUSPENDED").length ?? 0, check = m?.money.orders.filter((o) => o.stage === "CHECKING").length ?? 0, refund = m?.money.orders.filter((o) => o.stage === "REFUND DUE").length ?? 0, failed = c?.days.at(-1)?.failed ?? 0, asks = (c?.bookings.length ?? 0) + (c?.areas.length ?? 0);
   const todo = ([[wait, wait === 1 ? "organiser waits for approval" : "organisers wait for approval", "organisers"], [check, `paid ${check === 1 ? "order" : "orders"} to check with your bank`, "money"], [refund, refund === 1 ? "buyer waits for a refund" : "buyers wait for a refund", "money"], [failed, `WhatsApp ${failed === 1 ? "message" : "messages"} failed today`, "whatsapp"]] as const).filter(([n]) => n);
   return (
     <div className="space-y-4">

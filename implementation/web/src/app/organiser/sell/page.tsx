@@ -5,8 +5,8 @@ import { Landing } from "@/components/organiser/Landing";
 import { OrganiserApp } from "@/components/organiser/OrganiserApp";
 
 export const dynamic = "force-dynamic";
-const title = "Sell your event tickets free | NIGHTLIFEZ for organisers", description = "List your event in minutes. Buyers pay on WhatsApp by UPI. You get your full ticket price in your bank the day after the sale.";
-export const metadata: Metadata = { title, description, openGraph: { title, description } };
+const title = "Sell your event tickets free | NIGHTLIFEZ for organisers", description = "List your event in minutes. Buyers pay on WhatsApp by UPI. You keep your full ticket price and ask for it from the day after the sale.";
+export const metadata: Metadata = { title, description, manifest: "/organiser.webmanifest", appleWebApp: { capable: true, title: "NIGHTLIFEZ", statusBarStyle: "default" }, openGraph: { title, description } };
 
 /** Visitors from an ad see the offer at once, without waiting for a login check. */
 export default async function SellPage() {
