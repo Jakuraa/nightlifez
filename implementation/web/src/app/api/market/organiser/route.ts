@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { asPeriod, getEventViews, getInsights } from "@/lib/insights/service";
-import { readFilter } from "@/lib/insights/dims";
+import { readCross, readFilter } from "@/lib/insights/dims";
 import { buyersHost } from "@/lib/marketplace/bridge";
 import { addGuest, checkIn, getDoor, importGuests, removeGuest, undoCheckIn } from "@/lib/marketplace/door";
 import { getSales } from "@/lib/insights/sales";
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     if (view === "door") { const x = need(seat, "door"); if (q.get("fresh") === "1") await sync(); return ok(await getDoor(x.orgId, q.get("event") ?? "")); }
     if (view === "insights") {
       const x = need(seat, "insights"), only = q.get("event"), all = await listOrganiserEvents(x.orgId), mine = only ? all.filter((e) => e.id === only) : all;
-      const [d, customers] = await Promise.all([getInsights(asPeriod(q.get("period")), host, Date.now(), { oid: x.orgId, slugs: new Set(mine.map((e) => e.slug)), links: await linkNames(x.orgId) }, readFilter(q)), customerSummary(x.orgId)]);
+      const [d, customers] = await Promise.all([getInsights(asPeriod(q.get("period")), host, Date.now(), { oid: x.orgId, slugs: new Set(mine.map((e) => e.slug)), links: await linkNames(x.orgId) }, readFilter(q), readCross(q)), customerSummary(x.orgId)]);
       return ok({ ...d, visitors: d.visitors.slice(0, 60).map((r) => ({ ...r, id: "", name: "" })), notes: [], customers });
     }
     if (view === "sales") { const x = need(seat, "insights"), n = Number(q.get("days")); await sync(); return ok(await getSales(x.orgId, q.get("event") || null, [7, 30, 90].includes(n) ? n : 30)); }

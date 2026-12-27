@@ -227,7 +227,7 @@ export function CampaignStudioPanel({
           </div>
           <div className="flex gap-2">
             <input type="number" value={cmpBudget} onChange={(e) => setCmpBudget(e.target.value)} placeholder="Budget INR" className="w-36 rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
-            <button type="submit" className="flex-1 rounded-xl bg-[#5b3df5] py-2 text-xs font-bold text-white">Launch Campaign</button>
+            <button type="submit" className="flex-1 rounded-xl bg-[#a01aa6] py-2 text-xs font-bold text-white">Launch Campaign</button>
           </div>
         </form>
 
@@ -275,7 +275,7 @@ export function CampaignStudioPanel({
             <input type="text" required value={offerTitle} onChange={(e) => setOfferTitle(e.target.value)} placeholder="Title (15% Off)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
             <input type="number" min={1} max={100} value={offerValue} onChange={(e) => setOfferValue(e.target.value)} placeholder="% Off" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
           </div>
-          <button type="submit" className="w-full rounded-xl bg-[#5b3df5] py-2 text-xs font-bold text-white">Save Coupon Code</button>
+          <button type="submit" className="w-full rounded-xl bg-[#a01aa6] py-2 text-xs font-bold text-white">Save Coupon Code</button>
         </form>
 
         <form onSubmit={handleCreateAsset} className="space-y-2.5 rounded-2xl border border-[#e4e6f0] bg-white p-5">
@@ -291,7 +291,7 @@ export function CampaignStudioPanel({
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {campaigns.map((c) => (
             <div key={c.id} className="rounded-xl bg-[#f6f7fb] p-3">
-              <div className="font-bold text-[#111319]">{c.name} · <span className="text-[#5b3df5]">{c.attributionModel}</span></div>
+              <div className="font-bold text-[#111319]">{c.name} · <span className="text-[#a01aa6]">{c.attributionModel}</span></div>
               <div className="text-[#5e6473]">Status: {c.status} · Window: {c.attributionWindowDays}d · Events: {c.eventIds.length}</div>
             </div>
           ))}

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export const LEGAL_CONTACT_EMAIL = "contact@nightlifez.com";
 /** Links, headings and the plain summary look the same on all legal pages. */
 export const Mail = () => <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>;
-export const Short = ({ items }: { items: string[] }) => <div className="rounded-3xl bg-[#f1eeff] p-5"><p className="font-extrabold text-[#111319]">In short</p><ul className="mt-2 list-disc space-y-1 pl-5">{items.map((x) => <li key={x}>{x}</li>)}</ul></div>;
+export const Short = ({ items }: { items: string[] }) => <div className="rounded-3xl bg-[#fcf0fc] p-5"><p className="font-extrabold text-[#111319]">In short</p><ul className="mt-2 list-disc space-y-1 pl-5">{items.map((x) => <li key={x}>{x}</li>)}</ul></div>;
 export const LEGAL_SERVICE_NAME = "NIGHTLIFEZ";
 export const LEGAL_SITE_URL = "https://nightlifez.com";
 
@@ -29,7 +29,7 @@ export function LegalDocument({
 }) {
   return (
     <main data-testid={testId} className="mx-auto max-w-3xl px-4 py-10 text-[#2b2f3a] sm:px-6">
-      <nav aria-label="Legal pages" className="mb-6 flex flex-wrap gap-4 text-xs font-bold text-[#5b3df5]">
+      <nav aria-label="Legal pages" className="mb-6 flex flex-wrap gap-4 text-xs font-bold text-[#a01aa6]">
         <Link href="/" className="hover:underline">
           ← nightlifez home
         </Link>
@@ -63,7 +63,7 @@ export function LegalDocument({
             <h2 className="text-lg font-extrabold text-[#111319]">
               {index + 1}. {section.title}
             </h2>
-            <div className="mt-3 space-y-3 text-sm leading-6 [&_li]:ml-5 [&_li]:list-disc [&_a]:font-semibold [&_a]:text-[#5b3df5] [&_a]:underline">
+            <div className="mt-3 space-y-3 text-sm leading-6 [&_li]:ml-5 [&_li]:list-disc [&_a]:font-semibold [&_a]:text-[#a01aa6] [&_a]:underline">
               {section.body}
             </div>
           </li>

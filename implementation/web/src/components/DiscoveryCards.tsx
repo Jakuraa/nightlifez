@@ -30,7 +30,7 @@ export function SectionHeader({
         {subtitle ? <p className="mt-0.5 text-xs text-[#5e6473] sm:text-sm">{subtitle}</p> : null}
       </div>
       {actionHref ? (
-        <Link prefetch={prefetchFor(actionHref)} href={actionHref} className="shrink-0 text-xs font-bold text-[#5b3df5] sm:text-sm">
+        <Link prefetch={prefetchFor(actionHref)} href={actionHref} className="shrink-0 text-xs font-bold text-[#a01aa6] sm:text-sm">
           {actionLabel}
         </Link>
       ) : null}
@@ -42,9 +42,9 @@ export function ArtistCard({ artist }: { artist: Artist }) {
   return (
     <Link
       href={`/artists/${artist.slug}`}
-      className="group flex w-[144px] shrink-0 flex-col items-center rounded-2xl border border-[#e4e6f0] bg-white p-3 text-center transition hover:border-[#5b3df5] hover:shadow-md sm:w-[164px]"
+      className="group flex w-[144px] shrink-0 flex-col items-center rounded-2xl border border-[#e4e6f0] bg-white p-3 text-center transition hover:border-[#a01aa6] hover:shadow-md sm:w-[164px]"
     >
-      <div className="aspect-square w-24 overflow-hidden rounded-full border-2 border-[#efeafe] bg-[#111319] sm:w-28">
+      <div className="aspect-square w-24 overflow-hidden rounded-full border-2 border-[#fbebfb] bg-[#111319] sm:w-28">
         <img
           src={artist.artworkUrl}
           alt={artist.name}
@@ -52,7 +52,7 @@ export function ArtistCard({ artist }: { artist: Artist }) {
           loading="lazy"
         />
       </div>
-      <h3 className="mt-3 line-clamp-1 text-sm font-bold text-[#111319] group-hover:text-[#5b3df5]">
+      <h3 className="mt-3 line-clamp-1 text-sm font-bold text-[#111319] group-hover:text-[#a01aa6]">
         {artist.name}
       </h3>
       <p className="line-clamp-1 text-[11px] font-medium text-[#5e6473]">{artist.role}</p>
@@ -67,7 +67,7 @@ export function VenueCard({ venue }: { venue: Venue }) {
   return (
     <Link
       href={`/venues/${venue.slug}`}
-      className="group flex w-[260px] shrink-0 flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:border-[#5b3df5] hover:shadow-md sm:w-[300px]"
+      className="group flex w-[260px] shrink-0 flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:border-[#a01aa6] hover:shadow-md sm:w-[300px]"
     >
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#111319]">
         <img
@@ -83,7 +83,7 @@ export function VenueCard({ venue }: { venue: Venue }) {
         ) : null}
       </div>
       <div className="p-3.5">
-        <h3 className="truncate text-sm font-extrabold text-[#111319] group-hover:text-[#5b3df5]">
+        <h3 className="truncate text-sm font-extrabold text-[#111319] group-hover:text-[#a01aa6]">
           {venue.name}
         </h3>
         <p className="mt-0.5 truncate text-xs text-[#5e6473]">{venue.headline}</p>
@@ -97,7 +97,7 @@ export function MovieCard({ movie }: { movie: Movie }) {
   return (
     <Link prefetch={false}
       href={`/movies/${movie.slug}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#5b3df5] hover:shadow-md"
+      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#a01aa6] hover:shadow-md"
     >
       <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#111319]">
         <img
@@ -114,13 +114,13 @@ export function MovieCard({ movie }: { movie: Movie }) {
         </span>
       </div>
       <div className="p-3.5">
-        <h3 className="truncate text-sm font-extrabold text-[#111319] group-hover:text-[#5b3df5]">
+        <h3 className="truncate text-sm font-extrabold text-[#111319] group-hover:text-[#a01aa6]">
           {movie.title}
         </h3>
         <p className="mt-0.5 truncate text-xs text-[#5e6473]">
           {movie.language} · {movie.genres.join(", ")}
         </p>
-        <p className="mt-1 text-[11px] font-semibold text-[#5b3df5]">{movie.releaseLabel}</p>
+        <p className="mt-1 text-[11px] font-semibold text-[#a01aa6]">{movie.releaseLabel}</p>
       </div>
     </Link>
   );
@@ -130,7 +130,7 @@ export function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
   return (
     <Link prefetch={false}
       href={`/dining/${restaurant.slug}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#5b3df5] hover:shadow-md"
+      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#a01aa6] hover:shadow-md"
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#111319]">
         <img
@@ -148,7 +148,7 @@ export function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
       </div>
       <div className="flex flex-1 flex-col justify-between gap-2 p-3.5">
         <div>
-          <h3 className="truncate text-base font-extrabold text-[#111319] group-hover:text-[#5b3df5]">
+          <h3 className="truncate text-base font-extrabold text-[#111319] group-hover:text-[#a01aa6]">
             {restaurant.name}
           </h3>
           <p className="mt-0.5 truncate text-xs text-[#5e6473]">
@@ -157,7 +157,7 @@ export function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
           <p className="mt-0.5 truncate text-[11px] text-[#5e6473]">{restaurant.locality}</p>
         </div>
         {restaurant.offerText ? (
-          <div className="rounded-lg bg-[#efeafe] px-2.5 py-1 text-[11px] font-bold text-[#5b3df5]">
+          <div className="rounded-lg bg-[#fbebfb] px-2.5 py-1 text-[11px] font-bold text-[#a01aa6]">
             {restaurant.offerText}
           </div>
         ) : null}
@@ -170,7 +170,7 @@ export function ActivityCard({ activity }: { activity: Activity }) {
   return (
     <Link prefetch={false}
       href={`/play/${activity.slug}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#5b3df5] hover:shadow-md"
+      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#a01aa6] hover:shadow-md"
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#111319]">
         <img
@@ -185,7 +185,7 @@ export function ActivityCard({ activity }: { activity: Activity }) {
       </div>
       <div className="flex flex-1 flex-col justify-between gap-2 p-3.5">
         <div>
-          <h3 className="line-clamp-2 text-base font-extrabold text-[#111319] group-hover:text-[#5b3df5]">
+          <h3 className="line-clamp-2 text-base font-extrabold text-[#111319] group-hover:text-[#a01aa6]">
             {activity.title}
           </h3>
           <p className="mt-0.5 truncate text-xs text-[#5e6473]">
@@ -194,7 +194,7 @@ export function ActivityCard({ activity }: { activity: Activity }) {
         </div>
         <div className="flex items-center justify-between border-t border-[#e4e6f0] pt-2 text-sm">
           <span className="font-extrabold text-[#111319]">{formatInr(activity.priceInr)}</span>
-          <span className="text-xs font-bold text-[#5b3df5]">Book slot →</span>
+          <span className="text-xs font-bold text-[#a01aa6]">Book slot →</span>
         </div>
       </div>
     </Link>
@@ -216,7 +216,7 @@ export function CollectionCard({ collection }: { collection: EditorialCollection
         />
       </div>
       <div className="p-4">
-        <span className="rounded-full bg-[#5b3df5] px-2.5 py-0.5 text-[10px] font-bold uppercase">
+        <span className="rounded-full bg-[#a01aa6] px-2.5 py-0.5 text-[10px] font-bold uppercase">
           {collection.badge}
         </span>
         <h3 className="mt-2 text-base font-extrabold">{collection.title}</h3>
@@ -244,7 +244,7 @@ export function EmptyState({
       {actionHref && actionLabel ? (
         <Link prefetch={prefetchFor(actionHref)}
           href={actionHref}
-          className="mt-4 inline-block rounded-full bg-[#5b3df5] px-5 py-2 text-xs font-bold text-white"
+          className="mt-4 inline-block rounded-full bg-[#a01aa6] px-5 py-2 text-xs font-bold text-white"
         >
           {actionLabel}
         </Link>

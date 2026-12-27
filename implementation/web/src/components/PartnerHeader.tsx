@@ -60,7 +60,7 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
   return (
     <header
       data-testid="partner-surface-header"
-      className="sticky top-0 z-40 border-b border-[#e5e3f1] bg-white/95 backdrop-blur-md"
+      className="sticky top-0 z-40 border-b border-[#ebe3eb] bg-white/95 backdrop-blur-md"
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
         <BrandMark href="/organiser" size={30} subtitle={surfaceLabel} isDemo={isDemo} />
@@ -77,8 +77,8 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
                 href={item.href}
                 className={`rounded-full px-3 py-1.5 font-bold transition ${
                   active
-                    ? "bg-[#5b3df5] text-white"
-                    : "border border-[#e5e3f1] bg-[#f7f6fc] text-[#111319] hover:border-[#5b3df5]"
+                    ? "bg-[#a01aa6] text-white"
+                    : "border border-[#ebe3eb] bg-[#faf7fa] text-[#111319] hover:border-[#a01aa6]"
                 }`}
               >
                 {item.label}
@@ -87,14 +87,14 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
           })}
           <Link prefetch={false}
             href="/account"
-            className="rounded-full border border-[#e5e3f1] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#5b3df5]"
+            className="rounded-full border border-[#ebe3eb] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#a01aa6]"
           >
             Account
           </Link>
           <button
             type="button"
             onClick={() => void handleOpenPublicSite()}
-            className="rounded-full border border-[#e5e3f1] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#5b3df5]"
+            className="rounded-full border border-[#ebe3eb] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#a01aa6]"
           >
             Public Site ↗
           </button>

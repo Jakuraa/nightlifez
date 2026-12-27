@@ -17,8 +17,8 @@ export default function SupportPolicyPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
       <h1 className="text-3xl font-extrabold text-[#111319]">Help</h1>
-      <div className="mt-6 divide-y divide-[#e4e6f0] rounded-3xl border border-[#e4e6f0] bg-white px-5">{ASK.map(([q, a]) => <details key={q} className="group"><summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-2 font-bold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-[#5b3df5] transition-transform group-open:rotate-45">+</span></summary><p className="pb-4 text-[#3b4050]">{a}</p></details>)}</div>
-      <p className="mt-6 text-[#3b4050]">Something else? <a className="font-bold text-[#5b3df5]" href={COMPANY.whatsappUrl}>Write on WhatsApp</a> or see <Link className="font-bold text-[#5b3df5]" href="/policies/contact">all contacts</Link>.</p>
+      <div className="mt-6 divide-y divide-[#e4e6f0] rounded-3xl border border-[#e4e6f0] bg-white px-5">{ASK.map(([q, a]) => <details key={q} className="group"><summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-2 font-bold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-[#a01aa6] transition-transform group-open:rotate-45">+</span></summary><p className="pb-4 text-[#3b4050]">{a}</p></details>)}</div>
+      <p className="mt-6 text-[#3b4050]">Something else? <a className="font-bold text-[#a01aa6]" href={COMPANY.whatsappUrl}>Write on WhatsApp</a> or see <Link className="font-bold text-[#a01aa6]" href="/policies/contact">all contacts</Link>.</p>
     </main>
   );
 }

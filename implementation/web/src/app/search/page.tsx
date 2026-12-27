@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { cityEventsHref } from "@/lib/cityRoutes";
+import { MARKET } from "@/lib/market";
 import { AppHeader } from "@/components/AppHeader";
 import { ArtistCard, EmptyState } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
@@ -13,6 +16,7 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: string; city?: string; type?: string }>;
 }) {
   const sp = await searchParams;
+  if (MARKET) redirect(cityEventsHref(sp.city ?? "all", sp.q?.trim() ? new URLSearchParams({ find: sp.q.trim().slice(0, 80) }) : undefined));
   const q = sp.q ?? "";
   const city = sp.city ?? "all";
   const scope = sp.type === "events" || sp.type === "artists" ? sp.type : "all";
@@ -48,7 +52,7 @@ export default async function SearchPage({
             minLength={2}
             placeholder="Search events, parties, artists, or venues..."
             aria-label="Search nightlifez"
-            className="min-w-0 flex-1 rounded-2xl border border-[#e4e6f0] bg-white px-4 py-3 text-sm outline-none focus:border-[#5b3df5]"
+            className="min-w-0 flex-1 rounded-2xl border border-[#e4e6f0] bg-white px-4 py-3 text-sm outline-none focus:border-[#a01aa6]"
           />
           <select
             name="type"
@@ -62,7 +66,7 @@ export default async function SearchPage({
           </select>
           <button
             type="submit"
-            className="rounded-2xl bg-[#5b3df5] px-6 py-3 text-sm font-bold text-white hover:bg-[#4328d6]"
+            className="rounded-2xl bg-[#a01aa6] px-6 py-3 text-sm font-bold text-white hover:bg-[#7f1285]"
           >
             Search
           </button>
@@ -74,7 +78,7 @@ export default async function SearchPage({
             <Link prefetch={false}
               key={term}
               href={`/search?q=${encodeURIComponent(term)}`}
-              className="rounded-full border border-[#e4e6f0] bg-white px-3 py-1 text-xs font-semibold text-[#111319] hover:border-[#5b3df5]"
+              className="rounded-full border border-[#e4e6f0] bg-white px-3 py-1 text-xs font-semibold text-[#111319] hover:border-[#a01aa6]"
             >
               {term}
             </Link>

@@ -16,6 +16,13 @@ const nextConfig: NextConfig = {
     imageSizes: [64, 128, 256],
     formats: ["image/webp"]
   },
+  // Other spellings of a city that people type and link to.
+  async redirects() {
+    return Object.entries({ bangalore: "bengaluru", blr: "bengaluru", madras: "chennai", cochin: "kochi", ernakulam: "kochi", bombay: "mumbai", calcutta: "kolkata" }).flatMap(([old, now]) => [
+      { source: `/c/${old}`, destination: `/c/${now}`, permanent: true },
+      { source: `/c/${old}/:path*`, destination: `/c/${now}/:path*`, permanent: true }
+    ]);
+  },
   async headers() {
     return [
       // Static art: not content-hashed, so a day in the browser (+ a week stale) rather than a year.

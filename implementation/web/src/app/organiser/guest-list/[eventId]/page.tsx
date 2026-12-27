@@ -45,7 +45,7 @@ export default function PrintableGuestListPage() {
     return (
       <main className="mx-auto max-w-3xl p-8">
         <p className="text-sm font-bold text-[#dc2626]">{error}</p>
-        <Link prefetch={false} href="/organiser" className="mt-4 inline-block text-xs font-bold text-[#5b3df5] underline">
+        <Link prefetch={false} href="/organiser" className="mt-4 inline-block text-xs font-bold text-[#a01aa6] underline">
           Back to Organiser Portal
         </Link>
       </main>

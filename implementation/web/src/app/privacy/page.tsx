@@ -45,6 +45,12 @@ const sections: LegalSection[] = [
           categories.
         </p>
         <p>
+          <strong>Your guest profile.</strong> When you log in with your WhatsApp number we show the tickets bought with
+          that number: coming, past and refunded. You can add your name, age, gender and city. We keep the year you were
+          born, not the date, and use these details to fill in your next booking. Your phone keeps a copy of your
+          tickets so that they open without internet at the door. Logging out removes that copy.
+        </p>
+        <p>
           <strong>Bookings, RSVPs and tickets.</strong> Events you RSVP to, join a waitlist for or book; ticket tier,
           quantity and amounts; attendee names, email addresses and phone numbers you enter for each ticket; answers to
           any booking questions set by the organiser; ticket codes and QR tokens; check-in time and the staff account and

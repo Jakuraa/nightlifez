@@ -174,7 +174,7 @@ export function UpiLaunchLab() {
           <div className="mt-2 grid grid-cols-2 gap-2">
             {METHODS.map((m) => {
               const cls =
-                "flex min-h-12 flex-col items-start justify-center rounded-xl border border-[#5b3df5]/40 px-3 py-2 text-left";
+                "flex min-h-12 flex-col items-start justify-center rounded-xl border border-[#a01aa6]/40 px-3 py-2 text-left";
               const body = (
                 <>
                   <span className="text-sm font-extrabold">{m}</span>
@@ -246,7 +246,7 @@ export function UpiLaunchLab() {
           type="button"
           onClick={record}
           disabled={!lastRun}
-          className="min-h-12 w-full rounded-xl bg-[#5b3df5] text-sm font-extrabold text-white disabled:opacity-40"
+          className="min-h-12 w-full rounded-xl bg-[#a01aa6] text-sm font-extrabold text-white disabled:opacity-40"
           data-testid="lab-record-btn"
         >
           Record result

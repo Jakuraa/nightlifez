@@ -22,13 +22,13 @@ export default function OfflinePage() {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="rounded-full bg-[#5b3df5] px-5 py-2.5 text-sm font-bold text-white"
+          className="rounded-full bg-[#a01aa6] px-5 py-2.5 text-sm font-bold text-white"
         >
           Try Again
         </button>
         <Link
           href="/"
-          className="rounded-full border border-[#e5e3f1] bg-white px-5 py-2.5 text-sm font-bold text-[#111319]"
+          className="rounded-full border border-[#ebe3eb] bg-white px-5 py-2.5 text-sm font-bold text-[#111319]"
         >
           Go Home
         </Link>

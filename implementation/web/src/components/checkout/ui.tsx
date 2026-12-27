@@ -16,7 +16,7 @@ export function PrimaryButton({
       ref={ref}
       data-primary="true"
       {...rest}
-      className={`min-h-14 w-full rounded-2xl bg-[#5b3df5] px-5 text-base font-extrabold text-white transition hover:bg-[#4328d6] disabled:cursor-not-allowed disabled:bg-[#cbd5e1] ${className}`}
+      className={`min-h-14 w-full rounded-2xl bg-[#a01aa6] px-5 text-base font-extrabold text-white transition hover:bg-[#7f1285] disabled:cursor-not-allowed disabled:bg-[#cbd5e1] ${className}`}
     >
       {children}
     </button>
@@ -35,7 +35,7 @@ export function SecondaryButton({
       type="button"
       ref={ref}
       {...rest}
-      className={`min-h-11 rounded-xl border border-[#d6d9e4] bg-white px-4 text-sm font-bold text-[#111319] transition hover:border-[#5b3df5] disabled:opacity-50 ${className}`}
+      className={`min-h-11 rounded-xl border border-[#d6d9e4] bg-white px-4 text-sm font-bold text-[#111319] transition hover:border-[#a01aa6] disabled:opacity-50 ${className}`}
     >
       {children}
     </button>

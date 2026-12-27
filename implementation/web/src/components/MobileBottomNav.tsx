@@ -13,9 +13,10 @@ import { MARKET } from "@/lib/market";
 const MARKET_TABS = [
   { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
   { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
-  { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
-  { href: "/bookings", label: "My pass", match: (p: string) => p.startsWith("/bookings") }
+  { href: "/bookings", label: "Tickets", match: (p: string) => p.startsWith("/bookings") },
+  { href: "/account", label: "Profile", match: (p: string) => p.startsWith("/account") }
 ];
+const ICON: Record<string, string> = { "/": "M3 11l9-8 9 8v10h-6v-6H9v6H3z", "/events": "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4", "/bookings": "M4 7h16v4a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 7v11", "/account": "M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6" };
 const BOTTOM_TABS = MARKET ? MARKET_TABS : [
 
   { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
@@ -68,7 +69,7 @@ export function MobileBottomNav() {
     <nav
       aria-label="Mobile navigation"
       data-testid="mobile-bottom-nav"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e5e3f1] bg-white/95 backdrop-blur-md md:hidden nlz-safe-bottom"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-[#ebe3eb] bg-white/95 backdrop-blur-md md:hidden nlz-safe-bottom"
     >
       <div className="mx-auto grid max-w-lg grid-cols-4 px-1 pt-1">
         {BOTTOM_TABS.map((tab) => {
@@ -78,23 +79,23 @@ export function MobileBottomNav() {
               ? cityHomeHref(activeCity)
               : tab.href === "/events"
                 ? cityEventsHref(activeCity)
-                : activeCity
+                : activeCity && !MARKET
                   ? `${tab.href}?city=${encodeURIComponent(activeCity)}`
                   : tab.href;
           return (
             <Link prefetch={prefetchFor(href)}
               key={tab.href}
               href={href}
-              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl px-1 py-1 text-[10px] font-bold transition ${
-                active ? "text-[#5b3df5]" : "text-[#555c6e] hover:text-[#111319]"
+              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl px-1 py-1 text-[11px] font-bold transition ${
+                active ? "text-[#a01aa6]" : "text-[#555c6e] hover:text-[#111319]"
               }`}
             >
-              <span
+              {MARKET ? <svg viewBox="0 0 24 24" className={`mb-0.5 size-6 rounded-lg p-0.5 ${active ? "bg-[#f9e6fa]" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON[tab.href] ?? ""} /></svg> : <span
                 className={`mb-0.5 h-1 w-5 rounded-full transition ${
-                  active ? "bg-[#5b3df5]" : "bg-transparent"
+                  active ? "bg-[#a01aa6]" : "bg-transparent"
                 }`}
                 aria-hidden="true"
-              />
+              />}
               <span className="truncate">{tab.label}</span>
             </Link>
           );

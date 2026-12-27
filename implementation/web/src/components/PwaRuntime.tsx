@@ -9,6 +9,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 import type {} from "./InstallApp";
+import { lastRole } from "@/lib/roleSwitch";
 
 const DISMISS_KEY = "nlz_pwa_install_dismissed_v1";
 
@@ -20,6 +21,9 @@ export function PwaRuntime() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+
+    // the installed app opens on the side that was used last
+    if (new URLSearchParams(location.search).get("app") === "1") { if (lastRole() === "organiser") { location.replace("/organiser/sell"); return; } history.replaceState(history.state, "", location.pathname + location.hash); }
 
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -86,7 +90,7 @@ export function PwaRuntime() {
   return (
     <div
       data-testid="pwa-install-banner"
-      className="fixed bottom-20 left-3 right-3 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[#e5e3f1] bg-white/95 p-3 shadow-lg backdrop-blur-md md:bottom-4"
+      className="fixed bottom-20 left-3 right-3 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[#ebe3eb] bg-white/95 p-3 shadow-lg backdrop-blur-md md:bottom-4"
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <img
@@ -110,7 +114,7 @@ export function PwaRuntime() {
           <button
             type="button"
             onClick={() => void installApp()}
-            className="rounded-full bg-[#5b3df5] px-3.5 py-1.5 text-xs font-bold text-white"
+            className="rounded-full bg-[#a01aa6] px-3.5 py-1.5 text-xs font-bold text-white"
           >
             Install
           </button>
@@ -119,7 +123,7 @@ export function PwaRuntime() {
           type="button"
           onClick={dismiss}
           aria-label="Dismiss install prompt"
-          className="rounded-full border border-[#e5e3f1] px-2.5 py-1.5 text-xs font-bold text-[#555c6e]"
+          className="rounded-full border border-[#ebe3eb] px-2.5 py-1.5 text-xs font-bold text-[#555c6e]"
         >
           ✕
         </button>

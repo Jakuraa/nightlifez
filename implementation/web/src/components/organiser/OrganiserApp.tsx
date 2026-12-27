@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Box, call, Field, Go, inputCls } from "@/components/market/ui";
 import { Chip, useData, Wait } from "@/components/admin/parts";
 import { resetClientSession } from "@/lib/clientSession";
+import { rememberRole, switchRole } from "@/lib/roleSwitch";
 import type { Power } from "@/lib/marketplace/team";
 import { Events } from "./Events";
 import { HomeTab } from "./HomeTab";
@@ -44,7 +45,7 @@ export function OrganiserApp() {
   useEffect(() => { if (org && d && !o) { setOrg(""); try { localStorage.removeItem("nlz_org"); } catch { /* private window */ } } }, [org, d, o]);
   const now = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id ?? "home";
   const oid = o?.id;
-  useEffect(() => { if (oid) void call(api(oid), { action: "seen", tab: now }).catch(() => {}); }, [oid, now]); // which pages organisers use
+  useEffect(() => { if (oid) { rememberRole("organiser"); void call(api(oid), { action: "seen", tab: now }).catch(() => {}); } }, [oid, now]); // which pages organisers use
   const out = async () => { resetClientSession(); await fetch("/api/auth/signout", { method: "POST" }).catch(() => {}); location.href = "/organiser/sell"; };
 
   if (home.state === "login") return <main className="mx-auto min-h-screen max-w-md bg-[#f6f7fb] px-4 pt-6 text-[#111319]"><Logo /><div className="mt-6"><Login /></div></main>;
@@ -52,7 +53,7 @@ export function OrganiserApp() {
   if (!o) return (
     <main className="mx-auto min-h-screen max-w-md bg-[#f6f7fb] px-4 pt-6 text-[#111319]"><Logo />
       <div className="mt-6 space-y-3"><Box title="What is your brand called?" note="Your buyers see this name on every event."><Field label="Brand or company name"><input className={inputCls} value={name} maxLength={60} autoComplete="organization" onChange={(x) => setName(x.target.value)} /></Field><div className="mt-4"><Go disabled={name.trim().length < 3} run={async () => { await call(API, { action: "start", name }); await reload(); }}>Continue</Go></div></Box>
-        <p className="px-2 text-sm text-[#5e6473]">You work for an organiser? Ask them to add your number {d.phone ? <b className="text-[#111319]">{d.phone}</b> : null} to their team, then open this page again. <button type="button" onClick={() => void out()} className="font-bold text-[#5b3df5]">Log out</button></p></div>
+        <p className="px-2 text-sm text-[#5e6473]">You work for an organiser? Ask them to add your number {d.phone ? <b className="text-[#111319]">{d.phone}</b> : null} to their team, then open this page again. <button type="button" onClick={() => void switchRole("guest")} className="font-bold text-[#a01aa6]">Back to my tickets</button> or <button type="button" onClick={() => void out()} className="font-bold text-[#a01aa6]">log out</button></p></div>
     </main>);
 
   const props = { d, o, org: o.id, reload, go };
@@ -63,8 +64,8 @@ export function OrganiserApp() {
     <div className="min-h-screen bg-[#f6f7fb] text-[#111319] lg:grid lg:grid-cols-[232px_1fr]">
       <aside className="sticky top-0 hidden h-screen flex-col border-r border-[#e4e6f0] bg-white p-4 lg:flex">
         <Logo /><div className="mt-6 border-y border-[#eef0f5] py-4">{who}</div>
-        <nav aria-label="Pages" className="mt-3 space-y-1">{tabs.map((t) => <button key={t.id} type="button" aria-current={now === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left font-bold ${now === t.id ? "bg-[#ece8ff] text-[#4326d6]" : "text-[#4a5060] hover:bg-[#f6f7fb]"}`}><Icon d={t.d} />{t.name}</button>)}</nav>
-        <button type="button" onClick={() => void out()} className="mt-auto min-h-11 rounded-xl px-3 text-left font-bold text-[#5e6473] hover:bg-[#f6f7fb]">Log out</button>
+        <nav aria-label="Pages" className="mt-3 space-y-1">{tabs.map((t) => <button key={t.id} type="button" aria-current={now === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left font-bold ${now === t.id ? "bg-[#f9e6fa] text-[#7f1285]" : "text-[#4a5060] hover:bg-[#f6f7fb]"}`}><Icon d={t.d} />{t.name}</button>)}</nav>
+        <button type="button" onClick={() => void switchRole("guest")} className="mt-auto min-h-11 rounded-xl px-3 text-left font-bold text-[#4a5060] hover:bg-[#f6f7fb]">⇄ Switch to guest</button><button type="button" onClick={() => void out()} className="min-h-11 rounded-xl px-3 text-left font-bold text-[#5e6473] hover:bg-[#f6f7fb]">Log out</button>
       </aside>
       <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-4 lg:px-8 lg:pb-16 lg:pt-8">
         <header className="mb-4 flex items-start justify-between gap-3 lg:hidden"><Logo /><div className="max-w-[50%] text-right [&_p]:justify-end">{who}</div></header>
@@ -72,9 +73,9 @@ export function OrganiserApp() {
         {now === "home" ? <HomeTab {...props} /> : now === "events" ? <Events {...props} openId={eventId} /> : now === "door" ? <Door {...props} openId={eventId} /> : now === "numbers" ? <Numbers {...props} openId={eventId} /> : now === "ads" ? <Ads {...props} openId={eventId} /> : now === "money" ? <MoneyTab {...props} /> : now === "team" ? <Team {...props} /> : now === "help" ? <Help {...props} /> : <SettingsTab key={o.id} {...props} />}
       </main>
       <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e4e6f0] bg-white nlz-safe-bottom lg:hidden">
-        {more ? <div className="grid grid-cols-2 gap-2 border-b border-[#eef0f5] p-3">{rest.map((t) => <button key={t.id} type="button" onClick={() => go(t.id)} className={`flex min-h-12 items-center gap-3 rounded-2xl border px-4 text-left font-bold ${now === t.id ? "border-[#5b3df5] bg-[#f5f3ff]" : "border-[#e4e6f0]"}`}><Icon d={t.d} />{t.name}</button>)}<button type="button" onClick={() => void out()} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold text-[#5e6473]">Log out</button></div> : null}
-        <div className="grid grid-flow-col auto-cols-fr">{main4.map((t) => <button key={t.id} type="button" aria-current={now === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-xs font-bold ${now === t.id ? "text-[#4326d6]" : "text-[#5e6473]"}`}><Icon d={t.d} />{t.name}</button>)}
-          <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-bold ${more || rest.some((t) => t.id === now) ? "text-[#4326d6]" : "text-[#5e6473]"}`}><svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2" /><circle cx="12" cy="12" r="2.2" /><circle cx="19" cy="12" r="2.2" /></svg>More</button></div>
+        {more ? <div className="grid grid-cols-2 gap-2 border-b border-[#eef0f5] p-3">{rest.map((t) => <button key={t.id} type="button" onClick={() => go(t.id)} className={`flex min-h-12 items-center gap-3 rounded-2xl border px-4 text-left font-bold ${now === t.id ? "border-[#a01aa6] bg-[#fdf5fd]" : "border-[#e4e6f0]"}`}><Icon d={t.d} />{t.name}</button>)}<button type="button" onClick={() => void switchRole("guest")} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold">⇄ Switch to guest</button><button type="button" onClick={() => void out()} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold text-[#5e6473]">Log out</button></div> : null}
+        <div className="grid grid-flow-col auto-cols-fr">{main4.map((t) => <button key={t.id} type="button" aria-current={now === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-xs font-bold ${now === t.id ? "text-[#7f1285]" : "text-[#5e6473]"}`}><Icon d={t.d} />{t.name}</button>)}
+          <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-bold ${more || rest.some((t) => t.id === now) ? "text-[#7f1285]" : "text-[#5e6473]"}`}><svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2" /><circle cx="12" cy="12" r="2.2" /><circle cx="19" cy="12" r="2.2" /></svg>More</button></div>
       </nav>
     </div>
   );

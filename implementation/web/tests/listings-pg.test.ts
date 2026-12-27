@@ -6,7 +6,7 @@ import test from "node:test";
 import { ensureSchemaBootstrapped } from "../src/lib/bootstrapDb.ts";
 import { getPool, resetPoolForTests } from "../src/lib/db.ts";
 import { applyEventListFilters, dateWindow, eventDays, parseEventListFilters } from "../src/lib/eventFilters.ts";
-import { asPeriod, daysOf, phoneOf, phoneParts, readFilter } from "../src/lib/insights/dims.ts";
+import { asPeriod, daysOf, phoneOf, phoneParts, readCross, readFilter } from "../src/lib/insights/dims.ts";
 import { editAd, listAds, orderAd, runAds, stopAd } from "../src/lib/marketplace/adrun.ts";
 import { setShopBridgeForTests, type PaidOrder, type ShopCode, type ShopEvent } from "../src/lib/marketplace/bridge.ts";
 import { checkIn, getDoor, guestPass, importGuests, readGuestLines } from "../src/lib/marketplace/door.ts";
@@ -14,6 +14,7 @@ import { checkGoals, getEventExtras, listCodes, listOrganiserEvents, publishOrga
 import { bookingFee } from "../src/lib/marketplace/fee.ts";
 import { advanceOk, CATEGORIES, FIRST, KINDS } from "../src/lib/marketplace/kinds.ts";
 import { makeLink, listSources, paidPromoter } from "../src/lib/marketplace/links.ts";
+import { getMe, saveMe, slotOf } from "../src/lib/marketplace/me.ts";
 import { confirmMoney, syncPaidOrders } from "../src/lib/marketplace/orders.ts";
 import { decideOrganiser, saveFile, submitVerification } from "../src/lib/marketplace/organisers.ts";
 import { askState, askToJoin, decideAsks, listAsks } from "../src/lib/marketplace/requests.ts";
@@ -44,6 +45,13 @@ test("report dates and filters", () => {
   assert.deepEqual(readFilter(new URLSearchParams("f_city=Chennai&f_os=&x=1&f_bad=2")), { city: "Chennai" });
   assert.equal(phoneOf("Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120 Mobile Safari/537.36 Instagram 310"), "Android, Instagram");
   assert.deepEqual(phoneParts("Android, Instagram"), { device: "Phone", os: "Android", browser: "Instagram app" });
+});
+test("a buyer's tickets: today, coming and past, also for nights that end at 4 in the morning", () => {
+  const t = (starts: string, ends = "", o = {}) => ({ starts, ends, until: "", kind: "event", off: false, ...o }), night = Date.parse("2026-12-29T20:30:00Z") /* 2 am on the 30th in India */, noon = Date.parse("2026-12-30T06:30:00Z");
+  assert.equal(slotOf(t("2026-12-29T21:00", "2026-12-30T04:00"), night), "today"); assert.equal(slotOf(t("2026-12-29T21:00", "2026-12-30T04:00"), noon), "past");
+  assert.equal(slotOf(t("2026-12-29"), night), "today"); assert.equal(slotOf(t("2026-12-29"), noon), "past"); assert.equal(slotOf(t("2026-12-31T18:00", "2026-12-31T22:00"), noon), "coming");
+  assert.equal(slotOf(t("2026-12-01T18:00", "2026-12-01T22:00", { until: "2027-01-01" }), noon), "coming"); assert.equal(slotOf(t("2026-12-31", "", { off: true }), noon), "off");
+  assert.deepEqual(readCross(new URLSearchParams("cross=city,hour")), ["city", "hour"]); assert.equal(readCross(new URLSearchParams("cross=city,phone")), null);
 });
 test("public list: days, times, prices", () => {
   const e = (id: string, startsAt: string, endsAt: string, o = {}) => ({ id, title: id, startsAt, endsAt, dateLabel: "x", category: "parties", citySlug: "bengaluru", venueName: "V", organizerName: "O", summary: "", lineup: [], isFeatured: false, tiers: [{ priceInr: 500 }], ...o }) as never;
@@ -118,6 +126,14 @@ test("listings on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : false }
     await t.test("promoters: what is owed follows the tickets", async () => {
       const e = await make(), l = await makeLink(org, { eventId: e.id, name: "Priya", channel: "Promoter", pay: 50 }, who); paid = [order(e.id, e.e.types[0]!.id, 1400, { qty: 2, src: l.code })]; await syncPaidOrders();
       await paidPromoter(org, l.code, 60, who); const r = (await listSources(org, null)).find((x) => x.src === l.code)!; assert.deepEqual([r.tickets, r.pay, r.paidOut], [2, 50, 60]);
+    });
+    await t.test("the ticket wallet shows only the proven number's own tickets", async () => {
+      const e = await make(), wa = `91${String(6000000000 + parseInt(run, 16) % 1e9)}`, uid = `u-${run}`, me = (o = {}) => ({ user: { id: uid, phone: `+${wa}`, phoneVerifiedAt: new Date().toISOString(), ...o }, roles: [], assignments: [] }) as never;
+      await getPool()!.query("INSERT INTO users (id, full_name, phone) VALUES ($1,'NIGHTLIFEZ Member',$2)", [uid, `+${wa}`]);
+      const a = order(e.id, e.e.types[0]!.id, 700, { wa, buyer: "Mira" }), b = order(e.id, e.e.types[0]!.id, 700, { wa: "919999900001", buyer: "Else" }); paid = [a, b]; await syncPaidOrders();
+      const m = await getMe(me()); assert.deepEqual(m.tickets.map((x) => x.code), [a.code]); assert.equal(m.profile.name, "Mira"); assert.ok(!JSON.stringify(m).includes("9999900001"));
+      await assert.rejects(getMe(me({ phoneVerifiedAt: null })), /log in/); await assert.rejects(saveMe(me(), { name: "Mira R", gender: "Woman", age: 20, city: "chennai" }), /21/);
+      await saveMe(me(), { name: "Mira R", gender: "Woman", age: 29, city: "chennai" }); const p = (await getMe(me())).profile; assert.deepEqual([p.name, p.age, p.city], ["Mira R", 29, "chennai"]);
     });
     await t.test("no ad spends money before the owner says yes; then Meta gets the whole brief", async () => {
       const e = await make(), brief = { goal: "tickets", from: at(24).slice(0, 10), cities: [{ id: "bengaluru", km: 25 }, { id: "chennai", km: 40 }], interests: ["nightlife", "nonsense"], headline: "Dance till 2", instagram: "@ls.events", collab: true, offer: "Early bird", notes: "Blue look", language: "Tamil" }, raw = { eventId: e.id, budget: 1000, days: 4, km: 25, ageMin: 23, ageMax: 35, who: "all", text: "Two floors of music all night, come and dance.", payBy: "UPI", brief };

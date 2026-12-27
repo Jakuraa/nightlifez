@@ -32,11 +32,11 @@ export default async function ArtistDetailPage({
 
       <main className="mx-auto max-w-5xl space-y-6 px-3 py-6 sm:px-6">
         <section className="flex flex-col items-center gap-5 rounded-3xl border border-[#e4e6f0] bg-white p-6 text-center sm:flex-row sm:text-left">
-          <div className="h-32 w-32 shrink-0 overflow-hidden rounded-full border-4 border-[#efeafe]">
+          <div className="h-32 w-32 shrink-0 overflow-hidden rounded-full border-4 border-[#fbebfb]">
             <img src={artist.artworkUrl} alt={artist.name} className="h-full w-full object-cover" />
           </div>
           <div className="space-y-2">
-            <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-xs font-bold text-[#5b3df5]">
+            <span className="inline-block rounded-full bg-[#fbebfb] px-3 py-1 text-xs font-bold text-[#a01aa6]">
               {artist.role} · {artist.followersLabel}
             </span>
             <h1 className="text-2xl font-extrabold text-[#111319] sm:text-3xl">{artist.name}</h1>
@@ -65,7 +65,7 @@ export default async function ArtistDetailPage({
               ))}
             </div>
           )}
-          <Link href="/events" className="mt-5 inline-block text-xs font-bold text-[#5b3df5] underline">
+          <Link href="/events" className="mt-5 inline-block text-xs font-bold text-[#a01aa6] underline">
             ← Explore all events
           </Link>
         </section>

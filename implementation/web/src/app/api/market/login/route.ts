@@ -16,7 +16,7 @@ const page = (title: string, body: string, status = 200) =>
 export function GET(request: Request) {
   const t = new URL(request.url).searchParams.get("t") ?? "";
   if (!/^[A-Za-z0-9_-]{43}$/.test(t)) return page("Link not valid", "<p>Please send LOGIN again on WhatsApp.</p>", 400);
-  return page("Welcome to NIGHTLIFEZ", `<p>Tap to open your account.</p><form method="post"><input type="hidden" name="t" value="${t}"><button style="width:100%;min-height:52px;border:0;border-radius:99px;background:#5b3df5;color:#fff;font:700 17px Inter,system-ui,sans-serif">Continue</button></form>`);
+  return page("Welcome to NIGHTLIFEZ", `<p>Tap to open your account.</p><form method="post"><input type="hidden" name="t" value="${t}"><button style="width:100%;min-height:52px;border:0;border-radius:99px;background:#a01aa6;color:#fff;font:700 17px Inter,system-ui,sans-serif">Continue</button></form>`);
 }
 export async function POST(request: Request) {
   if (!(await checkSharedRateLimit(`market-login:${getTrustedClientIp(request)}`, 40, 60_000))) return page("Please wait", "<p>Too many tries. Please try again in a minute.</p>", 429);
@@ -47,6 +47,8 @@ export async function POST(request: Request) {
     const k = await loginWithWhatsAppToken(String((await request.formData()).get("t") ?? "")), { token, admin } = k; await keep(k);
     const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "", proto = new URL(request.url).protocol;
     // on the organisers' address everybody opens the organiser page, also the owner of NIGHTLIFEZ
+    // on nightlifez.com a guest opens his tickets; there he can switch to his events
+    if (!admin && /^(www\.)?nightlifez\.com$/.test(host.split(":")[0]!)) return cookie(NextResponse.redirect(new URL("/bookings", `${proto}//${host}`), 303), token, admin);
     const surface = admin && !host.startsWith("partner.") ? "admin" : "partner", target = targetHostForSurface(surface, host);
     // The cookie belongs to this host. The assistant sends the owner to admin. and organisers to partner., so they already match.
     const res = NextResponse.redirect(target === host ? `${proto}//${target}/` : new URL(surface === "admin" ? "/admin" : "/organiser/sell", `${proto}//${host}`), 303);

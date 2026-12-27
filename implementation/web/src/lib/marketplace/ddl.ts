@@ -323,4 +323,13 @@ CREATE TABLE IF NOT EXISTS join_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_join_requests_org ON join_requests (organization_id, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_market_checkins_ref ON market_checkins (ref, at DESC);
+CREATE TABLE IF NOT EXISTS guest_profiles (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  gender TEXT NOT NULL,
+  born_year INTEGER NOT NULL,
+  city TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_market_orders_phone ON market_orders (phone, paid_at DESC);
 `;

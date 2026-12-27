@@ -95,7 +95,7 @@ function CopyRow({ label, value, share }: { label: string; value: string; share?
       <p className="text-xs font-bold text-[#5e6473]">{label}</p>
       <p className="break-all rounded-xl bg-[#f4f1ff] px-3 py-3 font-mono text-sm font-bold text-[#111319]" data-testid={`copy-${label.toLowerCase().replace(/\W+/g, "-")}`}>{value}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => void copy()} className="min-h-11 flex-1 rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white">
+        <button type="button" onClick={() => void copy()} className="min-h-11 flex-1 rounded-xl bg-[#a01aa6] px-4 text-sm font-bold text-white">
           {copied ? "Copied" : `Copy ${label.toLowerCase()}`}
         </button>
         {share ? (
@@ -139,7 +139,7 @@ function FirstRun({ c, onDone }: { c: Creator; onDone: () => void }) {
   const camp = c.campaigns.find((x) => x.state === "active") ?? c.campaigns[0];
   const link = camp?.linkUrl ?? c.primaryLinkUrl;
   return (
-    <section className="space-y-4 rounded-3xl border border-[#5b3df5] bg-white p-4 sm:p-6" aria-label="Welcome">
+    <section className="space-y-4 rounded-3xl border border-[#a01aa6] bg-white p-4 sm:p-6" aria-label="Welcome">
       <h1 className="text-xl font-extrabold text-[#111319]">Welcome, {c.name.split(/\s+/)[0]}. You can start sharing now.</h1>
       <p className="text-sm text-[#5e6473]">
         {c.organizationName} added you{camp ? <> to <b>{camp.name}</b></> : null}. Every ticket bought through your link or with your code counts for you once the organiser verifies the payment.
@@ -196,9 +196,9 @@ export default function CreatorPortalPage() {
             <h1 className="text-lg font-extrabold text-[#111319]">{error.suspended ? "Your creator access is paused" : "Creator portal"}</h1>
             <p className="mt-1 text-sm text-[#5e6473]">{error.message}</p>
             {error.status === 401 ? (
-              <Link prefetch={false} href="/account" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[#5b3df5] px-4 text-sm font-bold text-white">Sign in with WhatsApp</Link>
+              <Link prefetch={false} href="/account" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[#a01aa6] px-4 text-sm font-bold text-white">Sign in with WhatsApp</Link>
             ) : !error.suspended ? (
-              <Link prefetch={false} href="/promoter/apply" className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-[#5b3df5] px-4 text-sm font-bold text-[#5b3df5]">Apply as a creator</Link>
+              <Link prefetch={false} href="/promoter/apply" className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-[#a01aa6] px-4 text-sm font-bold text-[#a01aa6]">Apply as a creator</Link>
             ) : null}
           </section>
         ) : creators === null ? (
@@ -221,7 +221,7 @@ export default function CreatorPortalPage() {
 
             <section className="space-y-3 rounded-3xl border border-[#e4e6f0] bg-white p-4 sm:p-6" aria-label="Your link and code">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h1 className="text-lg font-extrabold text-[#111319]">{c.name}{c.handle ? <span className="ml-2 text-[#5b3df5]">@{c.handle}</span> : null}</h1>
+                <h1 className="text-lg font-extrabold text-[#111319]">{c.name}{c.handle ? <span className="ml-2 text-[#a01aa6]">@{c.handle}</span> : null}</h1>
                 <span className="rounded-full bg-[#dcfce7] px-3 py-1 text-xs font-bold text-[#166534]">Active · {c.organizationName}</span>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -265,14 +265,14 @@ export default function CreatorPortalPage() {
                     {camp.assets.map((a, i) => (
                       <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#eef0f6] p-3 text-sm">
                         <span className="font-bold">{a.title}</span>
-                        {a.url ? <a href={a.url} target="_blank" rel="noopener noreferrer" download className="min-h-11 inline-flex items-center rounded-xl border border-[#5b3df5] px-3 font-bold text-[#5b3df5]">Download</a> : null}
+                        {a.url ? <a href={a.url} target="_blank" rel="noopener noreferrer" download className="min-h-11 inline-flex items-center rounded-xl border border-[#a01aa6] px-3 font-bold text-[#a01aa6]">Download</a> : null}
                         {a.copyText ? <p className="w-full whitespace-pre-line text-[#5e6473]">{a.copyText}</p> : null}
                       </div>
                     ))}
                   </div>
                 ) : null}
                 <details>
-                  <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-[#5b3df5]">Numbers for this campaign</summary>
+                  <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-[#a01aa6]">Numbers for this campaign</summary>
                   <div className="space-y-2 pt-2">
                     <SalesKpis k={camp.kpis} />
                     <CommissionStrip k={camp.kpis} />

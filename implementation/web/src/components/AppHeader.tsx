@@ -30,7 +30,7 @@ const ALL_TABS = [
     match: (p: string) => p.startsWith("/exclusive-access") || p.startsWith("/memberships")
   }
 ];
-const CONSUMER_TABS = MARKET ? ALL_TABS.filter((t) => t.href !== "/exclusive-access") : ALL_TABS;
+const CONSUMER_TABS = MARKET ? ALL_TABS.filter((t) => t.href !== "/exclusive-access" && t.href !== "/trips") : ALL_TABS;
 
 export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: AppHeaderProps) {
   const pathname = usePathname() || "/";
@@ -117,12 +117,15 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
     if (searchQuery.trim()) params.set("q", searchQuery.trim());
     if (searchScope !== "all") params.set("type", searchScope);
     if (effectiveCity !== "all") params.set("city", effectiveCity);
+    if (MARKET) { // one search, on the list with all its filters
+      const next = new URLSearchParams({ find: searchQuery.trim() }); router.push(cityEventsHref(effectiveCity, next)); return;
+    }
     router.push(`/search?${params.toString()}`);
   }
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-[#e5e3f1] bg-white/95 backdrop-blur-md nlz-safe-top">
+      <header className="sticky top-0 z-40 border-b border-[#ebe3eb] bg-white/95 backdrop-blur-md nlz-safe-top">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 sm:px-6 lg:flex-nowrap lg:gap-4">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
             <BrandMark href="/" size={32} isDemo={detectedDemo} />
@@ -131,9 +134,9 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               type="button"
               onClick={() => setCityModalOpen(true)}
               aria-label="Select city"
-              className="flex min-h-[40px] min-w-0 items-center gap-2 rounded-full border border-[#e5e3f1] bg-[#f7f6fc] px-3 py-1.5 text-left transition hover:border-[#5b3df5]"
+              className="flex min-h-[40px] min-w-0 items-center gap-2 rounded-full border border-[#ebe3eb] bg-[#faf7fa] px-3 py-1.5 text-left transition hover:border-[#a01aa6]"
             >
-              <span className="text-[#5b3df5]" aria-hidden="true">
+              <span className="text-[#a01aa6]" aria-hidden="true">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 010-5 2.5 2.5 0 010 5z" />
                 </svg>
@@ -155,19 +158,19 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
           {/* Unified Search Bar */}
           <form
             onSubmit={handleSearchSubmit}
-            className="order-3 flex w-full items-center overflow-hidden rounded-full border border-[#e5e3f1] bg-[#f7f6fc] pl-3 pr-1.5 transition focus-within:border-[#5b3df5] focus-within:bg-white lg:order-2 lg:max-w-lg lg:flex-1"
+            className="order-3 flex w-full items-center overflow-hidden rounded-full border border-[#ebe3eb] bg-[#faf7fa] pl-3 pr-1.5 transition focus-within:border-[#a01aa6] focus-within:bg-white lg:order-2 lg:max-w-lg lg:flex-1"
           >
             <select
               aria-label="Search category"
               value={searchScope}
               onChange={(e) => setSearchScope(e.target.value)}
-              className="hidden bg-transparent pr-2 text-xs font-semibold text-[#555c6e] outline-none sm:block"
+              className={`hidden bg-transparent pr-2 text-xs font-semibold text-[#555c6e] outline-none ${MARKET ? "" : "sm:block"}`}
             >
               <option value="all">All</option>
               <option value="events">Events</option>
               <option value="artists">Artists</option>
             </select>
-            <span className="hidden h-4 w-px bg-[#cbd0e0] sm:block" aria-hidden="true" />
+            <span className={`hidden h-4 w-px bg-[#cbd0e0] ${MARKET ? "" : "sm:block"}`} aria-hidden="true" />
             <input
               type="search"
               value={searchQuery}
@@ -179,13 +182,13 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               minLength={SEARCH_MIN_CHARS}
               title={searchHint ?? undefined}
               aria-invalid={searchHint ? true : undefined}
-              placeholder="Search events, parties, artists, venues..."
+              placeholder={MARKET ? "Event, place or organiser" : "Search events, parties, artists, venues..."}
               aria-label="Search nightlifez"
               className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-xs text-[#111319] placeholder:text-[#555c6e] outline-none sm:text-sm"
             />
             <button
               type="submit"
-              className="shrink-0 rounded-full bg-[#5b3df5] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#4629d9]"
+              className="shrink-0 rounded-full bg-[#a01aa6] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#7f1285]"
             >
               Search
             </button>
@@ -202,19 +205,19 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               href="/bookings"
               className={`${MARKET ? "hidden sm:block " : ""}rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
                 pathname.startsWith("/bookings")
-                  ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
-                  : "border-[#e5e3f1] bg-white text-[#111319] hover:border-[#5b3df5]"
+                  ? "border-[#a01aa6] bg-[#fbebfb] text-[#a01aa6]"
+                  : "border-[#ebe3eb] bg-white text-[#111319] hover:border-[#a01aa6]"
               }`}
             >
-              {MARKET ? "My pass" : "Tickets"}
+              {MARKET ? "My tickets" : "Tickets"}
             </Link>
             <Link prefetch={false}
               href="/account"
               aria-label="Account and profile"
               className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
                 pathname.startsWith("/account")
-                  ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
-                  : "border-[#e5e3f1] bg-[#f7f6fc] text-[#111319] hover:border-[#5b3df5]"
+                  ? "border-[#a01aa6] bg-[#fbebfb] text-[#a01aa6]"
+                  : "border-[#ebe3eb] bg-[#faf7fa] text-[#111319] hover:border-[#a01aa6]"
               }`}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -253,7 +256,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
                 href={href}
                 className={`shrink-0 border-b-2 px-3 py-2.5 text-xs font-bold transition sm:px-4 sm:text-sm ${
                   active
-                    ? "border-[#5b3df5] text-[#5b3df5]"
+                    ? "border-[#a01aa6] text-[#a01aa6]"
                     : "border-transparent text-[#555c6e] hover:text-[#111319]"
                 }`}
               >

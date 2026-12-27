@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { failed, hostOf, noStore, viewer } from "@/lib/admin/access";
-import { readFilter } from "@/lib/insights/dims";
+import { readCross, readFilter } from "@/lib/insights/dims";
 import { asPeriod, getInsights } from "@/lib/insights/service";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const a = await viewer(request, "home"); if ("response" in a) return a.response;
   try {
-    const q = new URL(request.url).searchParams, d = await getInsights(asPeriod(q.get("period")), hostOf(request), Date.now(), null, readFilter(q)), v = a.viewer;
+    const q = new URL(request.url).searchParams, d = await getInsights(asPeriod(q.get("period")), hostOf(request), Date.now(), null, readFilter(q), readCross(q)), v = a.viewer;
     return NextResponse.json({ ...d, viewer: v, notes: v.kind === "admin" ? d.notes : [], visitors: v.kind === "admin" ? d.visitors : v.kind === "investor" ? [] : d.visitors.map((x) => ({ ...x, name: "" })) }, { headers: noStore });
   } catch (e) { console.error("[insights]", e); return failed("The numbers could not be read. Please try again.", 503); }
 }

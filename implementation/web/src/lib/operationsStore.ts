@@ -265,7 +265,7 @@ export async function upsertOrganiserEvent(
       activePhase: input.activePhase ?? "GENERAL_SALE",
       partialReservePercent: null,
       isFeatured: false,
-      accentColor: "#5B3DF5",
+      accentColor: "#a01aa6",
       tiers,
       offers: []
     };
@@ -352,7 +352,7 @@ export async function upsertOrganiserEvent(
            is_featured, accent_color, created_by
          ) VALUES (
            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'/art/evt-solstice.svg',$11,$12,$13,$14,$15,$16,
-           $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27::jsonb,$28::jsonb,$29::jsonb,'[]'::jsonb,$30::jsonb,$31,NULL,FALSE,'#5B3DF5',$32
+           $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27::jsonb,$28::jsonb,$29::jsonb,'[]'::jsonb,$30::jsonb,$31,NULL,FALSE,'#a01aa6',$32
          )`,
         [
           eventId,

@@ -9,10 +9,10 @@ interface CategoryTagProps {
 export function CategoryTag({ label, tone = "neutral" }: CategoryTagProps) {
   const toneClass =
     tone === "violet"
-      ? "bg-[#efeafe] text-[#5b3df5] border-[#dfd6fe]"
+      ? "bg-[#fbebfb] text-[#a01aa6] border-[#dfd6fe]"
       : tone === "dark"
       ? "bg-[#111319]/75 text-white border-white/15 backdrop-blur"
-      : "bg-[#f3f2fa] text-[#555c6e] border-[#e5e3f1]";
+      : "bg-[#f3f2fa] text-[#555c6e] border-[#ebe3eb]";
 
   return (
     <span

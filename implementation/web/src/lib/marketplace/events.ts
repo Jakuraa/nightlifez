@@ -163,7 +163,7 @@ async function saveOne(orgId: string, v: z.infer<typeof organiserEventSchema>, a
     await c.query(
       `INSERT INTO events (id, slug, title, category, city_slug, venue_slug, venue_name, starts_at, ends_at, date_label, artwork_url, extra_json, sales_end, visibility, age_limit, organizer_name, organizer_rating, organizer_tenure, summary,
          highlights_json, facilities_json, policies_json, lineup_json, sales_timeline_json, active_phase, accent_color, organization_id, lifecycle_status, created_by, shop_category, updated_at)
-       VALUES ($1,$2,$3,$4,$20,$5,$6,$7,$8,$9,$10,$21,$22,$23,'21+',$11,$12,$13,$14,'[]','[]',$16,'[]','[]','GENERAL_SALE','#5B3DF5',$17,$18,$19,$15,NOW())
+       VALUES ($1,$2,$3,$4,$20,$5,$6,$7,$8,$9,$10,$21,$22,$23,'21+',$11,$12,$13,$14,'[]','[]',$16,'[]','[]','GENERAL_SALE','#a01aa6',$17,$18,$19,$15,NOW())
        ON CONFLICT (id) DO UPDATE SET title=$3, category=$4, city_slug=$20, venue_name=$6, starts_at=$7, ends_at=$8, date_label=$9, artwork_url=$10, extra_json=$21, sales_end=$22, visibility=$23, policies_json=$16, summary=$14, shop_category=$15, lifecycle_status=$18, goal_told_at = CASE WHEN events.starts_at = $7 THEN events.goal_told_at END, updated_at=NOW()`,
       [id, slug, v.title, categoryOf(v.category)!.page, venueSlug, v.venueName, toUtc(v.starts), toUtc(v.ends), labelOf(v), art, org.name, org.rating, org.tenure_label, v.about,
         v.category, JSON.stringify(["21+ only. Please carry a valid ID.", refund, ...v.extras.rules]), orgId, status, actor.id, v.city, JSON.stringify(x), closing({ ...v, extras: x }), v.extras.unlisted ? "UNLISTED" : "PUBLIC"]);

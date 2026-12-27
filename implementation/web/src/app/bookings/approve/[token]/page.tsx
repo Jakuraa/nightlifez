@@ -57,14 +57,14 @@ export default function ApprovedBookingPaymentPage() {
           <div className="rounded-2xl border border-[#dc2626] bg-white p-6">
             <h1 className="text-lg font-extrabold text-[#dc2626]">Approval Link Unavailable</h1>
             <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
-            <Link href="/events" className="mt-4 inline-block rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
+            <Link href="/events" className="mt-4 inline-block rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-bold text-white">
               Browse Events
             </Link>
           </div>
         ) : booking ? (
           <div className="space-y-4 rounded-3xl border border-[#e4e6f0] bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="rounded-full bg-[#efeafe] px-3 py-1 text-xs font-extrabold text-[#5b3df5]">
+              <span className="rounded-full bg-[#fbebfb] px-3 py-1 text-xs font-extrabold text-[#a01aa6]">
                 {booking.status}
               </span>
               <span className="font-mono text-xs font-bold text-[#5e6473]">{booking.referenceCode}</span>
@@ -88,7 +88,7 @@ export default function ApprovedBookingPaymentPage() {
               ))}
               <div className="flex justify-between border-t border-[#e4e6f0] pt-2 font-extrabold">
                 <span>Total (Demo Mode · No Real Charge)</span>
-                <span className="text-[#5b3df5]">{formatInr(booking.totalInr)}</span>
+                <span className="text-[#a01aa6]">{formatInr(booking.totalInr)}</span>
               </div>
             </div>
 
@@ -108,7 +108,7 @@ export default function ApprovedBookingPaymentPage() {
                     type="button"
                     disabled={paying}
                     onClick={() => void handleCompletePayment()}
-                    className="w-full rounded-2xl bg-[#5b3df5] py-3 text-sm font-extrabold text-white disabled:opacity-60"
+                    className="w-full rounded-2xl bg-[#a01aa6] py-3 text-sm font-extrabold text-white disabled:opacity-60"
                   >
                     {paying ? "Confirming Demo Payment..." : `Complete Demo Payment (${formatInr(booking.totalInr)}) & Get Passes`}
                   </button>
@@ -132,7 +132,7 @@ export default function ApprovedBookingPaymentPage() {
                   <div key={t.id} className="rounded-xl border border-[#e4e6f0] p-3 text-xs">
                     <div className="flex justify-between font-bold">
                       <span>{t.holderName} · {t.tierName}</span>
-                      <span className="font-mono text-[#5b3df5]">{t.ticketCode}</span>
+                      <span className="font-mono text-[#a01aa6]">{t.ticketCode}</span>
                     </div>
                     <div className="mt-1 truncate font-mono text-[10px] text-[#5e6473]">{t.qrToken}</div>
                   </div>

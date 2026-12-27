@@ -47,7 +47,7 @@ export function SaveItemButton({
         onClick={() => void toggle()}
         className={`rounded-full border px-4 py-2 text-xs font-bold transition ${
           saved
-            ? "border-[#5b3df5] bg-[#5b3df5] text-white"
+            ? "border-[#a01aa6] bg-[#a01aa6] text-white"
             : "border-white/30 bg-white/10 text-white hover:bg-white/20"
         }`}
       >

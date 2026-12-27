@@ -10,21 +10,21 @@
 
 :root {
   /* nightlifez Design System — Pearl & Electric Violet Palette */
-  --nlz-bg-pearl: #f7f6fc;
-  --nlz-bg-lavender: #efeafe;
+  --nlz-bg-pearl: #faf7fa;
+  --nlz-bg-lavender: #fbebfb;
   --nlz-surface: #ffffff;
   --nlz-surface-muted: #f3f2fa;
   --nlz-ink: #111319;
   --nlz-ink-muted: #555c6e;
-  --nlz-primary: #5b3df5;
-  --nlz-primary-hover: #4629d9;
+  --nlz-primary: #a01aa6;
+  --nlz-primary-hover: #7f1285;
   --nlz-cyan: #06b6d4;
   --nlz-magenta: #ec4899;
   --nlz-orange: #f97316;
   --nlz-success: #16a34a;
   --nlz-warning: #d97706;
   --nlz-danger: #dc2626;
-  --nlz-border: #e5e3f1;
+  --nlz-border: #ebe3eb;
   --nlz-radius-card: 1rem;
   --nlz-radius-pill: 9999px;
 
@@ -69,4 +69,33 @@ body {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* An empty date or time field is an invisible box on the iPhone; it keeps its height and its left edge here. */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value {
+  min-height: 1.5em;
+  text-align: left;
+}
+
+/* The NIGHTLIFEZ ticket: two half circles cut out on the tear line. */
+.nlz-ticket {
+  overflow: hidden;
+  border-radius: 1.1rem;
+  background: var(--nlz-surface);
+  filter: drop-shadow(0 0 1px rgb(17 19 25 / 0.28)) drop-shadow(0 6px 14px rgb(17 19 25 / 0.05));
+  -webkit-mask: radial-gradient(circle 0.55rem at 5.2rem 0, transparent 98%, #000) 0 0 / 100% 51% no-repeat, radial-gradient(circle 0.55rem at 5.2rem 100%, transparent 98%, #000) 0 100% / 100% 51% no-repeat;
+  mask: radial-gradient(circle 0.55rem at 5.2rem 0, transparent 98%, #000) 0 0 / 100% 51% no-repeat, radial-gradient(circle 0.55rem at 5.2rem 100%, transparent 98%, #000) 0 100% / 100% 51% no-repeat;
+}
+.nlz-tear {
+  border-left: 2px dashed #d5d8e6;
 }

@@ -39,7 +39,7 @@ const FLAG_LABEL: Record<string, string> = {
 };
 
 const input = "min-h-11 rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-sm";
-const btn = "min-h-11 rounded-xl bg-[#5b3df5] px-4 py-2 text-sm font-bold text-white disabled:opacity-50";
+const btn = "min-h-11 rounded-xl bg-[#a01aa6] px-4 py-2 text-sm font-bold text-white disabled:opacity-50";
 const btnGhost = "min-h-11 rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-sm font-bold text-[#111319]";
 
 /** A count where null means "no data" (no link exists yet), shown as an em dash, never as 0. */
@@ -425,7 +425,7 @@ export function CreatorsPanel({ org, events, onUpdated }: { org: Organization; e
           <article key={c.promoterId} className="rounded-xl border border-[#eef0f6] p-3" data-testid={`creator-${c.handle ?? c.promoterId}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-extrabold text-[#111319]">
-                #{c.rank} {c.name} {c.handle ? <span className="font-bold text-[#5b3df5]">@{c.handle}</span> : null} <span className="text-xs text-[#5e6473]">code {c.code}</span>
+                #{c.rank} {c.name} {c.handle ? <span className="font-bold text-[#a01aa6]">@{c.handle}</span> : null} <span className="text-xs text-[#5e6473]">code {c.code}</span>
               </p>
               <span className={`rounded-full px-2 py-1 text-xs font-bold ${c.status === "ACTIVE" ? "bg-[#dcfce7] text-[#166534]" : "bg-[#fee2e2] text-[#b91c1c]"}`}>{c.status === "ACTIVE" ? "Active" : "Suspended"}</span>
             </div>

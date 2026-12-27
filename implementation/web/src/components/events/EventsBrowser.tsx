@@ -6,6 +6,7 @@ import { EVENT_CITY_NAMES } from "@/lib/cityNames";
 import type { PulseEvent } from "@nightlifez/shared";
 import { EmptyState } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
+import { Panel } from "@/components/ui/Panel";
 import { applyEventListFilters, EVENT_CATEGORY_FILTERS, parseEventListFilters, TIMES } from "@/lib/eventFilters";
 import { categoryOf, KINDS } from "@/lib/marketplace/kinds";
 
@@ -16,7 +17,7 @@ const DEFAULTS: Record<string, string> = { category: "all", dateWindow: "all", s
 /** everything that counts as a filter; the sort does not */
 const KEYS = ["category", "dateWindow", "from", "to", "time", "free", "minPrice", "maxPrice", "maxDist", "tag", "type", "in", "by", "online", "find"];
 const nice = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-const pill = (on: boolean) => `inline-flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-bold ${on ? "border-[#111319] bg-[#111319] text-white" : "border-[#d9dce8] bg-white text-[#111319] hover:border-[#5b3df5]"}`;
+const pill = (on: boolean) => `inline-flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-bold ${on ? "border-[#111319] bg-[#111319] text-white" : "border-[#d9dce8] bg-white text-[#111319] hover:border-[#a01aa6]"}`;
 const box = "mt-1 min-h-11 w-full rounded-xl border border-[#d5d8e6] bg-white px-3 text-base font-medium";
 
 /**
@@ -54,29 +55,30 @@ export function EventsBrowser({ events }: { events: PulseEvent[] }) {
   return (
     <>
       <div className="space-y-3" data-testid="event-filters">
-        <div className="flex gap-2"><input type="search" aria-label="Search events" placeholder="Event, place or organiser" className="min-h-11 min-w-0 flex-1 rounded-full border border-[#d9dce8] bg-white px-5 text-base" value={sp.get("find") ?? ""} onChange={(e) => go({ find: e.target.value }, true)} /><button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={pill(open)}>Filters{on.length ? ` (${on.length})` : ""}</button></div>
-        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">{EVENT_CATEGORY_FILTERS.filter((c) => c.key === "all" || has.cat.has(c.key) || current("category") === c.key).map((c) => chip(c.key, { category: c.key }, current("category") === c.key, c.label))}</div>
-        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">{DATES.map(([k, n]) => chip(k, { dateWindow: k, from: "", to: "" }, current("dateWindow") === k && !sp.get("from") && !sp.get("to"), n))}</div>
-        {open ? <div className="grid gap-4 rounded-3xl border border-[#e4e6f0] bg-white p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4">
-          <label className="text-sm font-bold">From day<input type="date" className={box} min={today || undefined} value={sp.get("from") ?? ""} onChange={(e) => go({ from: e.target.value, dateWindow: "" })} /></label>
-          <label className="text-sm font-bold">Until day<input type="date" className={box} min={sp.get("from") || today || undefined} value={sp.get("to") ?? ""} onChange={(e) => go({ to: e.target.value, dateWindow: "" })} /></label>
-          {pick("Starting time", "time", TIMES.map(([k, n]) => [k, n]))}
-          {has.city.length > 1 ? pick("City", "in", has.city.map(([k, n]) => [k, `${city(k)} (${n})`])) : null}
-          {has.tag.length > 1 ? pick("Kind of event", "tag", has.tag.map(([k, n]) => [k, `${categoryOf(k)!.label} (${n})`])) : null}
-          {has.type.length > 1 ? pick("Listing", "type", has.type.map(([k, n]) => [k, `${KINDS.find((x) => x.id === k)?.name ?? k} (${n})`])) : null}
-          {has.by.length > 1 ? pick("Organiser", "by", [...has.by].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => [k, `${k} (${n})`])) : null}
-          <label className="text-sm font-bold">Sort<select className={box} value={current("sort")} onChange={(e) => go({ sort: e.target.value })}>{SORTS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
-          <div className="sm:col-span-2 lg:col-span-4"><p className="text-sm font-bold">Price</p><div className="mt-2 flex flex-wrap gap-2">{PRICES.map(([n, to]) => { const all = { free: "", minPrice: "", maxPrice: "", ...to }; return chip(n, all, Object.entries(all).every(([k, v]) => (sp.get(k) ?? "") === v), n); })}{has.online ? chip("online", { online: sp.get("online") ? "" : "1" }, Boolean(sp.get("online")), "Online only") : null}</div></div>
-        </div> : null}
-        <div className="flex flex-wrap items-center gap-2 text-sm"><b role="status" className="mr-1">{visible.length} {visible.length === 1 ? "event" : "events"}</b>{on.map((k) => <button key={k} type="button" aria-label={`Remove ${text[k]!(sp.get(k)!)}`} onClick={() => go({ [k]: "" })} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[#ece8ff] px-3 font-semibold text-[#4326d6]">{text[k]!(sp.get(k)!)}<span aria-hidden className="text-base leading-none">×</span></button>)}{on.length ? <button type="button" onClick={() => go(none)} className="min-h-9 px-1 font-bold text-[#5e6473] underline">Clear all</button> : null}</div>
+        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0"><button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={`${pill(on.length > 0)} gap-2`}><svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>Filters{on.length ? ` (${on.length})` : ""}</button>{DATES.filter(([k]) => k !== "all").map(([k, n]) => { const sel = current("dateWindow") === k && !sp.get("from") && !sp.get("to"); return chip(k, { dateWindow: sel ? "" : k, from: "", to: "" }, sel, n); })}{PRICES.slice(1, 2).map(([n, to]) => chip(n, sp.get("free") ? { free: "" } : { minPrice: "", maxPrice: "", ...to }, Boolean(sp.get("free")), n))}</div>
+        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">{EVENT_CATEGORY_FILTERS.filter((c) => c.key === "all" || has.cat.has(c.key) || current("category") === c.key).map((c) => chip(c.key, { category: c.key }, current("category") === c.key, c.label))}</div>
+        {open ? <Panel title="Filters" close={() => setOpen(false)}><div className="space-y-6">
+          <fieldset><legend className="mb-2 font-extrabold">When</legend><div className="flex flex-wrap gap-2">{DATES.map(([k, n]) => chip(k, { dateWindow: k, from: "", to: "" }, current("dateWindow") === k && !sp.get("from") && !sp.get("to"), n))}</div>
+            <div className="mt-3 grid grid-cols-2 gap-3"><label className="text-sm font-bold">From<input type="date" className={box} min={today || undefined} value={sp.get("from") ?? ""} onChange={(e) => go({ from: e.target.value, dateWindow: "", ...(sp.get("to") && e.target.value > sp.get("to")! ? { to: "" } : {}) })} /></label><label className="text-sm font-bold">Until<input type="date" className={box} min={sp.get("from") || today || undefined} value={sp.get("to") ?? ""} onChange={(e) => go({ to: e.target.value, dateWindow: "" })} /></label></div>
+            <div className="mt-3 flex flex-wrap gap-2">{TIMES.map(([k, n]) => chip(k, { time: sp.get("time") === k ? "" : k }, sp.get("time") === k, n))}</div></fieldset>
+          <fieldset><legend className="mb-2 font-extrabold">Price</legend><div className="flex flex-wrap gap-2">{PRICES.map(([n, to]) => { const all = { free: "", minPrice: "", maxPrice: "", ...to }; return chip(n, all, Object.entries(all).every(([k, v]) => (sp.get(k) ?? "") === v), n); })}</div></fieldset>
+          <fieldset className="grid gap-4"><legend className="mb-2 font-extrabold">What and where</legend>
+            {has.city.length > 1 ? pick("City", "in", has.city.map(([k, n]) => [k, `${city(k)} (${n})`])) : null}
+            {has.tag.length > 1 ? pick("Kind of event", "tag", has.tag.map(([k, n]) => [k, `${categoryOf(k)!.label} (${n})`])) : null}
+            {has.type.length > 1 ? pick("Listing", "type", has.type.map(([k, n]) => [k, `${KINDS.find((x) => x.id === k)?.name ?? k} (${n})`])) : null}
+            {has.by.length > 1 ? pick("Organiser", "by", [...has.by].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => [k, `${k} (${n})`])) : null}
+            {has.online ? <div>{chip("online", { online: sp.get("online") ? "" : "1" }, Boolean(sp.get("online")), "Online only")}</div> : null}</fieldset>
+          <div className="sticky bottom-0 -mx-4 -mb-4 grid grid-cols-2 gap-2 border-t border-[#eef0f5] bg-white p-4"><button type="button" onClick={() => go(none)} className="min-h-12 rounded-full border border-[#d5d8e6] font-bold">Clear all</button><button type="button" onClick={() => setOpen(false)} className="min-h-12 rounded-full bg-[#a01aa6] font-bold text-white">Show {visible.length}</button></div>
+        </div></Panel> : null}
+        <div className="flex flex-wrap items-center gap-2 text-sm"><b role="status" className="mr-1">{visible.length} {visible.length === 1 ? "event" : "events"}</b>{on.map((k) => <button key={k} type="button" aria-label={`Remove ${text[k]!(sp.get(k)!)}`} onClick={() => go({ [k]: "" })} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[#f9e6fa] px-3 font-semibold text-[#7f1285]">{text[k]!(sp.get(k)!)}<span aria-hidden className="text-base leading-none">×</span></button>)}{on.length ? <button type="button" onClick={() => go(none)} className="min-h-9 px-1 font-bold text-[#5e6473] underline">Clear all</button> : null}<label className="ml-auto flex items-center gap-2 font-bold"><span className="sr-only">Sort</span><select aria-label="Sort" className="min-h-10 rounded-xl border border-[#d9dce8] bg-white px-2 text-sm font-bold" value={current("sort")} onChange={(e) => go({ sort: e.target.value })}>{SORTS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label></div>
       </div>
 
       {visible.length === 0 ? (
         <EmptyState
           title="No events match these filters"
-          description="Remove a filter, or choose another day."
-          actionHref={pathname}
-          actionLabel="Clear all filters"
+          description={sp.get("find") && pathname !== "/events" ? "Nothing in this city. Look in all cities, or remove a filter." : "Remove a filter, or choose another day."}
+          actionHref={sp.get("find") && pathname !== "/events" ? `/events?find=${encodeURIComponent(sp.get("find")!)}&city=all` : pathname}
+          actionLabel={sp.get("find") && pathname !== "/events" ? "Look in all cities" : "Clear all filters"}
         />
       ) : (
         <EventGrid events={visible} />

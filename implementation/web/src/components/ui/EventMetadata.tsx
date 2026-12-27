@@ -19,7 +19,7 @@ export function EventMetadata({
     <dl className={`grid gap-2.5 ${compact ? "text-xs" : "text-sm"}`}>
       {dateLabel ? (
         <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 text-[#5b3df5]" aria-hidden="true">
+          <span className="mt-0.5 text-[#a01aa6]" aria-hidden="true">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="3" y="4" width="18" height="18" rx="2" />
               <path d="M16 2v4M8 2v4M3 10h18" />
@@ -37,7 +37,7 @@ export function EventMetadata({
 
       {venueName || venueAddress ? (
         <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 text-[#5b3df5]" aria-hidden="true">
+          <span className="mt-0.5 text-[#a01aa6]" aria-hidden="true">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
               <circle cx="12" cy="10" r="3" />

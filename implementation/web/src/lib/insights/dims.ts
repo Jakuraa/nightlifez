@@ -27,6 +27,8 @@ export const DIM_NAME: Record<Dim, string> = { channel: "Channel", source: "Ad o
 export type Filter = Partial<Record<Dim, string>>;
 /** Reads "f_city=Chennai&f_os=Android" from an address. */
 export function readFilter(q: URLSearchParams): Filter { const f: Filter = {}; for (const d of DIMS) { const v = q.get(`f_${d}`)?.trim().slice(0, 120); if (v) f[d] = v; } return f; }
+/** "city,hour": which two dimensions stand against each other. */
+export function readCross(q: URLSearchParams): [Dim, Dim] | null { const [a, b] = (q.get("cross") ?? "").split(","), ok = (d?: string): d is Dim => DIMS.includes(d as Dim); return ok(a) && ok(b) && a !== b ? [a, b] : null; }
 export const filterQuery = (f: Filter): string => DIMS.filter((d) => f[d]).map((d) => `&f_${d}=${encodeURIComponent(f[d]!)}`).join("");
 
 /** The groups Google Analytics uses, for the sources we know. */

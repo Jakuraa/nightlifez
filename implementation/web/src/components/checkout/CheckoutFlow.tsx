@@ -137,7 +137,7 @@ export function CheckoutFlow({ kind, id }: { kind: CheckoutKind; id: string }) {
       <ScreenCard testId="checkout-missing">
         <h1 className="text-xl font-extrabold text-[#111319]">We couldn&apos;t find this booking</h1>
         <p className="text-sm text-[#5e6473]">{load.kind === "error" ? load.message : "It may belong to another account."}</p>
-        <Link prefetch={false} href="/bookings" className="flex min-h-11 items-center justify-center text-sm font-bold text-[#5b3df5] underline">
+        <Link prefetch={false} href="/bookings" className="flex min-h-11 items-center justify-center text-sm font-bold text-[#a01aa6] underline">
           Go to My bookings
         </Link>
       </ScreenCard>
@@ -308,7 +308,7 @@ function PayScreen({
             <QrImage payload={c.payee.qrPayload} size={256} alt={`QR to pay ${amount}`} testId="pay-qr" />
           </div>
           <details className="pay-desktop:hidden">
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#5b3df5]" data-testid="pay-qr-toggle">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#a01aa6]" data-testid="pay-qr-toggle">
               Paying from another phone? Show QR
             </summary>
             <div className="mt-2 flex justify-center">
@@ -448,7 +448,7 @@ function WaitingScreen({
   return (
     <ScreenCard testId="checkout-waiting">
       <div className="flex justify-center">
-        <span className="h-10 w-10 animate-spin rounded-full border-4 border-[#e4e6f0] border-t-[#5b3df5]" aria-hidden />
+        <span className="h-10 w-10 animate-spin rounded-full border-4 border-[#e4e6f0] border-t-[#a01aa6]" aria-hidden />
       </div>
       <h1 className="text-center text-xl font-extrabold text-[#111319]">Payment submitted — awaiting organiser verification</h1>
       <p className="text-center text-4xl font-black text-[#111319]">{formatExactInr(c.amountInr)}</p>
@@ -467,7 +467,7 @@ function WaitingScreen({
       )}
       <Link prefetch={false}
         href="/bookings"
-        className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-[#d6d9e4] text-sm font-bold text-[#5b3df5]"
+        className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-[#d6d9e4] text-sm font-bold text-[#a01aa6]"
         data-testid="waiting-bookings-link"
       >
         My bookings
@@ -496,7 +496,7 @@ function EndedScreen({ checkout: c }: { checkout: CheckoutView }) {
     <ScreenCard testId={`checkout-${c.state.toLowerCase()}`}>
       <h1 className="text-xl font-extrabold text-[#111319]" data-testid="ended-title">{copy.title}</h1>
       <p className="text-sm text-[#5e6473]" data-testid="ended-body">{copy.body}</p>
-      <Link prefetch={false} href={c.retryHref} data-primary="true" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[#5b3df5] text-base font-extrabold text-white" data-testid="retry-btn">
+      <Link prefetch={false} href={c.retryHref} data-primary="true" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[#a01aa6] text-base font-extrabold text-white" data-testid="retry-btn">
         {c.state === "EXPIRED" ? "Restart checkout" : "Try again"}
       </Link>
       <SecondaryButton className="w-full" onClick={() => window.location.assign("/bookings")}>

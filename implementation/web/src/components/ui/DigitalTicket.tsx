@@ -119,7 +119,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
         {/* Left column: Event/Pass identity + Ticket & Payment details */}
         <div className="space-y-4 lg:col-span-7">
           {/* B. Event / Community Identity */}
-          <div className="overflow-hidden rounded-2xl border border-[#e5e3f1] bg-white shadow-sm">
+          <div className="overflow-hidden rounded-2xl border border-[#ebe3eb] bg-white shadow-sm">
             {d?.artworkUrl ? (
               <div className="relative aspect-[16/9] max-h-56 w-full overflow-hidden bg-[#111319]">
                 <img src={d.artworkUrl} alt={c.title} className="h-full w-full object-cover" />
@@ -173,7 +173,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
                     <ul className="space-y-1 pt-1 text-xs text-[#111319]">
                       {d.perks.map((perk) => (
                         <li key={perk} className="flex items-start gap-2">
-                          <span className="text-[#5b3df5]">✓</span>
+                          <span className="text-[#a01aa6]">✓</span>
                           <span>{perk}</span>
                         </li>
                       ))}
@@ -185,7 +185,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
           </div>
 
           {/* C. Ticket & Payment Details */}
-          <div className="rounded-2xl border border-[#e5e3f1] bg-white p-5 shadow-xs sm:p-6">
+          <div className="rounded-2xl border border-[#ebe3eb] bg-white p-5 shadow-xs sm:p-6">
             <h3 className="text-sm font-bold uppercase tracking-wider text-[#555c6e]">
               {isTicket ? "Ticket & payment summary" : "Pass & payment summary"}
             </h3>
@@ -219,7 +219,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
             </dl>
 
             {c.lines.length > 0 ? (
-              <div className="mt-4 space-y-1.5 border-t border-[#e5e3f1] pt-3 text-xs">
+              <div className="mt-4 space-y-1.5 border-t border-[#ebe3eb] pt-3 text-xs">
                 {c.lines.map((line) => (
                   <div key={line.label} className="flex items-center justify-between text-[#555c6e]">
                     <span>{line.label}</span>
@@ -234,24 +234,24 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
             ) : null}
 
             {/* E. Additional actions */}
-            <div className="mt-5 flex flex-wrap gap-2 border-t border-[#e5e3f1] pt-4 text-xs font-semibold">
+            <div className="mt-5 flex flex-wrap gap-2 border-t border-[#ebe3eb] pt-4 text-xs font-semibold">
               {d?.eventHref ? (
                 <Link
                   href={d.eventHref}
-                  className="inline-flex min-h-11 items-center rounded-full border border-[#e5e3f1] px-3.5 text-[#111319] transition hover:border-[#5b3df5] hover:text-[#5b3df5]"
+                  className="inline-flex min-h-11 items-center rounded-full border border-[#ebe3eb] px-3.5 text-[#111319] transition hover:border-[#a01aa6] hover:text-[#a01aa6]"
                 >
                   Event details
                 </Link>
               ) : null}
               <a
                 href={contactHref}
-                className="inline-flex min-h-9 items-center rounded-full border border-[#e5e3f1] px-3.5 text-[#111319] transition hover:border-[#5b3df5] hover:text-[#5b3df5]"
+                className="inline-flex min-h-9 items-center rounded-full border border-[#ebe3eb] px-3.5 text-[#111319] transition hover:border-[#a01aa6] hover:text-[#a01aa6]"
               >
                 Contact organiser
               </a>
               <Link
                 href="/policies/refunds"
-                className="inline-flex min-h-11 items-center rounded-full border border-[#e5e3f1] px-3.5 text-[#555c6e] transition hover:border-[#5b3df5] hover:text-[#111319]"
+                className="inline-flex min-h-11 items-center rounded-full border border-[#ebe3eb] px-3.5 text-[#555c6e] transition hover:border-[#a01aa6] hover:text-[#111319]"
               >
                 Refund &amp; cancellation policy
               </Link>
@@ -261,9 +261,9 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
 
         {/* Right column: D. QR Ticket & Primary Actions */}
         <div className="space-y-4 lg:col-span-5">
-          <div className="rounded-2xl border border-[#e5e3f1] bg-white p-5 shadow-sm sm:p-6">
+          <div className="rounded-2xl border border-[#ebe3eb] bg-white p-5 shadow-sm sm:p-6">
             {tickets.length > 1 ? (
-              <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#e5e3f1] pb-3">
+              <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#ebe3eb] pb-3">
                 <span className="text-xs font-bold text-[#555c6e]">
                   Ticket {activeTicketIdx + 1} of {tickets.length}
                 </span>
@@ -275,7 +275,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
                       onClick={() => setActiveTicketIdx(idx)}
                       className={`min-h-11 min-w-11 rounded-full px-2 text-xs font-bold transition ${
                         idx === activeTicketIdx
-                          ? "bg-[#5b3df5] text-white"
+                          ? "bg-[#a01aa6] text-white"
                           : "bg-[#f3f2fa] text-[#555c6e] hover:text-[#111319]"
                       }`}
                     >
@@ -288,7 +288,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
 
             {activeTicket ? (
               <div data-testid="ticket-card" className="flex flex-col items-center text-center">
-                <p className="mb-3 text-xs font-bold uppercase tracking-wider text-[#5b3df5]">
+                <p className="mb-3 text-xs font-bold uppercase tracking-wider text-[#a01aa6]">
                   {activeTicket.label}
                 </p>
                 <TicketQRCode
@@ -318,7 +318,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
 
             {/* Community links for Exclusive Access pass */}
             {c.accessLinks.length > 0 ? (
-              <div className="mt-5 space-y-2 border-t border-[#e5e3f1] pt-4">
+              <div className="mt-5 space-y-2 border-t border-[#ebe3eb] pt-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
                   Private community links
                 </p>
@@ -328,7 +328,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
                     href={l.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex min-h-11 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-sm font-bold text-white transition hover:bg-[#4629d9]"
+                    className="flex min-h-11 items-center justify-center rounded-full bg-[#a01aa6] px-4 text-sm font-bold text-white transition hover:bg-[#7f1285]"
                   >
                     {l.label} →
                   </a>
@@ -337,12 +337,12 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
             ) : null}
 
             {/* Share & Calendar actions */}
-            <div className="mt-5 grid grid-cols-2 gap-2 border-t border-[#e5e3f1] pt-4">
+            <div className="mt-5 grid grid-cols-2 gap-2 border-t border-[#ebe3eb] pt-4">
               {canDownloadCalendar ? (
                 <button
                   type="button"
                   onClick={() => downloadCalendarInvite(c)}
-                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5]"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#ebe3eb] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#a01aa6]"
                 >
                   Add to calendar
                 </button>
@@ -350,7 +350,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
               <button
                 type="button"
                 onClick={() => void handleShare()}
-                className={`inline-flex min-h-11 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5] ${
+                className={`inline-flex min-h-11 items-center justify-center rounded-full border border-[#ebe3eb] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#a01aa6] ${
                   canDownloadCalendar ? "" : "col-span-2"
                 }`}
               >
@@ -360,7 +360,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
                 <PassPdfDownloadLink
                   bookingId={c.id}
                   referenceCode={c.referenceCode}
-                  className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5]"
+                  className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-full border border-[#ebe3eb] bg-white px-3 text-xs font-semibold text-[#111319] transition hover:border-[#a01aa6]"
                 />
               ) : null}
             </div>
@@ -370,7 +370,7 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
                 href={isTicket ? "/bookings" : "/bookings?tab=passes"}
                 data-primary="true"
                 data-testid="confirmed-bookings-link"
-                className="flex min-h-12 w-full items-center justify-center rounded-full bg-[#5b3df5] text-sm font-bold text-white transition hover:bg-[#4629d9]"
+                className="flex min-h-12 w-full items-center justify-center rounded-full bg-[#a01aa6] text-sm font-bold text-white transition hover:bg-[#7f1285]"
               >
                 {isTicket ? "View in My Bookings" : "Open My Memberships"}
               </Link>
@@ -385,14 +385,14 @@ export function DigitalTicket({ checkout: c }: { checkout: CheckoutView }) {
           href={isTicket ? "/bookings" : "/bookings?tab=passes"}
           data-primary="true"
           data-testid="confirmed-bookings-link-mobile"
-          className="flex min-h-12 flex-1 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-sm font-bold text-white"
+          className="flex min-h-12 flex-1 items-center justify-center rounded-full bg-[#a01aa6] px-4 text-sm font-bold text-white"
         >
           {isTicket ? "My Bookings" : "My Memberships"}
         </Link>
         <button
           type="button"
           onClick={() => void handleShare()}
-          className="flex min-h-12 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-4 text-sm font-semibold text-[#111319]"
+          className="flex min-h-12 items-center justify-center rounded-full border border-[#ebe3eb] bg-white px-4 text-sm font-semibold text-[#111319]"
         >
           {shareNote ?? "Share"}
         </button>

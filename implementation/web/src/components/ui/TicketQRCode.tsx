@@ -53,7 +53,7 @@ export function TicketQRCode({
   return (
     <div className={`flex flex-col items-center ${compact ? "gap-1.5" : "gap-3"}`}>
       <div
-        className={`inline-flex items-center justify-center rounded-2xl border border-[#e5e3f1] bg-white ${
+        className={`inline-flex items-center justify-center rounded-2xl border border-[#ebe3eb] bg-white ${
           compact ? "p-2" : "p-3.5 shadow-xs"
         }`}
       >
@@ -96,7 +96,7 @@ export function TicketQRCode({
           type="button"
           onClick={handleDownload}
           data-testid={`download-pass-${code}`}
-          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-[#e5e3f1] bg-[#f7f6fc] px-4 text-xs font-bold text-[#5b3df5] transition hover:border-[#5b3df5] hover:bg-[#efeafe]"
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-[#ebe3eb] bg-[#faf7fa] px-4 text-xs font-bold text-[#a01aa6] transition hover:border-[#a01aa6] hover:bg-[#fbebfb]"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />

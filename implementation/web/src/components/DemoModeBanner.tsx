@@ -127,7 +127,7 @@ export function DemoModeBanner({ serverDemoMode }: { serverDemoMode: boolean }) 
           <span className="font-semibold">
             Practice environment — simulated payments, no real SMS, WhatsApp, email, or payouts.
           </span>
-          {statusMsg ? <span className="font-bold text-[#5b3df5]">{statusMsg}</span> : null}
+          {statusMsg ? <span className="font-bold text-[#a01aa6]">{statusMsg}</span> : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

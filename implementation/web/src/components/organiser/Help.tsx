@@ -14,6 +14,10 @@ export const FAQ: { group: string; items: Item[] }[] = [
     { q: "What does it cost me?", a: "Nothing. You get your full ticket price. The buyer pays our 10% booking fee on top. Free tickets have no fee." },
     { q: "Why do you need my PAN, bank account and ID?", a: "So the ticket money goes to the right person. They are stored encrypted, and buyers never see them." }
   ] },
+  { group: "One number, two sides", items: [
+    { q: "Can I buy tickets for other events with the same number?", a: "Yes. Tap Switch to guest in the menu. You see your own tickets, coming and past, and book like everybody else. Switch back in your profile. You never log in twice." },
+    { q: "Do I need a second app?", a: "No. One app does both, and it opens on the side you used last." }
+  ] },
   { group: "Events and tickets", items: [
     { q: "How do I manage many events without mixing them up?", a: "Under Events, each event is one line with its date, state and sales. Search or use the filters, then tap one: tickets, requests, codes, guests and numbers of only this event are on its page. Lines that need you say so in orange.", go: ["events", "See my events"] },
     { q: "My event is every week. Do I type it again each time?", a: "No. For a new event, open Selling settings and choose Repeat every week, up to 12 dates. For an old one, tap Copy to a new date. Each date has its own tickets and guest list." },
@@ -60,7 +64,7 @@ export function Help({ o, go }: TabProps) {
   return (
     <div className="space-y-4">
       <input type="search" aria-label="Search the help" className={`${inputCls} !mt-0`} placeholder="Search, for example: refund" value={q} onChange={(e) => setQ(e.target.value)} />
-      {groups.map((g) => <Card key={g.group} title={g.group}><div className="divide-y divide-[#eef0f5]">{g.items.map((i) => { const p = i.go ? may(i.go[0]) : undefined; return <details key={i.q} className="group" open={w.length > 0 && groups.reduce((a, x) => a + x.items.length, 0) < 4}><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-2 font-bold [&::-webkit-details-marker]:hidden">{i.q}<span aria-hidden className="shrink-0 text-xl text-[#5b3df5] transition-transform group-open:rotate-45">+</span></summary><div className="pb-4 text-[#3b4050]"><p className="max-w-prose">{i.a}</p>{i.go && (!p || o.powers.includes(p)) ? <button type="button" className="mt-2 min-h-11 font-bold text-[#5b3df5]" onClick={() => go(i.go![0])}>{i.go[1]} ›</button> : null}</div></details>; })}</div></Card>)}
+      {groups.map((g) => <Card key={g.group} title={g.group}><div className="divide-y divide-[#eef0f5]">{g.items.map((i) => { const p = i.go ? may(i.go[0]) : undefined; return <details key={i.q} className="group" open={w.length > 0 && groups.reduce((a, x) => a + x.items.length, 0) < 4}><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-2 font-bold [&::-webkit-details-marker]:hidden">{i.q}<span aria-hidden className="shrink-0 text-xl text-[#a01aa6] transition-transform group-open:rotate-45">+</span></summary><div className="pb-4 text-[#3b4050]"><p className="max-w-prose">{i.a}</p>{i.go && (!p || o.powers.includes(p)) ? <button type="button" className="mt-2 min-h-11 font-bold text-[#a01aa6]" onClick={() => go(i.go![0])}>{i.go[1]} ›</button> : null}</div></details>; })}</div></Card>)}
       <Card title={groups.length ? "Still stuck?" : "No answer found"}><p className="text-[#5e6473]">Write to us on WhatsApp. Tell us the event name and what happened.</p><a href={WA} target="_blank" rel="noopener" className="mt-3 inline-flex min-h-12 items-center rounded-full bg-[#147a41] px-6 font-bold text-white">Write on WhatsApp</a></Card>
     </div>
   );

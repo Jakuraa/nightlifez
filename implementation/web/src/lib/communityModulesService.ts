@@ -817,7 +817,7 @@ function mapPlanRow(r: Record<string, unknown>, links: MembershipAccessLink[] = 
     name: String(r.name),
     description: String(r.description),
     category: r.category ? String(r.category) : "Nightlife & Social",
-    colourTag: r.colour_tag ? String(r.colour_tag) : "#5B3DF5",
+    colourTag: r.colour_tag ? String(r.colour_tag) : "#a01aa6",
     capacity: r.capacity !== null && r.capacity !== undefined ? Number(r.capacity) : null,
     status,
     priceInr: Number(r.price_inr),

@@ -36,7 +36,7 @@ export function CommandCentrePanel({
 
   const k = report.kpis;
   const kpiCards: { label: string; value: string; hint: string; accent?: string }[] = [
-    { label: "Total Gross Ticket Sales", value: formatInr(k.totalGrossTicketSalesInr), hint: "Confirmed pre-discount subtotal", accent: "text-[#5b3df5]" },
+    { label: "Total Gross Ticket Sales", value: formatInr(k.totalGrossTicketSalesInr), hint: "Confirmed pre-discount subtotal", accent: "text-[#a01aa6]" },
     { label: "Net Ticket Revenue", value: formatInr(k.netTicketRevenueInr), hint: "Subtotal - discounts - refunds", accent: "text-[#16a34a]" },
     { label: "Paid Bookings", value: String(k.paidBookingsCount), hint: "Confirmed payment status" },
     { label: "Tickets Sold", value: String(k.ticketsSoldCount), hint: "Units across paid bookings" },
@@ -110,7 +110,7 @@ export function CommandCentrePanel({
             <button
               type="button"
               onClick={() => onNavigate("events")}
-              className="text-xs font-bold text-[#5b3df5] underline"
+              className="text-xs font-bold text-[#a01aa6] underline"
             >
               Manage Events →
             </button>
@@ -141,7 +141,7 @@ export function CommandCentrePanel({
                       <span className="rounded-full bg-white px-2 py-0.5 font-bold text-[#16a34a]">
                         {er?.checkedInCount ?? 0} checked in
                       </span>
-                      <span className="rounded-full bg-[#efeafe] px-2 py-0.5 font-bold text-[#5b3df5]">
+                      <span className="rounded-full bg-[#fbebfb] px-2 py-0.5 font-bold text-[#a01aa6]">
                         {evt.lifecycleStatus ?? "PUBLISHED"}
                       </span>
                     </div>

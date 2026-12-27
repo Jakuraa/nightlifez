@@ -156,7 +156,7 @@ export default function PromoterSelfServicePortalPage() {
       <PartnerHeader surfaceLabel="Creator Portal" />
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-6 sm:px-6">
         <div>
-          <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">
+          <span className="inline-block rounded-full bg-[#fbebfb] px-3 py-1 text-[11px] font-bold text-[#a01aa6]">
             nightlifez Creator Portal
           </span>
           <h1 className="mt-1 text-2xl font-extrabold text-[#111319]">
@@ -168,7 +168,7 @@ export default function PromoterSelfServicePortalPage() {
         </div>
 
         {hasCampaigns ? (
-          <Link prefetch={false} href="/creator" data-testid="open-creator-portal" className="flex min-h-11 items-center justify-between rounded-2xl border border-[#5b3df5] bg-[#f4f1ff] px-4 py-3 text-sm font-bold text-[#5b3df5]">
+          <Link prefetch={false} href="/creator" data-testid="open-creator-portal" className="flex min-h-11 items-center justify-between rounded-2xl border border-[#a01aa6] bg-[#f4f1ff] px-4 py-3 text-sm font-bold text-[#a01aa6]">
             You are on a creator campaign: open your creator portal for your link, code and earnings <span aria-hidden>→</span>
           </Link>
         ) : null}
@@ -182,10 +182,10 @@ export default function PromoterSelfServicePortalPage() {
             <h2 className="text-base font-extrabold text-[#dc2626]">Protected Partner Portal</h2>
             <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Link prefetch={false} href="/account" className="rounded-xl bg-[#5b3df5] px-4 py-2 text-xs font-bold text-white">
+              <Link prefetch={false} href="/account" className="rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-bold text-white">
                 Sign in with WhatsApp →
               </Link>
-              <Link prefetch={false} href="/promoter/apply" className="rounded-xl border border-[#5b3df5] px-4 py-2 text-xs font-bold text-[#5b3df5]">
+              <Link prefetch={false} href="/promoter/apply" className="rounded-xl border border-[#a01aa6] px-4 py-2 text-xs font-bold text-[#a01aa6]">
                 Apply as a creator →
               </Link>
             </div>
@@ -200,7 +200,7 @@ export default function PromoterSelfServicePortalPage() {
                   <div className="sm:col-span-4 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-base font-extrabold text-[#111319]">{p.name}</span>
-                      <code className="rounded bg-[#efeafe] px-2 py-0.5 text-xs font-bold text-[#5b3df5]">/r/{p.referralCode}</code>
+                      <code className="rounded bg-[#fbebfb] px-2 py-0.5 text-xs font-bold text-[#a01aa6]">/r/{p.referralCode}</code>
                       <span className="text-xs text-[#5e6473]">Terms: {p.commissionPercent}% + {formatInr(p.commissionFlatInr)} · Hold {p.holdDays ?? 7}d</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
@@ -208,14 +208,14 @@ export default function PromoterSelfServicePortalPage() {
                       <div className="rounded-xl bg-[#f6f7fb] p-2.5"><div className="text-[#5e6473]">Paid Orders / Tkts</div><div className="font-extrabold">{p.referredBookings ?? 0} / {p.referredTickets ?? 0}</div></div>
                       <div className="rounded-xl bg-[#f6f7fb] p-2.5"><div className="text-[#5e6473]">Check-Ins</div><div className="font-extrabold text-[#16a34a]">{p.checkedInTickets ?? 0}</div></div>
                       <div className="rounded-xl bg-[#f6f7fb] p-2.5"><div className="text-[#5e6473]">Pending / Eligible</div><div className="font-extrabold text-[#d97706]">{formatInr(p.pendingCommissionInr ?? 0)} / {formatInr(p.availableCommissionInr ?? 0)}</div></div>
-                      <div className="rounded-xl bg-[#f6f7fb] p-2.5"><div className="text-[#5e6473]">Paid Total</div><div className="font-extrabold text-[#5b3df5]">{formatInr(p.paidCommissionInr ?? 0)}</div></div>
+                      <div className="rounded-xl bg-[#f6f7fb] p-2.5"><div className="text-[#5e6473]">Paid Total</div><div className="font-extrabold text-[#a01aa6]">{formatInr(p.paidCommissionInr ?? 0)}</div></div>
                     </div>
                   </div>
                   <div className="flex flex-col items-center justify-center rounded-xl bg-[#f6f7fb] p-3">
                     {qrUrls[p.id] ? (
                       <>
                         <img src={qrUrls[p.id]} alt={`QR ${p.referralCode}`} className="h-24 w-24 rounded-lg" />
-                        <a href={qrUrls[p.id]} download={`nightlifez-${p.referralCode}.png`} className="mt-1.5 text-[11px] font-bold text-[#5b3df5] underline">
+                        <a href={qrUrls[p.id]} download={`nightlifez-${p.referralCode}.png`} className="mt-1.5 text-[11px] font-bold text-[#a01aa6] underline">
                           Download QR PNG
                         </a>
                       </>
@@ -235,11 +235,11 @@ export default function PromoterSelfServicePortalPage() {
                         <div className="font-bold text-[#111319]">{e.title}</div>
                         <div className="text-[#5e6473]">{e.dateLabel} · {e.venueName}</div>
                       </div>
-                      <Link href={`/events/${e.slug}`} className="font-bold text-[#5b3df5] underline">Open Event →</Link>
+                      <Link href={`/events/${e.slug}`} className="font-bold text-[#a01aa6] underline">Open Event →</Link>
                     </div>
                   ))}
                   {data.links.map((l) => (
-                    <div key={l.id} className="rounded-xl bg-[#efeafe]/60 p-3 font-bold text-[#5b3df5]">
+                    <div key={l.id} className="rounded-xl bg-[#fbebfb]/60 p-3 font-bold text-[#a01aa6]">
                       /r/{l.vanitySlug || l.code} ({l.placementId ?? "direct"}) → {l.destinationPath}
                     </div>
                   ))}
@@ -297,7 +297,7 @@ export default function PromoterSelfServicePortalPage() {
                       setEventFilter("all");
                       setFromDate("");
                     }}
-                    className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 font-semibold text-[#5b3df5]"
+                    className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 font-semibold text-[#a01aa6]"
                   >
                     Reset Filters
                   </button>

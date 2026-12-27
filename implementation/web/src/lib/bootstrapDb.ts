@@ -997,7 +997,7 @@ ALTER TABLE bookings ALTER COLUMN attendee_email SET DEFAULT '';
 ALTER TABLE bookings ALTER COLUMN attendee_name SET DEFAULT 'Verified Guest';
 
 ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'Nightlife & Social';
-ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS colour_tag TEXT NOT NULL DEFAULT '#5B3DF5';
+ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS colour_tag TEXT NOT NULL DEFAULT '#a01aa6';
 ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS capacity INTEGER;
 ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'PUBLISHED';
 ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
@@ -1447,7 +1447,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-28-listings-v5";
+export const SCHEMA_VERSION = "nlz-2026-12-28-guests-v6";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;

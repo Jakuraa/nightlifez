@@ -17,7 +17,7 @@ async function nights(from: readonly number[] | null): Promise<Night[]> {
 const Row = ({ n, first }: { n: Night; first?: boolean }) => (
   <a href={`/events/${n.slug}`} className={`flex min-h-16 items-center justify-between gap-3 rounded-2xl px-4 py-2.5 ${first ? "bg-white text-[#111319]" : "bg-white/12 text-white ring-1 ring-white/25"}`}>
     <span className="min-w-0"><b className="block text-base leading-tight">{n.name}</b><span className={`block truncate text-xs ${first ? "text-[#5e6473]" : "text-white/80"}`}>{n.day}{n.place ? `, ${n.place}` : ""}</span></span>
-    <span className="shrink-0 rounded-full bg-[#5b3df5] px-4 py-2 text-sm font-extrabold text-white">Book {formatInr(n.price)}</span>
+    <span className="shrink-0 rounded-full bg-[#a01aa6] px-4 py-2 text-sm font-extrabold text-white">Book {formatInr(n.price)}</span>
   </a>
 );
 /** True for the cities where our own night runs. */
