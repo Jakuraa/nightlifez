@@ -23,8 +23,22 @@ const nextConfig: NextConfig = {
       { source: `/c/${old}/:path*`, destination: `/c/${now}/:path*`, permanent: true }
     ]);
   },
+  poweredByHeader: false,
   async headers() {
     return [
+      // No other website may put ours into a frame (fake buttons over the admin page), and browsers must not guess file types.
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self), payment=()" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000" }
+        ]
+      },
+      // Photos and files under /api set their own, stricter rule.
+      { source: "/((?!api/).*)", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" }] },
       // Static art: not content-hashed, so a day in the browser (+ a week stale) rather than a year.
       ...["/art/:path*", "/brand/:path*", "/icons/:path*"].map((source) => ({
         source,

@@ -128,7 +128,7 @@ export function extractRolesFromAssignments(assignments: readonly RoleAssignment
 }
 
 const MARKETPLACE_STAFF_ONLY: ReadonlySet<Permission> = new Set<Permission>([
-  "org:events:write", "org:events:publish", "org:tiers:write", "org:offers:write", "org:payments:manage", "org:refunds:decide", "org:approvals:decide",
+  "org:write", "org:guests:manage", "org:events:write", "org:events:publish", "org:tiers:write", "org:offers:write", "org:payments:manage", "org:refunds:decide", "org:approvals:decide",
   "org:campaigns:write", "org:promoters:write", "org:commissions:approve", "org:commissions:pay", "org:comms:send", "org:crm:export", "org:staff:invite", "staff:boxoffice:sell"
 ]);
 

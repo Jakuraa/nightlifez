@@ -68,3 +68,8 @@ test("a cloudflare key that can do more than read statistics is refused, a good 
   await assert.rejects(saveKey(KEY, boss.actor), /more than the statistics/); scripts = 403; await saveKey(KEY, boss.actor); const pool = await mod.org.db(); assert.ok(!String((await pool.query("SELECT value FROM market_settings WHERE key = 'cloudflare_key'")).rows[0].value).includes(KEY));
   const c = await getCloud(); assert.equal(c.accounts.length, 2); assert.equal(c.accounts[0]!.plan, "Workers Paid"); assert.equal(c.accounts[0]!.free, false); assert.equal(c.accounts[0]!.days[0]!.kvWrite, 900); assert.equal(c.accounts[0]!.bills![0]!.usd, 5.9); assert.ok(!JSON.stringify(c).includes(KEY)); await saveKey("", boss.actor); assert.equal((await getCloud()).connected, false); setCloudFetchForTests(null);
 });
+test("marketplace: the old organiser addresses cannot go around the listing check", async () => {
+  const was = process.env.NIGHTLIFEZ_MARKETPLACE_MODE; process.env.NIGHTLIFEZ_MARKETPLACE_MODE = "true"; const { assertAuthorized } = await import("../src/lib/auth.ts");
+  const s = { user: { id: "u", status: "ACTIVE" }, roles: ["organiser_owner"], assignments: [{ id: "a", userId: "u", role: "organiser_owner", organizationId: "o", venueSlug: null, eventId: null }] } as never;
+  for (const p of ["org:write", "org:events:write", "org:guests:manage", "org:offers:write"] as const) assert.equal(assertAuthorized(s, p, { organizationId: "o" }).ok, false, p); process.env.NIGHTLIFEZ_MARKETPLACE_MODE = was ?? "";
+});

@@ -57,6 +57,13 @@ const sections: LegalSection[] = [
           device identifier that scanned the ticket.
         </p>
         <p>
+          <strong>Reports and faults.</strong> When you report a problem we keep your words, your photo of the screen if you
+          add one, the page, your phone type and, when you are logged in, your number, so that we can answer. When a page
+          breaks we get the error text, the page and the phone type, without your name. If you switch on notifications we
+          keep the address your browser gives us for them until you switch them off. What organisers write is checked for
+          forbidden offers before it is saved, and refused texts are kept for our team.
+        </p>
+        <p>
           <strong>Payment references.</strong> You pay by UPI inside our WhatsApp chat. We never see your UPI PIN or your
           bank account. We record the amount, the payment proof you send and the UPI reference, and we compare them with
           our own bank statement.
