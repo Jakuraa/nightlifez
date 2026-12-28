@@ -352,6 +352,9 @@ async function talk({ said, list, o, vpa, s, history, ai, name, ad }) {
     if (HOT.test(t) || /\b(i( will|'?ll)|let me|going to) pay\b/i.test(t) && t.length < 40 && !LATER.test(t)) return { role, text: byId(o, vpa, `${o.name}, ${o.when.split(",")[0]}. Tap the picture above to pay, or use this UPI ID 👇`) };
     if (LATER.test(t) && !/\?/.test(t) && t.length < 80) return { role, text: `Sure, take your time 😊 ${o.night ? `This night can be paid until 5 PM on ${o.when.split(",")[0]}. ` : ""}Type PAY when you are ready.` };
   }
+  // something of ours is broken, or somebody was cheated: the team must know, whatever else is going on
+  const wrong = broken(t);
+  if (wrong && !(ticket && AT_DOOR.test(t))) return { role, ...wrong };
   // 2. a ticket for an event that is still to come
   if (ticket && !o) {
     if (AT_DOOR.test(t)) return { role, text: "I'm sorry about this 🙏 The team has your message now and replies here. If you followed the rules on the page and were still refused, you get your money back.", tell: "is at the place and could not get in" };
@@ -402,11 +405,21 @@ async function talk({ said, list, o, vpa, s, history, ai, name, ad }) {
   const to = r.to === "TICKETS" ? link("/bookings", "My tickets 🎟️") : book && r.to !== "NONE" ? link(url, "Open the event 🎉") : url && r.to === "EVENT" && !o ? link(url, "Open the event 🎉") : r.to === "LIST" && !o ? link(town ? listUrl(town, day, max) : "/events", "See events 🎉") : null;
   return { ...base, ...sub ? { topic: sub.slug } : {}, text: r.text, ...to ? { link: to } : {}, ...r.team ? { tell: "asks" } : {}, raw: "ai" };
 }
+var OURS = "(?:app|web ?site|site|page|link|log ?in|form|button|otp|qr(?: code)?|scanner|upload|dashboard)", FAILS = "(?:(?:is |are )?not (?:working|opening|loading|coming|responding)|does ?n.?t (?:work|open|load|come)|do(?:es)? not (?:work|open|load|come)|is ?n.?t (?:working|opening|loading)|won.?t (?:open|load|work)|crash\\w*|stuck|broken|blank|(?:gives?|shows?|has|got|with) (?:an? )?error|has a bug|varala|(?:open|work|load) aagala|(?:open|work|load) aaga ?ma(?:a)?tt?en\\w*|nahi? (?:chal|khul|aa)\\w*)";
+var BROKEN = new RegExp(`\\b${OURS}\\b.{0,30}?\\b${FAILS}|\\b(?:error|bug|crash\\w*)\\b.{0,20}\\b(?:in|on|with) (?:the |your |this )?${OURS}\\b`, "i"), CHEATED = /\b(?:got|was|were|been|am) (?:scammed|cheated|looted)\b|\bcheated me\b|\breport (?:this|an?|the|that) (?:event|organi[sz]er|host|person|spam|scam|fraud)\b/i;
+/** The app does not work, or a fraud. Goes to the team by itself. */
+function broken(t) {
+  if (CHEATED.test(t)) return { text: "Thank you for telling us 🙏 The team looks at it now. Please type the name of the event or the organiser, and your order code if you paid. You can also send a photo here 👇", link: link("/report", "Report it"), tell: "reports a fraud or a bad listing" };
+  if (BROKEN.test(t)) return { text: "I'm sorry about that 🙏 The team has it now. Please type which page you were on and what you tapped. You can also send a photo of the screen here 👇", link: link("/report", "Send a photo"), tell: "says something in the app does not work" };
+  return null;
+}
 async function orgTalk({ t, history, ai, s }) {
   const base = { role: "org" }, fresh = !same(history, START), page = go("Open my page 🎟️");
   if (/not interested|vendam|no need|^\s*no( thanks?)?[ .!]*$/i.test(t)) return { ...base, text: "No problem 🙏 The page is there whenever you have an event: partner.nightlifez.com", end: true };
   if (/^\s*(ok(ay)?|thanks?( you)?|super|great|good|nice|cool|👍|🙏|sure|fine|seri|yes+|haan?)[ .!👍🙏😊]*$/i.test(t)) return { ...base, text: "Good 🙌 Ask me here if you get stuck anywhere.", link: page };
   if (/^\[customer sent/.test(t)) return { ...base, text: "I got it 🙏 I can only read text here. Please type your question with your brand name, and the team sees it too. Please never send ID or bank papers in this chat, add them in your account.", tell: "organiser sent a file" };
+  const wrong = broken(t);
+  if (wrong) return { ...base, ...wrong };
   if (GREET.test(t) && !/event|ticket|detail|info/i.test(t)) return { ...base, text: `Hi${s.name ? " " + firstName(s.name) : ""} 😊 What do you need for your event? Ask me about tickets, money, approval, ads or the door.\n\nLooking for an event to go to? Type GUEST.`, link: page };
   const asks = /\?|\b(how|what|when|which|where|why|is|do|does|can|will|eppo|eppadi|epdi|evlo|evvalavu|enna|kitna|kab|kaise|kya|fee|charge|commission|money|refund|approv\w*|scan|ads?|payout|settle\w*|login|not|problem|help)\b/i.test(t);
   if (fresh && !s.role?.startsWith("org") && (!asks || t.length < 24 && !/\?/.test(t))) return { ...base, text: START, link: go() };

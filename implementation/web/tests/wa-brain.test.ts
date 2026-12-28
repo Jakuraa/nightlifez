@@ -10,7 +10,7 @@ var ist=(d=new Date())=>new Date(d.getTime()+330*6e4).toISOString().slice(0,16);
 var cap=(s)=>s.charAt(0).toUpperCase()+s.slice(1),rs=(n)=>"₹"+Number(n).toLocaleString("en-IN"),link=(p="",label="")=>({url:"https://nightlifez.com"+p,label});
 var CITY=[["Chennai",/chennai|madras/i],["Hyderabad",/hyderabad/i]],WISH=/(?!)/,OTHER=/\\b(pune|mumbai)\\b/i,WORDS=new Set(),AREA_RX={INDI:/indira? ?nagar[a-z]*/i},LABEL={INDI:"Indiranagar"},townOf=(e)=>e.town?cap(e.town):"Bengaluru",ORG_AD=/organi[sz]er/i;`;
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const B = new Function(`${HELP}\n${brain}\nreturn { bWhen, canPay, overAt, tidy, roleOf, dayAsk, choose, listing, grounded, langOf, named, townAsk, plain };`)() as Record<string, Any>;
+const B = new Function(`${HELP}\n${brain}\nreturn { bWhen, canPay, overAt, tidy, roleOf, dayAsk, choose, listing, grounded, langOf, named, townAsk, plain, broken };`)() as Record<string, Any>;
 const at = (x: string) => Date.parse(x + ":00+05:30");
 
 test("WhatsApp: an unpaid booking of yesterday is forgotten, a paid one ends the next morning", () => {
@@ -40,4 +40,9 @@ test("WhatsApp: days in many words, only open events, and nothing invented", () 
 });
 test("WhatsApp patch: every replacement must be found once", () => {
   assert.throws(() => patch("nothing here", brain), /cut/); assert.ok((REPLACE as string[][]).every(([a, b]) => a!.length > 15 && a !== b)); assert.ok(!/till 31 Dec|year-end price/.test(brain));
+});
+
+test("WhatsApp: a broken page or a fraud goes to the team, a normal question does not", () => {
+  for (const t of ["the website is not opening", "app not working", "login link not working", "the page shows an error", "otp not coming", "QR code scanner is not working", "website open aagala", "error in your website", "I got scammed", "I want to report this event"]) assert.ok(B.broken(t)?.tell, t);
+  for (const t of ["is this event real or fake?", "send me the link", "book 2 tickets", "is the page free for organisers", "what time does the door open", "I am not coming", "how to login", "is the app free", "can you help me", "the event is not free?"]) assert.equal(B.broken(t), null, t);
 });
