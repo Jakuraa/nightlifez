@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     if (q.get("events")) return json({ events: await crewPicks() });
     const c = q.get("c"); if (c) { const r = CREW.test(c) ? await room(on ? s : null, c, quizOf(q.get("quiz"))) : null; return r ? json(r) : json({ error: "This crew is gone." }, 404); }
     if (!on) return json({ error: "Please log in." }, 401);
-    const p = q.get("photo"); if (p) { const f = SEAT.test(p) ? await photoOf(s, p) : null; return f ? new NextResponse(new Uint8Array(f.bytes), { headers: { "Content-Type": f.type, "Cache-Control": "private, max-age=600", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" } }) : json({ error: "No photo." }, 404); }
+    const p = q.get("photo"); if (p) { const f = SEAT.test(p) ? await photoOf(s, p) : null; return f ? new NextResponse(new Uint8Array(f.bytes), { headers: { "Content-Type": f.type, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" } }) : json({ error: "No photo." }, 404); }
     const w = q.get("wait"); if (w) return json({ on: SLUG.test(w) ? await waits(s, w) : false });
     return json(await myCrew(s));
   } catch (e) { return fail(e); }
