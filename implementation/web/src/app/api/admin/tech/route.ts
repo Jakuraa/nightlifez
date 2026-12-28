@@ -4,11 +4,11 @@ import { getCloud, getTech, saveKey } from "@/lib/admin/tech";
 import { checkSharedRateLimit } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
-/** Servers, load, errors, database and cost. */
+/** Servers, load, errors and database. With part=cloud: everything that Cloudflare says about the account. */
 export async function GET(request: Request) {
   const g = await gate(request, { on: "tech" }); if ("response" in g) return g.response;
-  const d = Number(new URL(request.url).searchParams.get("days")); if (!(await checkSharedRateLimit(`tech:${g.actor.id}`, 40, 60_000))) return failed("Please wait a minute.", 429);
-  try { return NextResponse.json(g.show(await getTech([1, 7, 30].includes(d) ? d : 1)), { headers: noStore }); } catch (e) { console.error("[tech]", e); return failed("The servers could not be read. Please try again.", 503); }
+  const q = new URL(request.url).searchParams, d = Number(q.get("days")); if (!(await checkSharedRateLimit(`tech:${g.actor.id}`, 40, 60_000))) return failed("Please wait a minute.", 429);
+  try { return NextResponse.json(g.show(q.get("part") === "cloud" ? await getCloud() : await getTech([1, 7, 30].includes(d) ? d : 1)), { headers: noStore }); } catch (e) { console.error("[tech]", e); return failed("The servers could not be read. Please try again.", 503); }
 }
 export async function POST(request: Request) {
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>, g = await gate(request, b.action === "key" ? { main: true } : { on: "tech", level: "w" }); if ("response" in g) return g.response;

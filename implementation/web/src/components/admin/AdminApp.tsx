@@ -82,7 +82,7 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
           {tab === "money" ? (m ? <Money d={m} reload={market.reload} /> : <Wait state={market.state} reload={market.reload} />) : null}
           {tab === "accounts" ? <OwnerBooks /> : null}
           {tab === "reports" ? <Reports d={rep.data} state={rep.state} reload={async () => { await Promise.all([rep.reload(), count.reload()]); }} boss={Boolean(boss)} /> : null}
-          {tab === "tech" ? <Technical main={Boolean(who?.main)} /> : null}
+          {tab === "tech" ? <Technical main={Boolean(who?.main)} write={change} /> : null}
           {tab === "organisers" ? <OrganiserDesk m={m} state={market.state} reload={market.reload} /> : null}
           {tab === "whatsapp" ? (c ? <WhatsApp c={c} p={people.data} reload={ctl.reload} /> : <Wait state={ctl.state} reload={ctl.reload} />) : null}
           {tab === "team" ? (old.data ? <div className="space-y-4"><People /><Share /><Team o={old.data} reload={old.reload} /></div> : <Wait state={old.state} reload={old.reload} />) : null}
