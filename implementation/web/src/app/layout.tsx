@@ -10,7 +10,7 @@ import { isDemoMode } from "@/lib/runtimeEnv";
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#a01aa6",
+  themeColor: "#0b0d14",
   viewportFit: "cover"
 };
 
@@ -49,7 +49,7 @@ export default function RootLayout({
   const demoActive = isDemoMode();
   return (
     <html lang="en">
-      <body className="flex min-h-screen flex-col bg-[#faf7fa] text-[#111319] antialiased selection:bg-[#fbebfb] selection:text-[#a01aa6]">
+      <body className="flex min-h-screen flex-col bg-[#f7f8fa] text-[#111319] antialiased selection:bg-[#ebf0ff] selection:text-[#1f4fe0]">
         <DemoModeBanner serverDemoMode={demoActive} />
         <div className="flex-1 pb-16 md:pb-0">{children}</div>
         <SiteFooter />

@@ -17,7 +17,7 @@ export function EventCard({ event, compact = false }: EventCardProps) {
   return (
     <Link
       href={`/events/${event.slug}`}
-      className={`group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#a01aa6] hover:shadow-lg ${
+      className={`group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#1f4fe0] hover:shadow-lg ${
         compact ? "w-[260px] shrink-0 sm:w-[290px]" : "w-full"
       }`}
     >
@@ -32,7 +32,7 @@ export function EventCard({ event, compact = false }: EventCardProps) {
           <span className="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur">
             {(MARKET ? categoryOf(event.tag)?.label : null) ?? event.category}
           </span>
-          {MARKET ? event.id.startsWith("nlz-") ? <span className="rounded-full bg-[#a01aa6] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">{event.organizerName === "NIGHTLIFEZ" ? "NIGHTLIFEZ Original" : "NIGHTLIFEZ Pick"}</span> : null : <span className="rounded-full bg-[#a01aa6] px-2.5 py-1 text-[10px] font-bold uppercase text-white">
+          {MARKET ? event.id.startsWith("nlz-") ? <span className="rounded-full nlz-rgb px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">{event.organizerName === "NIGHTLIFEZ" ? "NIGHTLIFEZ Original" : "NIGHTLIFEZ Pick"}</span> : null : <span className="rounded-full nlz-rgb px-2.5 py-1 text-[10px] font-bold uppercase text-white">
             {event.activePhase.replace("_", " ")}
           </span>}
         </div>
@@ -45,8 +45,8 @@ export function EventCard({ event, compact = false }: EventCardProps) {
 
       <div className="flex flex-1 flex-col justify-between gap-2.5 p-4">
         <div className="space-y-1">
-          <p className="text-xs font-bold text-[#a01aa6]">{event.dateLabel}</p>
-          <h3 className="line-clamp-2 text-base font-extrabold leading-snug text-[#111319] group-hover:text-[#a01aa6]">
+          <p className="text-xs font-bold text-[#1f4fe0]">{event.dateLabel}</p>
+          <h3 className="line-clamp-2 text-base font-extrabold leading-snug text-[#111319] group-hover:text-[#1f4fe0]">
             {event.title}
           </h3>
           <p className="truncate text-xs text-[#5e6473]">
@@ -57,13 +57,13 @@ export function EventCard({ event, compact = false }: EventCardProps) {
 
         <div className="space-y-2 pt-1">
           {topOffer ? (
-            <div className="truncate rounded-lg bg-[#fbebfb] px-2.5 py-1 text-[11px] font-bold text-[#a01aa6]">
+            <div className="truncate rounded-lg bg-[#ebf0ff] px-2.5 py-1 text-[11px] font-bold text-[#1f4fe0]">
               {topOffer.title} · {topOffer.code}
             </div>
           ) : null}
           <div className="flex items-center justify-between border-t border-[#e4e6f0] pt-2.5 text-sm">
             <span className="font-extrabold text-[#111319]">{MARKET && !event.tiers.length ? "See tickets" : MARKET && minPrice === 0 ? "Free" : formatInr(minPrice)}{MARKET ? "" : " onwards"}</span>
-            <span className="text-xs font-bold text-[#a01aa6]">Book →</span>
+            <span className="text-xs font-bold text-[#1f4fe0]">Book →</span>
           </div>
         </div>
       </div>

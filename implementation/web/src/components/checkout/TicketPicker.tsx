@@ -176,7 +176,7 @@ export function TicketPicker({ event, payReady }: { event: PulseEvent; payReady:
           The organiser reviews requests for this event. You pay only after they approve. Reference{" "}
           <span className="font-mono font-bold text-[#111319]">{requested}</span>.
         </p>
-        <Link prefetch={false} href="/bookings" data-primary="true" className="flex min-h-14 items-center justify-center rounded-2xl bg-[#a01aa6] text-base font-extrabold text-white">
+        <Link prefetch={false} href="/bookings" data-primary="true" className="flex min-h-14 items-center justify-center rounded-2xl nlz-rgb text-base font-extrabold text-white">
           Go to My bookings
         </Link>
       </ScreenCard>
@@ -220,7 +220,7 @@ export function TicketPicker({ event, payReady }: { event: PulseEvent; payReady:
             <label
               key={t.id}
               className={`flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
-                tierId === t.id ? "border-[#a01aa6] bg-[#f4f1ff]" : "border-[#e4e6f0]"
+                tierId === t.id ? "border-[#1f4fe0] bg-[#f4f1ff]" : "border-[#e4e6f0]"
               } ${soldOut ? "cursor-not-allowed opacity-50" : ""}`}
               data-testid={`picker-tier-${t.id}`}
             >
@@ -232,7 +232,7 @@ export function TicketPicker({ event, payReady }: { event: PulseEvent; payReady:
                   checked={tierId === t.id}
                   disabled={soldOut}
                   onChange={() => setTierId(t.id)}
-                  className="h-5 w-5 shrink-0 accent-[#a01aa6]"
+                  className="h-5 w-5 shrink-0 accent-[#1f4fe0]"
                 />
                 <span className="min-w-0">
                   <span className="block text-base font-bold text-[#111319]">{t.name}</span>
@@ -295,7 +295,7 @@ export function TicketPicker({ event, payReady }: { event: PulseEvent; payReady:
       ) : null}
 
       <details className="rounded-2xl border border-[#e4e6f0] px-3" open={Boolean(promo)}>
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#a01aa6]" data-testid="picker-promo-toggle">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[#1f4fe0]" data-testid="picker-promo-toggle">
           Have a promo code?
         </summary>
         <div className="flex gap-2 pb-3">

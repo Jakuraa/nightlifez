@@ -93,7 +93,7 @@ export default function TripsPage() {
       <AppHeader cities={cities} />
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-6 sm:px-6">
         <div>
-          <span className="inline-block rounded-full bg-[#fbebfb] px-3 py-1 text-[11px] font-bold text-[#a01aa6]">
+          <span className="inline-block rounded-full bg-[#ebf0ff] px-3 py-1 text-[11px] font-bold text-[#1f4fe0]">
             Curated Group Trips &amp; Retreats
           </span>
           <h1 className="mt-1 text-2xl font-extrabold text-[#111319] sm:text-3xl">
@@ -116,7 +116,7 @@ export default function TripsPage() {
             {trips.map((t) => (
               <div key={t.id} className="flex flex-col justify-between rounded-2xl border border-[#e4e6f0] bg-white p-5">
                 <div>
-                  <div className="flex items-center justify-between text-[11px] font-bold text-[#a01aa6]">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[#1f4fe0]">
                     <span>{t.destination}</span>
                     <span>{t.remainingSeats}/{t.totalSeats} seats left</span>
                   </div>
@@ -140,7 +140,7 @@ export default function TripsPage() {
                       setBookingResult(null);
                       setMsg(null);
                     }}
-                    className="rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-bold text-white"
+                    className="rounded-xl nlz-rgb px-4 py-2 text-xs font-bold text-white"
                   >
                     Book Seat
                   </button>
@@ -151,12 +151,12 @@ export default function TripsPage() {
         )}
 
         {selectedTrip ? (
-          <section className="rounded-3xl border border-[#a01aa6] bg-white p-6">
+          <section className="rounded-3xl border border-[#1f4fe0] bg-white p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-extrabold text-[#111319]">Book: {selectedTrip.title}</h2>
               <button type="button" onClick={() => setSelectedTrip(null)} className="text-xs font-bold text-[#5e6473]">Close</button>
             </div>
-            {msg ? <div className="mt-3 rounded-xl bg-[#fbebfb] px-3 py-2 text-xs font-bold text-[#a01aa6]">{msg}</div> : null}
+            {msg ? <div className="mt-3 rounded-xl bg-[#ebf0ff] px-3 py-2 text-xs font-bold text-[#1f4fe0]">{msg}</div> : null}
 
             {!bookingResult ? (
               <form onSubmit={handleBookTrip} className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -169,7 +169,7 @@ export default function TripsPage() {
                   ))}
                 </select>
                 <input type="number" min={1} max={selectedTrip.remainingSeats} value={seats} onChange={(e) => setSeats(Number(e.target.value))} className="rounded-xl border border-[#e4e6f0] px-3 py-2.5 text-sm" />
-                <button type="submit" className="rounded-xl bg-[#a01aa6] py-2.5 text-sm font-extrabold text-white">
+                <button type="submit" className="rounded-xl nlz-rgb py-2.5 text-sm font-extrabold text-white">
                   Request Seat &amp; Pay Advance ({formatInr(selectedTrip.advanceInr * seats)})
                 </button>
               </form>

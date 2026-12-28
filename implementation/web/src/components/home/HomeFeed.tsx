@@ -157,7 +157,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
               <Link
                 key={cat.key}
                 href={categoryHref(cat.key, city)}
-                className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#e4e6f0] bg-white p-3.5 text-center transition hover:-translate-y-0.5 hover:border-[#a01aa6] hover:shadow-sm"
+                className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#e4e6f0] bg-white p-3.5 text-center transition hover:-translate-y-0.5 hover:border-[#1f4fe0] hover:shadow-sm"
               >
                 <span
                   className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-extrabold text-white"
@@ -197,11 +197,11 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
                 <Link
                   key={offer.id}
                   href={`/events/${eventSlug}`}
-                  className="flex flex-col justify-between rounded-2xl border border-[#e4e6f0] bg-white p-4 transition hover:border-[#a01aa6]"
+                  className="flex flex-col justify-between rounded-2xl border border-[#e4e6f0] bg-white p-4 transition hover:border-[#1f4fe0]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-full bg-[#fbebfb] px-2.5 py-0.5 text-[11px] font-extrabold text-[#a01aa6]">
+                      <span className="rounded-full bg-[#ebf0ff] px-2.5 py-0.5 text-[11px] font-extrabold text-[#1f4fe0]">
                         CODE: {offer.code}
                       </span>
                       <span className="text-[11px] font-medium text-[#5e6473]">
@@ -211,7 +211,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
                     <h3 className="mt-2.5 text-sm font-extrabold text-[#111319]">{offer.title}</h3>
                     <p className="mt-1 text-xs text-[#5e6473]">{offer.description}</p>
                   </div>
-                  <div className="mt-3 border-t border-[#e4e6f0] pt-2 text-[11px] font-semibold text-[#a01aa6]">
+                  <div className="mt-3 border-t border-[#e4e6f0] pt-2 text-[11px] font-semibold text-[#1f4fe0]">
                     {eventTitle} →
                   </div>
                 </Link>

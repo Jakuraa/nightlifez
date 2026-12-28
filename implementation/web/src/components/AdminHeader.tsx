@@ -61,7 +61,7 @@ export function AdminHeader({ activePath = "/admin" }: AdminHeaderProps) {
             />
             <span className="lowercase">nightlifez</span>
           </Link>
-          <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#eaa6ec]">
+          <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#9db8ff]">
             Platform Admin Governance
           </span>
         </div>
@@ -70,7 +70,7 @@ export function AdminHeader({ activePath = "/admin" }: AdminHeaderProps) {
           <Link prefetch={false}
             href="/admin"
             className={`rounded-full px-3 py-1 font-bold transition ${
-              activePath.startsWith("/admin") ? "bg-[#a01aa6] text-white" : "text-white/80 hover:text-white"
+              activePath.startsWith("/admin") ? "nlz-rgb text-white" : "text-white/80 hover:text-white"
             }`}
           >
             Console

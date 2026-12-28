@@ -246,7 +246,7 @@ export function PromotersGrowthPanel({
               <option key={ev.id} value={ev.id}>{ev.title}</option>
             ))}
           </select>
-          <button type="submit" className="rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-bold text-white">
+          <button type="submit" className="rounded-xl nlz-rgb px-4 py-2 text-xs font-bold text-white">
             Add Partner
           </button>
         </form>
@@ -264,12 +264,12 @@ export function PromotersGrowthPanel({
               <div
                 key={app.id}
                 data-testid={`creator-app-row-${app.id}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e4e6f0] bg-[#faf7fa] p-3"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e4e6f0] bg-[#f7f8fa] p-3"
               >
                 <div>
                   <div className="font-extrabold text-[#111322]">
                     {app.displayName} · {app.phone}
-                    <span className="ml-2 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#a01aa6]">
+                    <span className="ml-2 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#1f4fe0]">
                       {app.status}
                     </span>
                   </div>
@@ -350,7 +350,7 @@ export function PromotersGrowthPanel({
                   <div>
                     <span className="font-extrabold text-[#111319]">{p.name}</span>{" "}
                     <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#5e6473]">{p.promoterType ?? "INDEPENDENT"}</span>{" "}
-                    <code className="rounded bg-white px-1.5 py-0.5 font-bold text-[#a01aa6]">/r/{p.referralCode}</code>{" "}
+                    <code className="rounded bg-white px-1.5 py-0.5 font-bold text-[#1f4fe0]">/r/{p.referralCode}</code>{" "}
                     <span className="text-[#5e6473]">
                       ({p.commissionMode ?? "PERCENTAGE"}: {p.commissionPercent}% + {formatInr(p.commissionFlatInr)})
                     </span>
@@ -388,7 +388,7 @@ export function PromotersGrowthPanel({
                         assignEventByPromoter[p.id] ?? events[0]?.id ?? ""
                       )
                     }
-                    className="rounded-lg bg-[#a01aa6] px-2.5 py-1 text-[11px] font-bold text-white"
+                    className="rounded-lg nlz-rgb px-2.5 py-1 text-[11px] font-bold text-white"
                   >
                     Assign Event
                   </button>
@@ -428,7 +428,7 @@ export function PromotersGrowthPanel({
                 <div>
                   <span className="font-bold text-[#111319]">Booking {c.bookingId}</span> ·{" "}
                   <span>Eligible net {formatInr(c.netEligibleInr)}</span> ·{" "}
-                  <span className="font-extrabold text-[#a01aa6]">Commission {formatInr(c.totalCommissionInr)}</span>
+                  <span className="font-extrabold text-[#1f4fe0]">Commission {formatInr(c.totalCommissionInr)}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -443,7 +443,7 @@ export function PromotersGrowthPanel({
                     <button
                       type="button"
                       onClick={() => void handleApproveCommission(c.id)}
-                      className="rounded-lg bg-[#a01aa6] px-2.5 py-1 text-[11px] font-bold text-white"
+                      className="rounded-lg nlz-rgb px-2.5 py-1 text-[11px] font-bold text-white"
                     >
                       Approve Eligible
                     </button>

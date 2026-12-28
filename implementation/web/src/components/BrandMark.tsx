@@ -23,7 +23,7 @@ export function BrandMark({ href = "/", size = 32, subtitle, isDemo = false }: B
       />
       <span className="lowercase">nightlifez</span>
       {subtitle ? (
-        <span className="rounded-full bg-[#fbebfb] px-2.5 py-0.5 text-[11px] font-bold text-[#a01aa6]">
+        <span className="rounded-full bg-[#ebf0ff] px-2.5 py-0.5 text-[11px] font-bold text-[#1f4fe0]">
           {subtitle}
         </span>
       ) : null}

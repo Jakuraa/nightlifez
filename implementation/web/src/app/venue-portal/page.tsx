@@ -140,7 +140,7 @@ export default function VenuePortalPage() {
           <div className="rounded-3xl border border-[#dc2626] bg-white p-6">
             <h2 className="text-base font-extrabold text-[#dc2626]">Protected Venue Portal</h2>
             <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
-            <Link prefetch={false} href="/account" className="mt-4 inline-block rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-bold text-white">
+            <Link prefetch={false} href="/account" className="mt-4 inline-block rounded-xl nlz-rgb px-4 py-2 text-xs font-bold text-white">
               Sign in with a Venue Manager Account →
             </Link>
           </div>
@@ -168,7 +168,7 @@ export default function VenuePortalPage() {
                     </div>
                     <div className="rounded-2xl border border-[#e4e6f0] bg-white p-4">
                       <div className="text-[11px] font-bold uppercase text-[#5e6473]">Confirmed RSVPs / Checked In</div>
-                      <div className="mt-1 text-2xl font-extrabold text-[#a01aa6]">
+                      <div className="mt-1 text-2xl font-extrabold text-[#1f4fe0]">
                         {venueRsvps.length} / {checkedInRsvps}
                       </div>
                     </div>
@@ -182,7 +182,7 @@ export default function VenuePortalPage() {
                       <div className="text-[11px] font-bold uppercase text-[#5e6473]">Gate Operations</div>
                       <Link prefetch={false}
                         href="/staff"
-                        className="mt-1 inline-flex items-center justify-center rounded-xl bg-[#a01aa6] px-3 py-2 text-xs font-bold text-white"
+                        className="mt-1 inline-flex items-center justify-center rounded-xl nlz-rgb px-3 py-2 text-xs font-bold text-white"
                       >
                         Open Live QR Scanner →
                       </Link>
@@ -218,7 +218,7 @@ export default function VenuePortalPage() {
             <form onSubmit={handleSaveVenue} className="space-y-4 rounded-2xl border border-[#e4e6f0] bg-white p-5 lg:col-span-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-extrabold text-[#111319]">{activeVenue.name}</h2>
-                <Link href={`/venues/${activeVenue.slug}`} className="text-xs font-bold text-[#a01aa6] underline">
+                <Link href={`/venues/${activeVenue.slug}`} className="text-xs font-bold text-[#1f4fe0] underline">
                   Public Guide →
                 </Link>
               </div>
@@ -235,7 +235,7 @@ export default function VenuePortalPage() {
                 Venue Summary
                 <textarea rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} className="mt-1 w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-sm" />
               </label>
-              <button type="submit" className="rounded-xl bg-[#a01aa6] px-5 py-2.5 text-xs font-extrabold text-white">
+              <button type="submit" className="rounded-xl nlz-rgb px-5 py-2.5 text-xs font-extrabold text-white">
                 Save Venue Profile
               </button>
             </form>
@@ -250,7 +250,7 @@ export default function VenuePortalPage() {
                         <span className="font-bold text-[#111319]">{sec.name}</span>
                         <span className="ml-2 text-[#5e6473]">{sec.zoneLabel}</span>
                       </div>
-                      <span className="font-bold text-[#a01aa6]">Cap {sec.capacity ?? 250}</span>
+                      <span className="font-bold text-[#1f4fe0]">Cap {sec.capacity ?? 250}</span>
                     </div>
                   ))}
                 </div>
@@ -287,7 +287,7 @@ export default function VenuePortalPage() {
                   {invitations.map((inv) => (
                     <div key={inv.id} className="flex justify-between rounded-lg bg-[#f6f7fb] px-3 py-1.5">
                       <span>{inv.email} · {inv.role}</span>
-                      <span className="font-bold text-[#a01aa6]">{inv.status}</span>
+                      <span className="font-bold text-[#1f4fe0]">{inv.status}</span>
                     </div>
                   ))}
                   {invitations.length === 0 ? (

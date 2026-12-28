@@ -29,12 +29,12 @@ export function OrganiserIdentity({
         <img
           src={logoUrl}
           alt={name}
-          className={`${avatarSize} shrink-0 rounded-full border border-[#ebe3eb] object-cover`}
+          className={`${avatarSize} shrink-0 rounded-full border border-[#e5e8ef] object-cover`}
         />
       ) : (
         <span
           aria-hidden="true"
-          className={`${avatarSize} inline-flex shrink-0 items-center justify-center rounded-full bg-[#fbebfb] font-bold text-[#a01aa6]`}
+          className={`${avatarSize} inline-flex shrink-0 items-center justify-center rounded-full bg-[#ebf0ff] font-bold text-[#1f4fe0]`}
         >
           {initial}
         </span>
@@ -52,7 +52,7 @@ export function OrganiserIdentity({
     return (
       <Link
         href={`/o/${encodeURIComponent(slug)}`}
-        className="inline-flex min-h-11 min-w-0 max-w-full items-center rounded-full transition hover:text-[#a01aa6]"
+        className="inline-flex min-h-11 min-w-0 max-w-full items-center rounded-full transition hover:text-[#1f4fe0]"
       >
         {content}
       </Link>

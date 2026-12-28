@@ -328,7 +328,7 @@ export function CustomerWorkspacePanel({ org, events }: { org: Organization; eve
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="submit" className="min-h-11 rounded-xl bg-[#a01aa6] px-5 text-sm font-extrabold text-white" data-testid="customers-apply">
+          <button type="submit" className="min-h-11 rounded-xl nlz-rgb px-5 text-sm font-extrabold text-white" data-testid="customers-apply">
             Apply
           </button>
           <button type="button" onClick={reset} className="min-h-11 rounded-xl border border-[#d6d9e4] px-4 text-sm font-bold text-[#111319]"
@@ -368,7 +368,7 @@ export function CustomerWorkspacePanel({ org, events }: { org: Organization; eve
               {hasFilters ? (
                 <>
                   No customers match these filters.{" "}
-                  <button type="button" onClick={reset} className="font-bold text-[#a01aa6] underline">Reset filters</button>
+                  <button type="button" onClick={reset} className="font-bold text-[#1f4fe0] underline">Reset filters</button>
                 </>
               ) : (
                 "No customers yet — they appear here after the first booking, pass or trip."
@@ -395,7 +395,7 @@ export function CustomerWorkspacePanel({ org, events }: { org: Organization; eve
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <StateChip state={c.latestPaymentState} />
                         {c.productKinds.map((k: string) => (
-                          <span key={k} className="rounded-full bg-[#fbebfb] px-2 py-0.5 text-[11px] font-bold text-[#a01aa6]">{KIND_LABEL[k] ?? k}</span>
+                          <span key={k} className="rounded-full bg-[#ebf0ff] px-2 py-0.5 text-[11px] font-bold text-[#1f4fe0]">{KIND_LABEL[k] ?? k}</span>
                         ))}
                         <span className="text-[11px] text-[#5e6473]">Last {fmtDay(c.lastActivityAt)}</span>
                       </div>
@@ -422,9 +422,9 @@ export function CustomerWorkspacePanel({ org, events }: { org: Organization; eve
                       <tr key={c.customerId} className="cursor-pointer border-t border-[#e4e6f0] hover:bg-[#f6f7fb]" data-testid="customer-row"
                         onClick={() => void openDetail(c.customerId)}>
                         <td className="px-4 py-3">
-                          <button type="button" className="text-left font-bold text-[#111319] hover:text-[#a01aa6]">{c.name}</button>
+                          <button type="button" className="text-left font-bold text-[#111319] hover:text-[#1f4fe0]">{c.name}</button>
                           <div className="text-xs text-[#5e6473]">{c.phone ?? "No phone"}{c.email ? ` · ${c.email}` : ""}</div>
-                          {c.registered ? <span className="text-[10px] font-bold text-[#a01aa6]">account</span> : <span className="text-[10px] text-[#5e6473]">guest</span>}
+                          {c.registered ? <span className="text-[10px] font-bold text-[#1f4fe0]">account</span> : <span className="text-[10px] text-[#5e6473]">guest</span>}
                         </td>
                         <td className="px-4 py-3 text-xs">{c.productKinds.map((k: string) => KIND_LABEL[k] ?? k).join(", ")}</td>
                         <td className="px-4 py-3 text-right font-semibold">{c.verifiedPurchases}</td>
@@ -538,7 +538,7 @@ export function CustomerWorkspacePanel({ org, events }: { org: Organization; eve
 
                 <div>
                   <h4 className="mb-2 text-sm font-extrabold text-[#111319]">Activity timeline</h4>
-                  <ol className="space-y-1.5 border-l-2 border-[#fbebfb] pl-3" data-testid="customers-detail-timeline">
+                  <ol className="space-y-1.5 border-l-2 border-[#ebf0ff] pl-3" data-testid="customers-detail-timeline">
                     {detail.timeline.map((e: Json, i: number) => (
                       <li key={i} className="text-xs">
                         <span className="font-semibold text-[#111319]">{e.label}</span>

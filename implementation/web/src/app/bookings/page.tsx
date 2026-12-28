@@ -60,7 +60,7 @@ function TicketQrGraphic({ code, token, eventTitle }: { code: string; token?: st
           type="button"
           onClick={downloadPass}
           data-testid={`download-pass-${code}`}
-          className="mt-1.5 rounded-lg bg-[#fbebfb] px-2.5 py-1 text-[10px] font-bold text-[#a01aa6] hover:bg-[#f5d0f6]"
+          className="mt-1.5 rounded-lg bg-[#ebf0ff] px-2.5 py-1 text-[10px] font-bold text-[#1f4fe0] hover:bg-[#cbd9ff]"
         >
           Download QR
         </button>
@@ -256,7 +256,7 @@ function BookingsWallet() {
                   <Link prefetch={false}
                     href={`/checkout/pass/${encodeURIComponent(m.id)}`}
                     data-testid={`pass-continue-${m.referenceCode}`}
-                    className="inline-flex min-h-11 items-center rounded-xl bg-[#a01aa6] px-4 text-sm font-bold text-white"
+                    className="inline-flex min-h-11 items-center rounded-xl nlz-rgb px-4 text-sm font-bold text-white"
                   >
                     {m.status === "PENDING_PAYMENT" ? "Continue to pay" : "See payment status"}
                   </Link>
@@ -274,7 +274,7 @@ function BookingsWallet() {
             </div>
             <Link prefetch={false}
               href="/exclusive-access"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#ebe3eb] bg-white px-4 text-xs font-bold text-[#111319] transition hover:border-[#a01aa6] hover:text-[#a01aa6]"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#e5e8ef] bg-white px-4 text-xs font-bold text-[#111319] transition hover:border-[#1f4fe0] hover:text-[#1f4fe0]"
             >
               Explore Exclusive Access →
             </Link>
@@ -283,7 +283,7 @@ function BookingsWallet() {
           <div
             role="tablist"
             aria-label="Ticket and pass categories"
-            className="flex gap-1.5 overflow-x-auto rounded-2xl border border-[#ebe3eb] bg-white p-1.5 text-xs font-bold no-scrollbar"
+            className="flex gap-1.5 overflow-x-auto rounded-2xl border border-[#e5e8ef] bg-white p-1.5 text-xs font-bold no-scrollbar"
           >
             <button
               type="button"
@@ -292,7 +292,7 @@ function BookingsWallet() {
               data-testid="event-tickets-tab"
               onClick={() => setTab("upcoming")}
               className={`min-h-10 shrink-0 rounded-xl px-4 transition ${
-                tab === "upcoming" ? "bg-[#a01aa6] text-white" : "text-[#555c6e] hover:text-[#111319]"
+                tab === "upcoming" ? "nlz-rgb text-white" : "text-[#555c6e] hover:text-[#111319]"
               }`}
             >
               Event Tickets ({bookings.filter((b) => isBookingConfirmedStatus(b.status) || b.status === "REFUND_PENDING" || b.status === "PENDING_APPROVAL" || b.status === "APPROVED_AWAITING_PAYMENT" || b.status === "AWAITING_PAYMENT_VERIFICATION").length})
@@ -304,7 +304,7 @@ function BookingsWallet() {
               data-testid="exclusive-passes-tab"
               onClick={() => setTab("passes")}
               className={`min-h-10 shrink-0 rounded-xl px-4 transition ${
-                tab === "passes" ? "bg-[#a01aa6] text-white" : "text-[#555c6e] hover:text-[#111319]"
+                tab === "passes" ? "nlz-rgb text-white" : "text-[#555c6e] hover:text-[#111319]"
               }`}
             >
               Exclusive Access Passes{passesCount !== null ? ` (${passesCount})` : ""}
@@ -316,7 +316,7 @@ function BookingsWallet() {
               onClick={() => setTab("rsvps")}
               data-testid="my-rsvps-tab"
               className={`min-h-10 shrink-0 rounded-xl px-4 transition ${
-                tab === "rsvps" ? "bg-[#a01aa6] text-white" : "text-[#555c6e] hover:text-[#111319]"
+                tab === "rsvps" ? "nlz-rgb text-white" : "text-[#555c6e] hover:text-[#111319]"
               }`}
             >
               My RSVPs ({rsvps.length})
@@ -336,7 +336,7 @@ function BookingsWallet() {
         </div>
 
         {notice ? (
-          <div className="rounded-xl bg-[#fbebfb] px-4 py-2.5 text-xs font-bold text-[#a01aa6]">
+          <div className="rounded-xl bg-[#ebf0ff] px-4 py-2.5 text-xs font-bold text-[#1f4fe0]">
             {notice}
           </div>
         ) : null}
@@ -402,7 +402,7 @@ function BookingsWallet() {
                 <p className="text-sm text-[#5e6473]">No Free RSVPs found for your verified mobile number yet.</p>
                 <Link
                   href="/events"
-                  className="mt-4 inline-block rounded-full bg-[#a01aa6] px-5 py-2.5 text-xs font-bold text-white"
+                  className="mt-4 inline-block rounded-full nlz-rgb px-5 py-2.5 text-xs font-bold text-white"
                 >
                   Discover Events with Free RSVP
                 </Link>
@@ -475,7 +475,7 @@ function BookingsWallet() {
             </p>
             <Link
               href="/events"
-              className="mt-4 inline-block rounded-full bg-[#a01aa6] px-5 py-2.5 text-xs font-bold text-white"
+              className="mt-4 inline-block rounded-full nlz-rgb px-5 py-2.5 text-xs font-bold text-white"
             >
               Explore Events
             </Link>
@@ -608,14 +608,14 @@ function BookingsWallet() {
                         <Link prefetch={false}
                           href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
                           data-testid={`booking-continue-${b.referenceCode}`}
-                          className="inline-flex min-h-11 items-center rounded-full bg-[#a01aa6] px-4 text-sm font-bold text-white"
+                          className="inline-flex min-h-11 items-center rounded-full nlz-rgb px-4 text-sm font-bold text-white"
                         >
                           {b.paymentSubmittedAt ? "See payment status" : "Continue to pay"}
                         </Link>
                       ) : isConfirmed ? (
                         <Link prefetch={false}
                           href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
-                          className="inline-flex min-h-10 items-center rounded-full bg-[#a01aa6] px-4 text-xs font-bold text-white transition hover:bg-[#7f1285]"
+                          className="inline-flex min-h-10 items-center rounded-full nlz-rgb px-4 text-xs font-bold text-white transition hover:bg-[#173bb0]"
                         >
                           Open Digital Ticket
                         </Link>
@@ -648,7 +648,7 @@ function BookingsWallet() {
                           <button
                             type="button"
                             onClick={() => void handleRequestRefund(b.id)}
-                            className="rounded-xl border border-[#a01aa6] px-3 py-1.5 text-xs font-bold text-[#a01aa6] hover:bg-[#fbebfb]"
+                            className="rounded-xl border border-[#1f4fe0] px-3 py-1.5 text-xs font-bold text-[#1f4fe0] hover:bg-[#ebf0ff]"
                           >
                             Request Refund
                           </button>

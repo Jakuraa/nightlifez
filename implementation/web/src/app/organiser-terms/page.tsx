@@ -11,7 +11,7 @@ const sections: LegalSection[] = [
   { id: "approval", title: "Approval", body: <ul>
     <li>You must be 21 or older, live or have your business in India, and give true details: name, address, ID, PAN and a bank account in the same name.</li>
     <li>We check every organiser and can ask for more papers, refuse, or take back an approval. New bank details need a new check.</li>
-    <li>You are responsible for everything your team does with the access you give them.</li></ul> },
+    <li>You are responsible for everything your team does with the access you give them.</li><li>With the same number you can also buy tickets as a guest. The Terms for buyers count for that.</li></ul> },
   { id: "events", title: "Your events", body: <>
     <p>You sell only real events that you run or are allowed to sell. You promise that:</p>
     <ul>
@@ -52,7 +52,7 @@ const sections: LegalSection[] = [
   { id: "data", title: "Buyer data", body: <p>You see names, tickets, age groups, answers to your questions and who came. Phone numbers stay with us. Use this data only to run your event, keep it safe, do not sell it, and delete it when you don&apos;t need it any more. If you add your own Meta pixel or Google tag, you are responsible for it under your own agreement with Meta or Google and under the data protection law.</p> },
   { id: "ads", title: "Ads we run for you", body: <ul>
     <li>You choose event, budget, days, area and text. The budget you pay includes 18% GST on advertising. We take nothing for our work.</li>
-    <li>The ad starts after the money is confirmed. It runs from the NIGHTLIFEZ page and ad account. Meta checks every ad and decides if, when and to whom it shows. We have no influence on that.</li>
+    <li>Our team checks every ad first. It starts after this approval and after the money is confirmed. It runs from the NIGHTLIFEZ page and ad account. Meta checks every ad and decides if, when and to whom it shows. We have no influence on that.</li>
     <li>We can refuse or stop an ad that breaks these terms or the rules of Meta.</li>
     <li>Nobody can promise views, tickets or sales from ads, and we don&apos;t.</li>
     <li>Budget that Meta did not spend goes back into your next settlement. Budget that was spent is not refunded, also if few tickets were sold.</li>
@@ -68,5 +68,5 @@ const sections: LegalSection[] = [
   { id: "contact", title: "Contact", body: <p>NIGHTLIFEZ, corporate office: {COMPANY.office}. Email <Mail />, WhatsApp {COMPANY.whatsapp}.</p> }
 ];
 export default function OrganiserTermsPage() {
-  return <LegalDocument testId="organiser-terms" title="nightlifez Terms for organisers" effectiveDate="27 December 2026" intro={<Short items={["The software is free. The buyer pays our 10% booking fee.", "Ask for your money from the day after the sale. You get your full ticket price.", "Only real events, with a place and all permissions.", "If you cancel, buyers get everything back and you return the ticket money.", "You run the event and are responsible for it. We are the platform."]} />} sections={sections} />;
+  return <LegalDocument testId="organiser-terms" title="nightlifez Terms for organisers" effectiveDate="28 December 2026" intro={<Short items={["The software is free. The buyer pays our 10% booking fee.", "Ask for your money from the day after the sale. You get your full ticket price.", "Only real events, with a place and all permissions.", "If you cancel, buyers get everything back and you return the ticket money.", "You run the event and are responsible for it. We are the platform."]} />} sections={sections} />;
 }

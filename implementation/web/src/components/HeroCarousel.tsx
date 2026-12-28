@@ -41,7 +41,7 @@ export function HeroCarousel({ events }: HeroCarouselProps) {
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#111319] via-transparent to-transparent lg:bg-gradient-to-r lg:from-transparent lg:to-[#111319]" />
           <div className="absolute left-4 top-4 flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-[#a01aa6] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
+            <span className="rounded-full nlz-rgb px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
               {MARKET ? active.category : `Featured · ${active.category}`}
             </span>
             {MARKET ? null : <span className="rounded-full bg-black/60 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur">
@@ -53,7 +53,7 @@ export function HeroCarousel({ events }: HeroCarouselProps) {
         {/* Content Column */}
         <div className="flex flex-col justify-between gap-5 p-5 sm:p-8 lg:col-span-5">
           <div className="space-y-2.5">
-            <p className="text-xs font-bold uppercase tracking-widest text-[#eaa6ec]">
+            <p className="text-xs font-bold uppercase tracking-widest text-[#9db8ff]">
               {active.dateLabel}
             </p>
             <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
@@ -84,7 +84,7 @@ export function HeroCarousel({ events }: HeroCarouselProps) {
                 </Link>
                 <Link prefetch={false}
                   href={MARKET ? `/events/${active.slug}#book` : `/events/${active.slug}/book`}
-                  className="rounded-full bg-[#a01aa6] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#7f1285] sm:text-sm"
+                  className="rounded-full nlz-rgb px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#173bb0] sm:text-sm"
                 >
                   Book tickets
                 </Link>
@@ -104,7 +104,7 @@ export function HeroCarousel({ events }: HeroCarouselProps) {
                       aria-label={`Show slide ${idx + 1}: ${s.title}`}
                       onClick={() => setIndex(idx)}
                       className={`h-2 rounded-full transition-all ${
-                        idx === index ? "w-7 bg-[#a01aa6]" : "w-2 bg-white/30 hover:bg-white/60"
+                        idx === index ? "w-7 nlz-rgb" : "w-2 bg-white/30 hover:bg-white/60"
                       }`}
                     />
                   ))}

@@ -385,7 +385,7 @@ export default function StaffScannerPage() {
           <div className="rounded-3xl border border-[#dc2626] bg-white p-6">
             <h2 className="text-base font-extrabold text-[#dc2626]">Protected Staff Console</h2>
             <p className="mt-1 text-sm text-[#5e6473]">{error}</p>
-            <Link prefetch={false} href="/account" className="mt-4 inline-block rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-bold text-white">
+            <Link prefetch={false} href="/account" className="mt-4 inline-block rounded-xl nlz-rgb px-4 py-2 text-xs font-bold text-white">
               Sign in as Assigned Gate Staff →
             </Link>
           </div>
@@ -404,7 +404,7 @@ export default function StaffScannerPage() {
                 </div>
                 <div className="rounded-2xl border border-[#e4e6f0] bg-white p-4">
                   <div className="text-[11px] font-bold uppercase text-[#5e6473]">Checked-In RSVPs</div>
-                  <div className="mt-1 text-2xl font-extrabold text-[#a01aa6]">
+                  <div className="mt-1 text-2xl font-extrabold text-[#1f4fe0]">
                     {attendanceByEvent[selectedEventId].checkedInRsvps} / {attendanceByEvent[selectedEventId].confirmedRsvps}
                   </div>
                 </div>
@@ -436,7 +436,7 @@ export default function StaffScannerPage() {
                 </label>
               </div>
 
-              <div className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-[#faf7fa] p-3">
+              <div className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-[#f7f8fa] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#111322]">Live Camera QR Reader</span>
                   <button
@@ -444,7 +444,7 @@ export default function StaffScannerPage() {
                     onClick={() => (cameraActive ? stopCameraScanner() : void startCameraScanner())}
                     data-testid="toggle-camera-scanner"
                     className={`rounded-xl px-4 py-2 text-xs font-bold text-white ${
-                      cameraActive ? "bg-rose-600 hover:bg-rose-700" : "bg-[#111322] hover:bg-[#a01aa6]"
+                      cameraActive ? "bg-rose-600 hover:bg-rose-700" : "bg-[#111322] hover:bg-[#1f4fe0]"
                     }`}
                   >
                     {cameraActive ? "Stop Camera" : "Start Camera QR Scanner"}
@@ -474,7 +474,7 @@ export default function StaffScannerPage() {
                 <button
                   type="submit"
                   data-testid="staff-scan-submit"
-                  className="w-full rounded-xl bg-[#a01aa6] py-3.5 text-sm font-extrabold text-white"
+                  className="w-full rounded-xl nlz-rgb py-3.5 text-sm font-extrabold text-white"
                 >
                   {offlineMode ? "Queue Offline Scan" : "Verify & Check In"}
                 </button>
@@ -550,7 +550,7 @@ export default function StaffScannerPage() {
                         <button
                           type="button"
                           onClick={() => void performScan(t.ticketCode)}
-                          className="rounded-lg bg-[#a01aa6] px-2.5 py-1 text-[11px] font-bold text-white"
+                          className="rounded-lg nlz-rgb px-2.5 py-1 text-[11px] font-bold text-white"
                         >
                           Check In
                         </button>
@@ -559,7 +559,7 @@ export default function StaffScannerPage() {
                   </div>
                 ))}
                 {lookupRsvps.map((r) => (
-                  <div key={r.id} className="flex items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-[#fbebfb]/50 px-3 py-2">
+                  <div key={r.id} className="flex items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-[#ebf0ff]/50 px-3 py-2">
                     <div>
                       <div className="font-mono font-bold">{r.passCode}</div>
                       <div className="text-[#5e6473]">
@@ -572,7 +572,7 @@ export default function StaffScannerPage() {
                         <button
                           type="button"
                           onClick={() => void performScan(r.passCode)}
-                          className="rounded-lg bg-[#a01aa6] px-2.5 py-1 text-[11px] font-bold text-white"
+                          className="rounded-lg nlz-rgb px-2.5 py-1 text-[11px] font-bold text-white"
                         >
                           Check In
                         </button>
@@ -599,7 +599,7 @@ export default function StaffScannerPage() {
               <section className="space-y-3 rounded-2xl border border-[#e4e6f0] bg-white p-5 lg:col-span-12">
                 <h2 className="text-base font-extrabold text-[#111319]">Box-Office Walk-In & Cash Pass Issuance</h2>
                 {boxOfficeNotice ? (
-                  <div className="rounded-xl bg-[#fbebfb] px-3 py-2 text-xs font-bold text-[#a01aa6]">
+                  <div className="rounded-xl bg-[#ebf0ff] px-3 py-2 text-xs font-bold text-[#1f4fe0]">
                     {boxOfficeNotice}
                   </div>
                 ) : null}
@@ -638,7 +638,7 @@ export default function StaffScannerPage() {
                     <option value="VIP">VIP Pass</option>
                     <option value="COMPLIMENTARY">Complimentary</option>
                   </select>
-                  <button type="submit" className="rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-extrabold text-white">
+                  <button type="submit" className="rounded-xl nlz-rgb px-4 py-2 text-xs font-extrabold text-white">
                     Issue Pass
                   </button>
                 </form>

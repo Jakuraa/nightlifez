@@ -87,10 +87,10 @@ export function MembershipCard({
       data-testid={`membership-pass-${m.id}`}
       className={`rounded-2xl border transition ${
         isActive
-          ? "border-[#ebe3eb] bg-white p-4 shadow-sm sm:p-5"
+          ? "border-[#e5e8ef] bg-white p-4 shadow-sm sm:p-5"
           : secondary
-          ? "border-[#ebe3eb]/80 bg-[#faf9fd] p-4"
-          : "border-[#ebe3eb] bg-white p-4 sm:p-5"
+          ? "border-[#e5e8ef]/80 bg-[#faf9fd] p-4"
+          : "border-[#e5e8ef] bg-white p-4 sm:p-5"
       }`}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -175,7 +175,7 @@ export function MembershipCard({
                 <Link prefetch={false}
                   href={`/checkout/pass/${encodeURIComponent(m.id)}`}
                   data-testid={`view-pass-${m.referenceCode}`}
-                  className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#a01aa6] px-4 text-xs font-bold text-white transition hover:bg-[#7f1285]"
+                  className="inline-flex min-h-10 items-center justify-center rounded-full nlz-rgb px-4 text-xs font-bold text-white transition hover:bg-[#173bb0]"
                 >
                   View Pass
                 </Link>
@@ -186,7 +186,7 @@ export function MembershipCard({
                     target="_blank"
                     rel="noreferrer"
                     data-testid={`protected-link-${lnk.id}`}
-                    className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#a01aa6] bg-[#fbebfb] px-4 text-xs font-bold text-[#a01aa6] transition hover:bg-[#e3dbfd]"
+                    className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#1f4fe0] bg-[#ebf0ff] px-4 text-xs font-bold text-[#1f4fe0] transition hover:bg-[#e3dbfd]"
                   >
                     {lnk.label} →
                   </a>
@@ -196,7 +196,7 @@ export function MembershipCard({
                     type="button"
                     onClick={downloadPass}
                     data-testid={`download-membership-${m.referenceCode}`}
-                    className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#ebe3eb] bg-white px-4 text-xs font-semibold text-[#111319] transition hover:border-[#a01aa6] hover:text-[#a01aa6]"
+                    className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e8ef] bg-white px-4 text-xs font-semibold text-[#111319] transition hover:border-[#1f4fe0] hover:text-[#1f4fe0]"
                   >
                     Download Pass
                   </button>
@@ -207,7 +207,7 @@ export function MembershipCard({
             <Link prefetch={false}
               href={`/checkout/pass/${encodeURIComponent(m.id)}`}
               data-testid={`continue-pass-${m.referenceCode}`}
-              className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#a01aa6] px-4 text-xs font-bold text-white transition hover:bg-[#7f1285]"
+              className="inline-flex min-h-10 items-center justify-center rounded-full nlz-rgb px-4 text-xs font-bold text-white transition hover:bg-[#173bb0]"
             >
               {m.status === "PENDING_PAYMENT" ? "Continue to pay" : "View status"}
             </Link>
@@ -215,7 +215,7 @@ export function MembershipCard({
             <Link prefetch={false}
               href={`/exclusive-access/join/${encodeURIComponent(m.planId)}`}
               data-testid={`renew-pass-${m.referenceCode}`}
-              className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#ebe3eb] bg-white px-4 text-xs font-semibold text-[#111319] transition hover:border-[#a01aa6] hover:text-[#a01aa6]"
+              className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e8ef] bg-white px-4 text-xs font-semibold text-[#111319] transition hover:border-[#1f4fe0] hover:text-[#1f4fe0]"
             >
               Renew access
             </Link>
@@ -233,7 +233,7 @@ export function MembershipCard({
 
       {/* Expandable large QR preview */}
       {isActive && showQrModal ? (
-        <div className="mt-4 flex flex-col items-center gap-2 border-t border-[#ebe3eb] pt-4">
+        <div className="mt-4 flex flex-col items-center gap-2 border-t border-[#e5e8ef] pt-4">
           <TicketQRCode
             payload={passIdentifier}
             code={passIdentifier}

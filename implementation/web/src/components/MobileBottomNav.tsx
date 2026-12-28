@@ -69,7 +69,7 @@ export function MobileBottomNav() {
     <nav
       aria-label="Mobile navigation"
       data-testid="mobile-bottom-nav"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-[#ebe3eb] bg-white/95 backdrop-blur-md md:hidden nlz-safe-bottom"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e5e8ef] bg-white/95 backdrop-blur-md md:hidden nlz-safe-bottom"
     >
       <div className="mx-auto grid max-w-lg grid-cols-4 px-1 pt-1">
         {BOTTOM_TABS.map((tab) => {
@@ -87,12 +87,12 @@ export function MobileBottomNav() {
               key={tab.href}
               href={href}
               className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl px-1 py-1 text-[11px] font-bold transition ${
-                active ? "text-[#a01aa6]" : "text-[#555c6e] hover:text-[#111319]"
+                active ? "text-[#1f4fe0]" : "text-[#555c6e] hover:text-[#111319]"
               }`}
             >
-              {MARKET ? <svg viewBox="0 0 24 24" className={`mb-0.5 size-6 rounded-lg p-0.5 ${active ? "bg-[#f9e6fa]" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON[tab.href] ?? ""} /></svg> : <span
+              {MARKET ? <svg viewBox="0 0 24 24" className={`mb-0.5 size-6 rounded-lg p-0.5 ${active ? "bg-[#e3ebff]" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON[tab.href] ?? ""} /></svg> : <span
                 className={`mb-0.5 h-1 w-5 rounded-full transition ${
-                  active ? "bg-[#a01aa6]" : "bg-transparent"
+                  active ? "nlz-rgb" : "bg-transparent"
                 }`}
                 aria-hidden="true"
               />}

@@ -13,12 +13,12 @@ export default async function GuestPassPage({ params }: { params: Promise<{ id: 
   // SVG: no canvas on the server
   const qr = await QRCode.toString(id, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
   return (
-    <main className="grid min-h-screen place-items-center bg-[#240a26] p-4 text-[#111319]">
+    <main className="grid min-h-screen place-items-center bg-[#0b0d14] p-4 text-[#111319]">
       <section className="w-full max-w-sm overflow-hidden rounded-3xl bg-white">
         {g.photo ? <img src={g.photo} alt="" className="aspect-[2/1] w-full object-cover" /> : null}
         <div className="p-6 text-center">
           <h1 className="break-words text-xl font-extrabold leading-tight">{g.event}</h1>
-          <p className="mt-1 font-bold text-[#a01aa6]">{g.when}</p>
+          <p className="mt-1 font-bold text-[#1f4fe0]">{g.when}</p>
           <p className="mt-1 text-sm text-[#5e6473]">{g.place}{g.address ? <><br />{g.address}</> : null}</p>
           <div role="img" aria-label="QR code for the door" className="mx-auto mt-5 w-56" dangerouslySetInnerHTML={{ __html: qr }} />
           <p className="mt-4 text-lg font-extrabold">{g.name}</p>

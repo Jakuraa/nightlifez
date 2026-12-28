@@ -52,7 +52,7 @@ export default async function SearchPage({
             minLength={2}
             placeholder="Search events, parties, artists, or venues..."
             aria-label="Search nightlifez"
-            className="min-w-0 flex-1 rounded-2xl border border-[#e4e6f0] bg-white px-4 py-3 text-sm outline-none focus:border-[#a01aa6]"
+            className="min-w-0 flex-1 rounded-2xl border border-[#e4e6f0] bg-white px-4 py-3 text-sm outline-none focus:border-[#1f4fe0]"
           />
           <select
             name="type"
@@ -66,7 +66,7 @@ export default async function SearchPage({
           </select>
           <button
             type="submit"
-            className="rounded-2xl bg-[#a01aa6] px-6 py-3 text-sm font-bold text-white hover:bg-[#7f1285]"
+            className="rounded-2xl nlz-rgb px-6 py-3 text-sm font-bold text-white hover:bg-[#173bb0]"
           >
             Search
           </button>
@@ -78,7 +78,7 @@ export default async function SearchPage({
             <Link prefetch={false}
               key={term}
               href={`/search?q=${encodeURIComponent(term)}`}
-              className="rounded-full border border-[#e4e6f0] bg-white px-3 py-1 text-xs font-semibold text-[#111319] hover:border-[#a01aa6]"
+              className="rounded-full border border-[#e4e6f0] bg-white px-3 py-1 text-xs font-semibold text-[#111319] hover:border-[#1f4fe0]"
             >
               {term}
             </Link>

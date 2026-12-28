@@ -125,7 +125,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-[#ebe3eb] bg-white/95 backdrop-blur-md nlz-safe-top">
+      <header className="sticky top-0 z-40 border-b border-[#e5e8ef] bg-white/95 backdrop-blur-md nlz-safe-top">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 sm:px-6 lg:flex-nowrap lg:gap-4">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
             <BrandMark href="/" size={32} isDemo={detectedDemo} />
@@ -134,9 +134,9 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               type="button"
               onClick={() => setCityModalOpen(true)}
               aria-label="Select city"
-              className="flex min-h-[40px] min-w-0 items-center gap-2 rounded-full border border-[#ebe3eb] bg-[#faf7fa] px-3 py-1.5 text-left transition hover:border-[#a01aa6]"
+              className="flex min-h-[40px] min-w-0 items-center gap-2 rounded-full border border-[#e5e8ef] bg-[#f7f8fa] px-3 py-1.5 text-left transition hover:border-[#1f4fe0]"
             >
-              <span className="text-[#a01aa6]" aria-hidden="true">
+              <span className="text-[#1f4fe0]" aria-hidden="true">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 010-5 2.5 2.5 0 010 5z" />
                 </svg>
@@ -158,7 +158,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
           {/* Unified Search Bar */}
           <form
             onSubmit={handleSearchSubmit}
-            className="order-3 flex w-full items-center overflow-hidden rounded-full border border-[#ebe3eb] bg-[#faf7fa] pl-3 pr-1.5 transition focus-within:border-[#a01aa6] focus-within:bg-white lg:order-2 lg:max-w-lg lg:flex-1"
+            className="order-3 flex w-full items-center overflow-hidden rounded-full border border-[#e5e8ef] bg-[#f7f8fa] pl-3 pr-1.5 transition focus-within:border-[#1f4fe0] focus-within:bg-white lg:order-2 lg:max-w-lg lg:flex-1"
           >
             <select
               aria-label="Search category"
@@ -188,7 +188,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
             />
             <button
               type="submit"
-              className="shrink-0 rounded-full bg-[#a01aa6] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#7f1285]"
+              className="shrink-0 rounded-full nlz-rgb px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#173bb0]"
             >
               Search
             </button>
@@ -205,8 +205,8 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               href="/bookings"
               className={`${MARKET ? "hidden sm:block " : ""}rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
                 pathname.startsWith("/bookings")
-                  ? "border-[#a01aa6] bg-[#fbebfb] text-[#a01aa6]"
-                  : "border-[#ebe3eb] bg-white text-[#111319] hover:border-[#a01aa6]"
+                  ? "border-[#1f4fe0] bg-[#ebf0ff] text-[#1f4fe0]"
+                  : "border-[#e5e8ef] bg-white text-[#111319] hover:border-[#1f4fe0]"
               }`}
             >
               {MARKET ? "My tickets" : "Tickets"}
@@ -216,8 +216,8 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
               aria-label="Account and profile"
               className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
                 pathname.startsWith("/account")
-                  ? "border-[#a01aa6] bg-[#fbebfb] text-[#a01aa6]"
-                  : "border-[#ebe3eb] bg-[#faf7fa] text-[#111319] hover:border-[#a01aa6]"
+                  ? "border-[#1f4fe0] bg-[#ebf0ff] text-[#1f4fe0]"
+                  : "border-[#e5e8ef] bg-[#f7f8fa] text-[#111319] hover:border-[#1f4fe0]"
               }`}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -256,7 +256,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
                 href={href}
                 className={`shrink-0 border-b-2 px-3 py-2.5 text-xs font-bold transition sm:px-4 sm:text-sm ${
                   active
-                    ? "border-[#a01aa6] text-[#a01aa6]"
+                    ? "border-[#1f4fe0] text-[#1f4fe0]"
                     : "border-transparent text-[#555c6e] hover:text-[#111319]"
                 }`}
               >

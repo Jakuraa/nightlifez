@@ -150,7 +150,7 @@ export function DirectUpiPaymentPanel({
   }
 
   const copyBtn =
-    "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[#a01aa6]/30 bg-white px-2.5 py-1 text-[11px] font-bold text-[#7f1285] hover:bg-[#f1edff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a01aa6]";
+    "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[#1f4fe0]/30 bg-white px-2.5 py-1 text-[11px] font-bold text-[#173bb0] hover:bg-[#f1edff] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1f4fe0]";
 
   const qrImage = (size: string, testId: string) =>
     qrDataUrl ? (
@@ -207,7 +207,7 @@ export function DirectUpiPaymentPanel({
         data-testid={t("submit-utr-btn")}
         className={
           wizardMode
-            ? "min-h-14 w-full rounded-2xl bg-[#a01aa6] px-5 text-base font-extrabold text-white transition hover:bg-[#7f1285] disabled:cursor-not-allowed disabled:bg-[#cbd5e1]"
+            ? "min-h-14 w-full rounded-2xl nlz-rgb px-5 text-base font-extrabold text-white transition hover:bg-[#173bb0] disabled:cursor-not-allowed disabled:bg-[#cbd5e1]"
             : "min-h-11 w-full rounded-xl bg-[#111319] px-4 py-3 text-sm font-extrabold text-white hover:bg-[#2a2e39] disabled:opacity-60 sm:w-auto"
         }
       >
@@ -369,7 +369,7 @@ export function DirectUpiPaymentPanel({
               onClick={() => void handlePrimaryCopy()}
               data-testid={t("primary-copy-btn")}
               data-copy-step={copyStep}
-              className="w-full rounded-xl bg-[#a01aa6] px-4 py-3.5 text-sm font-extrabold text-white shadow-sm hover:bg-[#4b2fe0] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a01aa6] focus-visible:ring-offset-2"
+              className="w-full rounded-xl nlz-rgb px-4 py-3.5 text-sm font-extrabold text-white shadow-sm hover:bg-[#4b2fe0] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1f4fe0] focus-visible:ring-offset-2"
             >
               {primary.label}
             </button>
@@ -386,7 +386,7 @@ export function DirectUpiPaymentPanel({
               onClick={() => setShowMobileQr((v) => !v)}
               aria-expanded={showMobileQr}
               data-testid={t("mobile-qr-toggle")}
-              className="mt-3 inline-flex min-h-11 items-center text-xs font-bold text-[#7f1285] underline"
+              className="mt-3 inline-flex min-h-11 items-center text-xs font-bold text-[#173bb0] underline"
             >
               {showMobileQr ? "Hide QR code" : "Paying from another phone? Show QR code"}
             </button>

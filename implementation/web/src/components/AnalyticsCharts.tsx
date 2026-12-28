@@ -12,7 +12,7 @@ export function BarTrendChart({
   subtitle,
   data,
   formatValue = (v) => String(v),
-  color = "#a01aa6",
+  color = "#1f4fe0",
   height = 170
 }: {
   title: string;
@@ -36,7 +36,7 @@ export function BarTrendChart({
         </span>
       </div>
       {data.length === 0 ? (
-        <div className="flex h-36 items-center justify-center rounded-xl bg-[#faf7fa] text-xs text-[#5e6473]">
+        <div className="flex h-36 items-center justify-center rounded-xl bg-[#f7f8fa] text-xs text-[#5e6473]">
           No recorded events for the active filters.
         </div>
       ) : (
@@ -78,7 +78,7 @@ export function HorizontalBreakdownChart({
   subtitle,
   items,
   formatValue = (v) => String(v),
-  accentColor = "#a01aa6"
+  accentColor = "#1f4fe0"
 }: {
   title: string;
   subtitle?: string;
@@ -94,7 +94,7 @@ export function HorizontalBreakdownChart({
         {subtitle ? <p className="text-[11px] text-[#5e6473]">{subtitle}</p> : null}
       </div>
       {items.length === 0 ? (
-        <div className="flex h-32 items-center justify-center rounded-xl bg-[#faf7fa] text-xs text-[#5e6473]">
+        <div className="flex h-32 items-center justify-center rounded-xl bg-[#f7f8fa] text-xs text-[#5e6473]">
           No recorded rows yet.
         </div>
       ) : (
@@ -110,7 +110,7 @@ export function HorizontalBreakdownChart({
                     {item.meta ? <span className="ml-1 font-sans text-[11px] text-[#5e6473]">({item.meta})</span> : null}
                   </span>
                 </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#fbebfb]">
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#ebf0ff]">
                   <div
                     className="h-full rounded-full transition-all"
                     style={{ width: `${widthPct}%`, backgroundColor: accentColor }}
@@ -130,7 +130,7 @@ export function SvgAreaSeriesChart({
   subtitle,
   points,
   formatValue = (v) => String(v),
-  stroke = "#a01aa6"
+  stroke = "#1f4fe0"
 }: {
   title: string;
   subtitle?: string;
@@ -143,7 +143,7 @@ export function SvgAreaSeriesChart({
       <div className="rounded-2xl border border-[#e4e6f0] bg-white p-4">
         <h3 className="text-sm font-extrabold text-[#111322]">{title}</h3>
         {subtitle ? <p className="text-[11px] text-[#5e6473]">{subtitle}</p> : null}
-        <div className="mt-3 flex h-36 items-center justify-center rounded-xl bg-[#faf7fa] text-xs text-[#5e6473]">
+        <div className="mt-3 flex h-36 items-center justify-center rounded-xl bg-[#f7f8fa] text-xs text-[#5e6473]">
           No time-series points recorded yet.
         </div>
       </div>
@@ -175,7 +175,7 @@ export function SvgAreaSeriesChart({
           <h3 className="text-sm font-extrabold text-[#111322]">{title}</h3>
           {subtitle ? <p className="text-[11px] text-[#5e6473]">{subtitle}</p> : null}
         </div>
-        <span className="text-xs font-bold text-[#a01aa6]">
+        <span className="text-xs font-bold text-[#1f4fe0]">
           Peak: {formatValue(Math.max(...points.map((p) => p.value)))}
         </span>
       </div>

@@ -11,7 +11,7 @@ export const Grid = ({ children }: { children: ReactNode }) => <div className="g
 export function Pick<T extends string>({ items, value, set, label }: { items: readonly (readonly [T, string])[]; value: T; set: (v: T) => void; label: string }) {
   return <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">{items.map(([k, n]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => set(k)} className={`min-h-10 rounded-full px-3.5 text-sm font-bold ${value === k ? "bg-[#111319] text-white" : "border border-[#d9dce8] bg-white text-[#4a5060] hover:border-[#111319]"}`}>{n}</button>)}</div>;
 }
-export const Chip = ({ tone = "", children }: { tone?: "good" | "bad" | "wait" | "main" | ""; children: ReactNode }) => <span className={`inline-block rounded-xl px-2.5 py-1 text-xs font-bold leading-4 ${{ good: "bg-[#e3f7ec] text-[#0a6b3b]", bad: "bg-[#ffe6e8] text-[#a81f30]", wait: "bg-[#fff1d6] text-[#7a4f00]", main: "bg-[#f9e6fa] text-[#7f1285]", "": "bg-[#eef0f5] text-[#4a5060]" }[tone]}`}>{children}</span>;
+export const Chip = ({ tone = "", children }: { tone?: "good" | "bad" | "wait" | "main" | ""; children: ReactNode }) => <span className={`inline-block rounded-xl px-2.5 py-1 text-xs font-bold leading-4 ${{ good: "bg-[#e3f7ec] text-[#0a6b3b]", bad: "bg-[#ffe6e8] text-[#a81f30]", wait: "bg-[#fff1d6] text-[#7a4f00]", main: "bg-[#e3ebff] text-[#173bb0]", "": "bg-[#eef0f5] text-[#4a5060]" }[tone]}`}>{children}</span>;
 
 export interface Col<T> { name: string; get: (r: T) => ReactNode; sort?: (r: T) => number | string; /** the row's title */ main?: boolean; /** hidden in the small phone card */ big?: boolean; left?: boolean }
 /**
@@ -35,7 +35,7 @@ export function List<T>({ rows, cols, id, step = 8, empty = "Nothing here yet.",
           <div className="hidden items-center gap-x-3 py-2.5 text-sm @2xl:grid" style={grid}>{[main, ...rest].map((c) => <div key={c.name} className={`min-w-0 break-words ${c.main ? "font-bold" : c.left ? "" : "text-right tabular-nums"}`}>{c.get(r)}</div>)}</div>
           <div className="py-2.5 @2xl:hidden"><div className="break-words text-sm font-bold">{main.get(r)}</div><dl className="mt-1 flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-[13px]">{rest.filter((c) => !c.big).map((c) => <div key={c.name} className={`min-w-0 ${c.left ? "w-full" : ""}`}><dt className={c.left ? "sr-only" : `inline text-xs ${ink}`}>{c.name} </dt><dd className={`break-words tabular-nums ${c.left ? "" : "inline font-semibold"}`}>{c.get(r)}</dd></div>)}</dl></div>
         </li>)}</ul>
-        {list.length > step ? <div className="mt-3 flex items-center justify-between gap-3 text-sm"><span className={ink}>{Math.min(n, list.length)} of {list.length.toLocaleString("en-IN")}</span><span className="flex gap-2">{n > step ? <button type="button" onClick={() => setN(step)} className="min-h-10 rounded-full px-3 font-bold text-[#a01aa6]">Show less</button> : null}{n < list.length ? <button type="button" onClick={() => setN(n + step * 2)} className="min-h-10 rounded-full border border-[#d5d8e6] px-4 font-bold">Show more</button> : null}</span></div> : null}
+        {list.length > step ? <div className="mt-3 flex items-center justify-between gap-3 text-sm"><span className={ink}>{Math.min(n, list.length)} of {list.length.toLocaleString("en-IN")}</span><span className="flex gap-2">{n > step ? <button type="button" onClick={() => setN(step)} className="min-h-10 rounded-full px-3 font-bold text-[#1f4fe0]">Show less</button> : null}{n < list.length ? <button type="button" onClick={() => setN(n + step * 2)} className="min-h-10 rounded-full border border-[#d5d8e6] px-4 font-bold">Show more</button> : null}</span></div> : null}
       </>)}
     </div>
   );
@@ -65,6 +65,6 @@ export function useData<T>(url: string | null, key?: string, every?: number): { 
 }
 export function Wait({ state, reload }: { state: State; reload: () => Promise<void> }) {
   if (state === "closed") return <Box title="Not open for your role"><p className="text-sm">Ask the super admin to give you this power.</p></Box>;
-  if (state === "error") return <Box title="This could not be read"><button type="button" onClick={() => void reload()} className="min-h-11 rounded-full bg-[#a01aa6] px-5 font-bold text-white">Try again</button></Box>;
+  if (state === "error") return <Box title="This could not be read"><button type="button" onClick={() => void reload()} className="min-h-11 rounded-full nlz-rgb px-5 font-bold text-white">Try again</button></Box>;
   return <div className="space-y-4" aria-busy="true"><div className="h-28 animate-pulse rounded-3xl bg-[#e9ebf4]" /><div className="h-64 animate-pulse rounded-3xl bg-[#e9ebf4]" /></div>;
 }

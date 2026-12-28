@@ -21,7 +21,7 @@ const METRIC: Record<Metric, string> = { visitors: "Visitors", views: "Pages see
 export function OverviewReport({ d, filter, set, hide = [] }: ReportProps) {
   const [m, setM] = useState<Metric>("visitors"), s = d.steps, b = d.before, sales = d.timeline.reduce((a, t) => a + t.sales, 0), orders = d.timeline.reduce((a, t) => a + t.paid, 0), to = (k: Dim) => (hide.includes(k) ? undefined : (name: string) => set({ ...filter, [k]: name }));
   const line = { visitors: d.timeline.map((t) => t.visitors), views: d.timeline.map((t) => t.views), form: d.timeline.map((t) => t.booked), paid: d.timeline.map((t) => t.paid), sales: d.timeline.map((t) => t.sales) }[m], was = m === "visitors" && d.timeline.some((t) => t.was) ? d.timeline.map((t) => t.was ?? 0) : null;
-  const tile = (k: Metric, value: string, now?: number, then?: number, sub?: string) => <div className={`grid rounded-2xl [&>*]:w-full ${m === k ? "ring-2 ring-[#a01aa6]" : ""}`}><Tile label={METRIC[k]} value={value} now={b ? now : undefined} then={b ? then : undefined} vs={b?.label} sub={sub} onClick={() => setM(k)} /></div>;
+  const tile = (k: Metric, value: string, now?: number, then?: number, sub?: string) => <div className={`grid rounded-2xl [&>*]:w-full ${m === k ? "ring-2 ring-[#1f4fe0]" : ""}`}><Tile label={METRIC[k]} value={value} now={b ? now : undefined} then={b ? then : undefined} vs={b?.label} sub={sub} onClick={() => setM(k)} /></div>;
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{tile("visitors", num(s.visitors), s.visitors, b?.steps.visitors)}{tile("views", num(d.views), undefined, undefined, s.visitors ? `${d.engage.pages.toFixed(1)} for each visitor` : undefined)}{tile("form", num(s.form), s.form, b?.steps.form)}{tile("paid", num(orders), d.buying.was ? d.buying.orders : undefined, d.buying.was?.orders, d.buying.was ? undefined : `${pct(orders, s.visitors)} of visitors`)}{tile("sales", rs(sales), d.buying.was ? d.buying.sales : undefined, d.buying.was?.sales)}</div>
@@ -106,7 +106,7 @@ export function LiveReport({ d }: { d: Insights }) {
   const few = (x: { name: string; people: number }[]) => <Bars rows={x.map((y) => ({ name: y.name, value: y.people }))} empty="Nobody right now." />;
   return (
     <div className="space-y-4">
-      <section className="rounded-3xl bg-[#240a26] p-5 text-white"><p className="text-white/75">People in the last 30 minutes</p><p className="text-5xl font-extrabold tabular-nums tracking-tight">{num(n)}</p><p className="mt-1 text-sm text-white/75">{num(d.online)} of them in the last 5 minutes. This page refreshes every minute.</p></section>
+      <section className="rounded-3xl bg-[#0b0d14] p-5 text-white"><p className="text-white/75">People in the last 30 minutes</p><p className="text-5xl font-extrabold tabular-nums tracking-tight">{num(n)}</p><p className="mt-1 text-sm text-white/75">{num(d.online)} of them in the last 5 minutes. This page refreshes every minute.</p></section>
       <Card title="Minute by minute"><Columns still height={110} unit="people" rows={l.minutes.map((v, i) => ({ name: i === 29 ? "now" : `−${29 - i} min`, value: v }))} /></Card>
       <div className="grid gap-4 lg:grid-cols-3"><Card title="They look at">{few(l.pages)}</Card><Card title="From">{few(l.cities)}</Card><Card title="With">{few(l.phones)}</Card></div>
     </div>

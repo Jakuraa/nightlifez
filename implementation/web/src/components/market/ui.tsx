@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 
 export const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 export const day = (s: string | null) => (s ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(s)) : "");
-export const inputCls = "mt-1 w-full min-h-12 rounded-xl border border-[#d5d8e6] bg-white px-3 text-base text-[#111319] outline-none focus:border-[#a01aa6]";
+export const inputCls = "mt-1 w-full min-h-12 rounded-xl border border-[#d5d8e6] bg-white px-3 text-base text-[#111319] outline-none focus:border-[#1f4fe0]";
 
 export function Box({ title, note, children }: { title?: string; note?: string; children: ReactNode }) {
   return (
@@ -32,13 +32,13 @@ export function Go({ children, run, quiet, disabled }: { children: ReactNode; ru
       <button
         type="button" disabled={busy || disabled}
         onClick={async () => { setBusy(true); setMsg(null); try { const t = await run(); setMsg(t ? { ok: true, t } : null); } catch (e) { setMsg({ ok: false, t: e instanceof Error ? e.message : "Please try again." }); } finally { setBusy(false); } }}
-        className={`min-h-12 w-full rounded-full px-5 font-bold disabled:opacity-50 ${quiet ? "border border-[#d5d8e6] bg-white text-[#111319]" : "bg-[#a01aa6] text-white"}`}
+        className={`min-h-12 w-full rounded-full px-5 font-bold disabled:opacity-50 ${quiet ? "border border-[#d5d8e6] bg-white text-[#111319]" : "nlz-rgb text-white"}`}
       >{busy ? "Please wait…" : children}</button>
       {msg ? <p role="status" className={`mt-2 text-sm font-semibold ${msg.ok ? "text-[#0a7a43]" : "text-[#c02636]"}`}>{msg.t}</p> : null}
     </div>
   );
 }
-const TONE: Record<string, string> = { PAID: "bg-[#e3f7ec] text-[#0a7a43]", READY: "bg-[#f9e6fa] text-[#7f1285]", MATCHED: "bg-[#f9e6fa] text-[#7f1285]", CHECKING: "bg-[#fff3d9] text-[#8a5a00]", "REFUND DUE": "bg-[#ffe6e8] text-[#c02636]", REFUNDED: "bg-[#eef0f5] text-[#5e6473]" };
+const TONE: Record<string, string> = { PAID: "bg-[#e3f7ec] text-[#0a7a43]", READY: "bg-[#e3ebff] text-[#173bb0]", MATCHED: "bg-[#e3ebff] text-[#173bb0]", CHECKING: "bg-[#fff3d9] text-[#8a5a00]", "REFUND DUE": "bg-[#ffe6e8] text-[#c02636]", REFUNDED: "bg-[#eef0f5] text-[#5e6473]" };
 const WORD: Record<string, string> = { CHECKING: "Checking with bank", MATCHED: "Money received", READY: "Settlement ready", PAID: "Settled", "REFUND DUE": "Refund due", REFUNDED: "Refunded", "NOT RECEIVED": "Money not received", TEST: "Test", FREE: "Free" };
 export const Stage = ({ s }: { s: string }) => <span className={`inline-block rounded-xl px-2.5 py-1 text-xs font-bold leading-4 ${TONE[s] ?? "bg-[#eef0f5] text-[#5e6473]"}`}>{WORD[s] ?? s}</span>;
 export function Num({ label, value, big }: { label: string; value: string; big?: boolean }) {

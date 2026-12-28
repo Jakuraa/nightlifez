@@ -16,7 +16,7 @@ const page = (title: string, body: string, status = 200) =>
 export function GET(request: Request) {
   const t = new URL(request.url).searchParams.get("t") ?? "";
   if (!/^[A-Za-z0-9_-]{43}$/.test(t)) return page("Link not valid", "<p>Please send LOGIN again on WhatsApp.</p>", 400);
-  return page("Welcome to NIGHTLIFEZ", `<p>Tap to open your account.</p><form method="post"><input type="hidden" name="t" value="${t}"><button style="width:100%;min-height:52px;border:0;border-radius:99px;background:#a01aa6;color:#fff;font:700 17px Inter,system-ui,sans-serif">Continue</button></form>`);
+  return page("Welcome to NIGHTLIFEZ", `<p>Tap to open your account.</p><form method="post"><input type="hidden" name="t" value="${t}"><button style="width:100%;min-height:52px;border:0;border-radius:99px;background:#1f4fe0;color:#fff;font:700 17px Inter,system-ui,sans-serif">Continue</button></form>`);
 }
 export async function POST(request: Request) {
   if (!(await checkSharedRateLimit(`market-login:${getTrustedClientIp(request)}`, 40, 60_000))) return page("Please wait", "<p>Too many tries. Please try again in a minute.</p>", 429);

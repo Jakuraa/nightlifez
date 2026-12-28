@@ -112,7 +112,7 @@ export function AnalyticsReportsPanel({
               <a
                 href={buildCsvHref()}
                 data-testid="analytics-export-csv"
-                className="rounded-full border border-[#a01aa6] bg-[#fbebfb] px-3.5 py-1.5 text-xs font-bold text-[#a01aa6]"
+                className="rounded-full border border-[#1f4fe0] bg-[#ebf0ff] px-3.5 py-1.5 text-xs font-bold text-[#1f4fe0]"
               >
                 Export Filtered CSV
               </a>
@@ -210,7 +210,7 @@ export function AnalyticsReportsPanel({
                 disabled={loading}
                 onClick={() => void applyFilters()}
                 data-testid="analytics-apply-filters"
-                className="flex-1 rounded-xl bg-[#a01aa6] px-3 py-1.5 font-bold text-white"
+                className="flex-1 rounded-xl nlz-rgb px-3 py-1.5 font-bold text-white"
               >
                 {loading ? "Loading..." : "Apply Filters"}
               </button>
@@ -241,7 +241,7 @@ export function AnalyticsReportsPanel({
               onClick={() => setSubTab(k)}
               className={`rounded-full px-3.5 py-1 text-xs font-bold ${
                 subTab === k
-                  ? "bg-[#a01aa6] text-white"
+                  ? "nlz-rgb text-white"
                   : "border border-[#e4e6f0] bg-[#f6f7fb] text-[#5e6473]"
               }`}
             >
@@ -275,7 +275,7 @@ export function AnalyticsReportsPanel({
             </div>
             <div className="rounded-2xl border border-[#e4e6f0] bg-white p-4">
               <div className="text-[11px] font-bold uppercase text-[#5e6473]">3. Exclusive Access Revenue</div>
-              <div className="mt-1 text-2xl font-extrabold text-[#a01aa6]">
+              <div className="mt-1 text-2xl font-extrabold text-[#1f4fe0]">
                 {formatInr(report.exclusiveAccessSummary.revenueInr)}
               </div>
               <div className="text-[11px] text-[#5e6473]">
@@ -456,7 +456,7 @@ export function AnalyticsReportsPanel({
                 <div className="flex flex-wrap gap-3">
                   <span>{pr.clicks} clicks · {pr.paidBookings} paid · {pr.checkedInTickets} scans ({pr.attendanceConversionPct}%)</span>
                   <span className="font-bold text-[#16a34a]">Rev {formatInr(pr.refundAdjustedRevenueInr)}</span>
-                  <span className="font-bold text-[#a01aa6]">Comm {formatInr(pr.earnedCommissionInr)} ({pr.roiMultiple}x ROI)</span>
+                  <span className="font-bold text-[#1f4fe0]">Comm {formatInr(pr.earnedCommissionInr)} ({pr.roiMultiple}x ROI)</span>
                 </div>
               </div>
             ))
@@ -478,7 +478,7 @@ export function AnalyticsReportsPanel({
                 <div className="flex flex-wrap gap-3">
                   <span>{cr.clicks} clicks · {cr.paidBookings} paid · {cr.couponRedemptions} coupons ({cr.conversionRatePct}%)</span>
                   <span className="font-bold text-[#16a34a]">Net Rev {formatInr(cr.refundAdjustedRevenueInr)}</span>
-                  <span className="font-bold text-[#a01aa6]">ROMS {cr.romsPct}%</span>
+                  <span className="font-bold text-[#1f4fe0]">ROMS {cr.romsPct}%</span>
                 </div>
               </div>
             ))
@@ -502,7 +502,7 @@ export function AnalyticsReportsPanel({
           </div>
           <div className="rounded-xl bg-[#f6f7fb] p-3">
             <div className="text-[#5e6473]">Average Customer LTV</div>
-            <div className="mt-1 text-xl font-extrabold text-[#a01aa6]">{formatInr(report.customerReports.averageClvInr)}</div>
+            <div className="mt-1 text-xl font-extrabold text-[#1f4fe0]">{formatInr(report.customerReports.averageClvInr)}</div>
           </div>
         </div>
       ) : null}

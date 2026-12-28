@@ -154,7 +154,7 @@ export function InlinePhoneOtpGate({
 
   return (
     <div
-      className={`rounded-2xl border border-[#a01aa6]/25 bg-[#fbebfb]/55 ${
+      className={`rounded-2xl border border-[#1f4fe0]/25 bg-[#ebf0ff]/55 ${
         compact ? "p-3.5" : "p-4"
       }`}
       data-testid={`${testIdPrefix}-gate`}
@@ -187,7 +187,7 @@ export function InlinePhoneOtpGate({
               placeholder="+919876543210"
               aria-label="Mobile number for WhatsApp OTP"
               data-testid={`${testIdPrefix}-phone-input`}
-              className="min-w-[180px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#a01aa6]"
+              className="min-w-[180px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1f4fe0]"
             />
             <span className="inline-flex items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
               WhatsApp OTP
@@ -198,7 +198,7 @@ export function InlinePhoneOtpGate({
             disabled={busy || phone.trim().length < 8}
             onClick={() => void requestOtp()}
             data-testid={`${testIdPrefix}-send-btn`}
-            className="w-full rounded-xl bg-[#a01aa6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
+            className="w-full rounded-xl nlz-rgb px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
           >
             {busy ? "Sending WhatsApp OTP..." : "Send WhatsApp OTP"}
           </button>
@@ -231,7 +231,7 @@ export function InlinePhoneOtpGate({
               placeholder="6-digit OTP"
               aria-label="Enter 6-digit OTP"
               data-testid={`${testIdPrefix}-code-input`}
-              className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm tracking-widest text-slate-900 outline-none focus:border-[#a01aa6]"
+              className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm tracking-widest text-slate-900 outline-none focus:border-[#1f4fe0]"
             />
             <button
               type="button"
@@ -251,7 +251,7 @@ export function InlinePhoneOtpGate({
               disabled={busy || code.trim().length < 4}
               onClick={() => void verifyOtp()}
               data-testid={`${testIdPrefix}-verify-btn`}
-              className="flex-1 rounded-xl bg-[#a01aa6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
+              className="flex-1 rounded-xl nlz-rgb px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
             >
               {busy ? "Verifying..." : actionLabel}
             </button>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalDocument, LEGAL_CONTACT_EMAIL, type LegalSection } from "@/components/legal/LegalDocument";
 
-const PRIVACY_EFFECTIVE_DATE = "27 December 2026";
+const PRIVACY_EFFECTIVE_DATE = "28 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | nightlifez",

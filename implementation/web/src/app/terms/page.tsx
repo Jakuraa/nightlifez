@@ -20,6 +20,9 @@ const sections: LegalSection[] = [
     <li>Give your real name, age, gender and WhatsApp number. They are needed for your pass and for entry.</li>
     <li>A booking is complete only when we confirm it and send your pass on WhatsApp. Until then your place can go to somebody else.</li>
     <li>Early prices, ticket phases and codes end at the time or number shown. An early price is kept for a short time while you pay.</li>
+    <li>A booking you did not pay ends by itself, at the latest when the event starts. Nothing is charged for it.</li>
+    <li>Your tickets and your guest profile are at nightlifez.com/bookings, after you log in with the same WhatsApp number. With one number you can be a guest and an organiser.</li>
+    <li>An automatic assistant answers in our WhatsApp chat, and our team reads it too. If an answer there differs from the event page, the event page counts.</li>
     <li>Free tickets: one booking for one WhatsApp number. Please cancel by message if you can&apos;t come, so somebody else can.</li>
     <li>If a price or a detail is clearly a mistake, we can cancel the booking and pay back the full amount.</li></ul> },
   { id: "payment", title: "Price and payment", body: <ul>
@@ -65,5 +68,5 @@ const sections: LegalSection[] = [
   { id: "contact", title: "Contact", body: <p>NIGHTLIFEZ, corporate office: {COMPANY.office}. Email <Mail />, WhatsApp {COMPANY.whatsapp}.</p> }
 ];
 export default function TermsPage() {
-  return <LegalDocument testId="terms-of-service" title="nightlifez Terms for buyers" effectiveDate="27 December 2026" intro={<Short items={["We are the platform. The organiser named on the page runs the event.", "21+ with a valid ID. Your pass comes on WhatsApp after you pay.", "Event cancelled? You get the full amount back.", "Respect everybody. No means no.", "A problem? Write to us. We confirm it within 48 hours."]} />} sections={sections} />;
+  return <LegalDocument testId="terms-of-service" title="nightlifez Terms for buyers" effectiveDate="28 December 2026" intro={<Short items={["We are the platform. The organiser named on the page runs the event.", "21+ with a valid ID. Your pass comes on WhatsApp after you pay.", "Event cancelled? You get the full amount back.", "Respect everybody. No means no.", "A problem? Write to us. We confirm it within 48 hours."]} />} sections={sections} />;
 }

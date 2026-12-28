@@ -9,7 +9,7 @@ export function Photo({ kind, value, onDone, org }: { kind: "ID" | "EVENT"; valu
   return (
     <div className="mt-1">
       {value && kind === "EVENT" ? <img src={`/api/media/${value}`} alt="Your event photo" className="mb-2 aspect-[2/1] w-full rounded-2xl object-cover object-[50%_25%]" /> : null}
-      <label className="flex min-h-12 cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#9aa0b5] bg-[#f6f7fb] px-3 text-center text-sm font-bold focus-within:border-[#a01aa6]">
+      <label className="flex min-h-12 cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#9aa0b5] bg-[#f6f7fb] px-3 text-center text-sm font-bold focus-within:border-[#1f4fe0]">
         {busy ? "Uploading…" : value ? "✓ Photo added. Tap to change" : "Choose a photo"}
         <input type="file" accept="image/*" className="sr-only" onChange={async (e) => {
           const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; setBusy(true); setState("");

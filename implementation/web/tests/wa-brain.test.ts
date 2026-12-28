@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-// @ts-expect-error plain script
 import { REPLACE, patch } from "../scripts/wa-brain/apply.mjs";
 
 const brain = readFileSync(new URL("../scripts/wa-brain/brain.mjs", import.meta.url), "utf8");
@@ -40,5 +39,5 @@ test("WhatsApp: days in many words, only open events, and nothing invented", () 
   assert.equal(B.langOf("how much do you charge"), "English"); assert.match(B.langOf("commission evlo"), /Tamil/); assert.match(B.langOf("paise kab milenge"), /Hindi/); assert.deepEqual(B.townAsk("pune events", list), { town: null, none: "Pune" });
 });
 test("WhatsApp patch: every replacement must be found once", () => {
-  assert.throws(() => patch("nothing here", brain), /cut/); assert.ok(REPLACE.every(([a, b]: [string, string]) => a.length > 15 && a !== b)); assert.ok(!/till 31 Dec|year-end price/.test(brain));
+  assert.throws(() => patch("nothing here", brain), /cut/); assert.ok((REPLACE as string[][]).every(([a, b]) => a!.length > 15 && a !== b)); assert.ok(!/till 31 Dec|year-end price/.test(brain));
 });

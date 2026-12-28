@@ -60,7 +60,7 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
   return (
     <header
       data-testid="partner-surface-header"
-      className="sticky top-0 z-40 border-b border-[#ebe3eb] bg-white/95 backdrop-blur-md"
+      className="sticky top-0 z-40 border-b border-[#e5e8ef] bg-white/95 backdrop-blur-md"
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
         <BrandMark href="/organiser" size={30} subtitle={surfaceLabel} isDemo={isDemo} />
@@ -77,8 +77,8 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
                 href={item.href}
                 className={`rounded-full px-3 py-1.5 font-bold transition ${
                   active
-                    ? "bg-[#a01aa6] text-white"
-                    : "border border-[#ebe3eb] bg-[#faf7fa] text-[#111319] hover:border-[#a01aa6]"
+                    ? "nlz-rgb text-white"
+                    : "border border-[#e5e8ef] bg-[#f7f8fa] text-[#111319] hover:border-[#1f4fe0]"
                 }`}
               >
                 {item.label}
@@ -87,14 +87,14 @@ export function PartnerHeader({ surfaceLabel = "Partner & Operations Hub" }: Par
           })}
           <Link prefetch={false}
             href="/account"
-            className="rounded-full border border-[#ebe3eb] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#a01aa6]"
+            className="rounded-full border border-[#e5e8ef] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#1f4fe0]"
           >
             Account
           </Link>
           <button
             type="button"
             onClick={() => void handleOpenPublicSite()}
-            className="rounded-full border border-[#ebe3eb] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#a01aa6]"
+            className="rounded-full border border-[#e5e8ef] bg-white px-3 py-1.5 font-bold text-[#111319] hover:border-[#1f4fe0]"
           >
             Public Site ↗
           </button>

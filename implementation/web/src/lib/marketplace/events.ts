@@ -163,7 +163,7 @@ async function saveOne(orgId: string, v: z.infer<typeof organiserEventSchema>, a
     await c.query(
       `INSERT INTO events (id, slug, title, category, city_slug, venue_slug, venue_name, starts_at, ends_at, date_label, artwork_url, extra_json, sales_end, visibility, age_limit, organizer_name, organizer_rating, organizer_tenure, summary,
          highlights_json, facilities_json, policies_json, lineup_json, sales_timeline_json, active_phase, accent_color, organization_id, lifecycle_status, created_by, shop_category, updated_at)
-       VALUES ($1,$2,$3,$4,$20,$5,$6,$7,$8,$9,$10,$21,$22,$23,'21+',$11,$12,$13,$14,'[]','[]',$16,'[]','[]','GENERAL_SALE','#a01aa6',$17,$18,$19,$15,NOW())
+       VALUES ($1,$2,$3,$4,$20,$5,$6,$7,$8,$9,$10,$21,$22,$23,'21+',$11,$12,$13,$14,'[]','[]',$16,'[]','[]','GENERAL_SALE','#1f4fe0',$17,$18,$19,$15,NOW())
        ON CONFLICT (id) DO UPDATE SET title=$3, category=$4, city_slug=$20, venue_name=$6, starts_at=$7, ends_at=$8, date_label=$9, artwork_url=$10, extra_json=$21, sales_end=$22, visibility=$23, policies_json=$16, summary=$14, shop_category=$15, lifecycle_status=$18, goal_told_at = CASE WHEN events.starts_at = $7 THEN events.goal_told_at END, updated_at=NOW()`,
       [id, slug, v.title, categoryOf(v.category)!.page, venueSlug, v.venueName, toUtc(v.starts), toUtc(v.ends), labelOf(v), art, org.name, org.rating, org.tenure_label, v.about,
         v.category, JSON.stringify(["21+ only. Please carry a valid ID.", refund, ...v.extras.rules]), orgId, status, actor.id, v.city, JSON.stringify(x), closing({ ...v, extras: x }), v.extras.unlisted ? "UNLISTED" : "PUBLIC"]);
@@ -264,6 +264,11 @@ export async function listOrganiserEvents(orgId: string) {
   });
 }
 
+/** Why the page of an event shows no booking. Null for a draft, or when we never had it. */
+export async function closedEvent(slug: string): Promise<{ state: "paused" | "cancelled" | "over"; title: string; city: string } | null> {
+  const r = (await (await db()).query("SELECT title, city_slug, lifecycle_status AS st, COALESCE(ends_at, starts_at) <= NOW() AS over FROM events WHERE slug = $1 AND lifecycle_status IN ('PUBLISHED','PAUSED','CANCELLED','COMPLETED')", [slug])).rows[0];
+  return r ? { state: r.st === "CANCELLED" ? "cancelled" : r.st === "PAUSED" && !r.over ? "paused" : "over", title: String(r.title), city: String(r.city_slug) } : null;
+}
 /** Stops the sale for a while or starts it again. Tickets already sold stay valid. */
 export async function pauseOrganiserEvent(orgId: string, eventId: string, on: boolean, actor: Actor): Promise<{ status: string }> {
   if (!on) await assertOrganiserApproved(orgId);

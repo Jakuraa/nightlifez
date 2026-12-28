@@ -106,7 +106,7 @@ export function OrganiserPromotersPanel({ org, onUpdated }: PanelProps) {
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
           <input type="text" required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Code (e.g. ARJUN10)" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
           <input type="number" required min={0} max={100} value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="Commission %" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
-          <button type="submit" className="rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-bold text-white">Add Promoter</button>
+          <button type="submit" className="rounded-xl nlz-rgb px-4 py-2 text-xs font-bold text-white">Add Promoter</button>
         </form>
       </div>
 
@@ -123,7 +123,7 @@ export function OrganiserPromotersPanel({ org, onUpdated }: PanelProps) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-extrabold text-[#111319]">{p.name}</span> ·{" "}
-                      <code className="rounded bg-white px-1.5 py-0.5 font-bold text-[#a01aa6]">{p.referralCode}</code> ·{" "}
+                      <code className="rounded bg-white px-1.5 py-0.5 font-bold text-[#1f4fe0]">{p.referralCode}</code> ·{" "}
                       <span>{p.commissionPercent}%</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
@@ -280,7 +280,7 @@ export function OrganiserTripsPanel({ org, onUpdated }: PanelProps) {
         </div>
         <input type="text" required value={pickupText} onChange={(e) => setPickupText(e.target.value)} placeholder="Pickup points (comma-separated)" className="w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
         <textarea required rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Itinerary & inclusions summary" className="w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
-        <button type="submit" className="rounded-xl bg-[#a01aa6] px-5 py-2 text-xs font-extrabold text-white">Publish Trip</button>
+        <button type="submit" className="rounded-xl nlz-rgb px-5 py-2 text-xs font-extrabold text-white">Publish Trip</button>
       </form>
 
       <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
@@ -312,7 +312,7 @@ export function OrganiserTripsPanel({ org, onUpdated }: PanelProps) {
                     <button type="button" onClick={() => void handleAction(b.id, "REJECT_TRAVELLER")} className="rounded-lg bg-[#dc2626] px-2.5 py-1 font-bold text-white">Reject</button>
                   ) : null}
                   {b.balanceInr > 0 ? (
-                    <button type="button" onClick={() => void handleAction(b.id, "COLLECT_BALANCE")} className="rounded-lg bg-[#a01aa6] px-2.5 py-1 font-bold text-white">Collect Balance</button>
+                    <button type="button" onClick={() => void handleAction(b.id, "COLLECT_BALANCE")} className="rounded-lg nlz-rgb px-2.5 py-1 font-bold text-white">Collect Balance</button>
                   ) : null}
                   {!b.boarded && b.approvalStatus === "APPROVED" ? (
                     <button type="button" onClick={() => void handleAction(b.id, "MARK_BOARDED")} className="rounded-lg bg-[#111319] px-2.5 py-1 font-bold text-white">Mark Boarded</button>
@@ -333,7 +333,7 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("Nightlife & Social");
-  const [colourTag, setColourTag] = useState("#a01aa6");
+  const [colourTag, setColourTag] = useState("#1f4fe0");
   const [capacity, setCapacity] = useState("");
   const [status, setStatus] = useState<"PUBLISHED" | "DRAFT">("PUBLISHED");
   const [priceInr, setPriceInr] = useState("1999");
@@ -503,7 +503,7 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
           <input type="url" value={telegramUrl} onChange={(e) => setTelegramUrl(e.target.value)} placeholder="Optional Telegram invite URL" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
           <input type="url" value={discordUrl} onChange={(e) => setDiscordUrl(e.target.value)} placeholder="Optional Discord invite URL" className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
         </div>
-        <button type="submit" className="rounded-xl bg-[#a01aa6] px-5 py-2 text-xs font-extrabold text-white">
+        <button type="submit" className="rounded-xl nlz-rgb px-5 py-2 text-xs font-extrabold text-white">
           Create Exclusive Access Plan
         </button>
       </form>
@@ -516,13 +516,13 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
           {plans.map((p) => {
             const draft = linkDraftByPlan[p.id] ?? { platform: "WHATSAPP_GROUP", label: "", inviteUrl: "" };
             return (
-              <div key={p.id} className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-[#faf7fa] p-3.5">
+              <div key={p.id} className="space-y-2 rounded-2xl border border-[#e4e6f0] bg-[#f7f8fa] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: p.colourTag || "#a01aa6" }} />
+                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: p.colourTag || "#1f4fe0" }} />
                     <span className="font-extrabold text-[#111319]">{p.name}</span>
                     <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold">{p.category}</span>
-                    <span className="rounded-full bg-[#fbebfb] px-2 py-0.5 text-[10px] font-bold text-[#a01aa6]">{p.status}</span>
+                    <span className="rounded-full bg-[#ebf0ff] px-2 py-0.5 text-[10px] font-bold text-[#1f4fe0]">{p.status}</span>
                     <span className="text-[#5e6473]">{formatInr(p.priceInr)} · {p.durationDays}d</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -542,7 +542,7 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
                       <div className="truncate">
                         <span className="font-bold">{lnk.label}</span>{" "}
                         <span className="text-[10px] text-[#5e6473]">({lnk.platform})</span>{" "}
-                        <span className="font-mono text-[11px] text-[#a01aa6]">{lnk.inviteUrl}</span>
+                        <span className="font-mono text-[11px] text-[#1f4fe0]">{lnk.inviteUrl}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <button type="button" onClick={() => void handleLinkAction(p.id, "TOGGLE", lnk.id)} className="rounded border px-2 py-0.5 font-semibold">
@@ -646,7 +646,7 @@ export function OrganiserMembershipsPanel({ org, onUpdated }: PanelProps) {
                   ) : null}
                   {m.status === "ACTIVE" ? (
                     <>
-                      <button type="button" onClick={() => void handleMemberAction(m.id, "SEND_REMINDER")} className="rounded-lg bg-[#a01aa6] px-2.5 py-1 font-bold text-white">Send Renewal Reminder</button>
+                      <button type="button" onClick={() => void handleMemberAction(m.id, "SEND_REMINDER")} className="rounded-lg nlz-rgb px-2.5 py-1 font-bold text-white">Send Renewal Reminder</button>
                       <button type="button" onClick={() => void handleMemberAction(m.id, "REVOKE")} className="rounded-lg bg-[#dc2626] px-2.5 py-1 font-bold text-white">Revoke Access</button>
                       <button type="button" onClick={() => void handleMemberAction(m.id, "EXPIRE")} className="rounded-lg border border-[#dc2626] px-2.5 py-1 font-bold text-[#dc2626]">Expire</button>
                     </>

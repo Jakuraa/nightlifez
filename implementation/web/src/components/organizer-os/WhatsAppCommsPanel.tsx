@@ -217,7 +217,7 @@ export function WhatsAppCommsPanel({
           <textarea rows={2} required value={renderedBody} onChange={(e) => setRenderedBody(e.target.value)} className="w-full rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
           <div className="flex flex-wrap gap-2">
             <input type="datetime-local" value={scheduledFor} onChange={(e) => setScheduledFor(e.target.value)} className="rounded-xl border border-[#e4e6f0] px-3 py-2 text-xs" />
-            <button type="submit" className="flex-1 rounded-xl bg-[#a01aa6] px-4 py-2 text-xs font-bold text-white">
+            <button type="submit" className="flex-1 rounded-xl nlz-rgb px-4 py-2 text-xs font-bold text-white">
               {scheduledFor ? "Schedule IST Outbox" : "Queue & Dispatch"}
             </button>
           </div>
@@ -258,7 +258,7 @@ export function WhatsAppCommsPanel({
                   m.status === "DELIVERED" || m.status === "READ" ? "bg-[#dcfce7] text-[#16a34a]" :
                   m.status === "SUPPRESSED" || m.status === "FAILED" ? "bg-[#fee2e2] text-[#dc2626]" :
                   m.status === "UNCERTAIN" || m.status === "SENDING" ? "bg-[#fef3c7] text-[#b45309]" :
-                  "bg-[#fbebfb] text-[#a01aa6]"
+                  "bg-[#ebf0ff] text-[#1f4fe0]"
                 }`}>
                   {m.status}
                 </span>

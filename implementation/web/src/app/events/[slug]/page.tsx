@@ -7,9 +7,11 @@ import { BookLink } from "@/components/BookLink";
 import { EventRsvpPanel } from "@/components/EventRsvpPanel";
 import { ReferralTracker } from "@/components/ReferralTracker";
 import { SaveItemButton } from "@/components/SaveItemButton";
+import { ClosedEvent } from "@/components/market/ClosedEvent";
 import { MarketEvent } from "@/components/market/MarketEvent";
 import { MARKET } from "@/lib/market";
 import { HOUSE_ORG_ID } from "@/lib/marketplace/config";
+import { closedEvent } from "@/lib/marketplace/events";
 import { getPublicCitiesAndEvents, getPublicEventDetail, getPublicExtras, getPublicShopItem, getPublicTags } from "@/lib/publicCatalog";
 import { isDemoMode, isProductionRuntime } from "@/lib/runtimeEnv";
 
@@ -26,7 +28,7 @@ export function generateStaticParams(): { slug: string }[] {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params, d = await getPublicEventDetail(slug);
-  if (!d) return {};
+  if (!d) return { title: "Events · nightlifez", robots: { index: false, follow: true } };
   const title = `${d.event.title} · ${d.event.dateLabel} · nightlifez`, description = `${d.event.summary} ${formatInr(getMinTierPrice(d.event.tiers))}, ${d.event.venueName}.`;
   const x = MARKET && d.event.organizationId && d.event.organizationId !== HOUSE_ORG_ID ? await getPublicExtras(d.event.id).catch(() => null) : null;
   return { title, description, ...(x?.noindex || x?.unlisted ? { robots: { index: false, follow: true } } : {}), alternates: { canonical: `/events/${d.event.slug}` }, openGraph: { title, description, ...(d.event.artworkUrl ? { images: [{ url: d.event.artworkUrl }] } : {}) } };
@@ -35,7 +37,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function EventDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [detail, list] = await Promise.all([getPublicEventDetail(slug), getPublicCitiesAndEvents()]);
-  if (!detail) notFound();
+  if (!detail) {
+    const c = MARKET ? await closedEvent(slug).catch(() => null) : null;
+    if (c) return <ClosedEvent {...c} />;
+    notFound();
+  }
 
   const { event, venue } = detail;
   if (MARKET) {
@@ -67,7 +73,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
             <div className="flex flex-col justify-between gap-4 p-5 sm:p-8 lg:col-span-5">
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                  <span className="rounded-full bg-[#a01aa6] px-3 py-1 uppercase">
+                  <span className="rounded-full nlz-rgb px-3 py-1 uppercase">
                     {event.category}
                   </span>
                   <span className="rounded-full bg-white/15 px-3 py-1">
@@ -79,7 +85,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                 </div>
 
                 <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">{event.title}</h1>
-                <p className="text-sm font-bold text-[#eaa6ec]">{event.dateLabel}</p>
+                <p className="text-sm font-bold text-[#9db8ff]">{event.dateLabel}</p>
 
                 <div className="space-y-1 text-xs text-white/80 sm:text-sm">
                   <p>
@@ -115,7 +121,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {event.highlights.map((h) => (
                   <div key={h.title} className="rounded-xl bg-[#f6f7fb] p-3.5">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#a01aa6]">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#1f4fe0]">
                       {h.title}
                     </h3>
                     <p className="mt-1 text-xs text-[#111319]">{h.body}</p>
@@ -130,7 +136,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
                 {event.lineup.map((artist) => {
                   const cardContent = (
-                    <div className="flex items-center gap-3 rounded-2xl border border-[#e4e6f0] bg-[#f6f7fb] p-3 transition hover:border-[#a01aa6]">
+                    <div className="flex items-center gap-3 rounded-2xl border border-[#e4e6f0] bg-[#f6f7fb] p-3 transition hover:border-[#1f4fe0]">
                       {artist.artworkUrl ? (
                         <img
                           src={artist.artworkUrl}
@@ -197,7 +203,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                   <h2 className="text-lg font-extrabold text-[#111319]">Venue</h2>
                   <Link
                     href={`/venues/${venue.slug}`}
-                    className="text-xs font-bold text-[#a01aa6] underline"
+                    className="text-xs font-bold text-[#1f4fe0] underline"
                   >
                     Full Venue Guide →
                   </Link>
@@ -247,7 +253,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                 ) : null}
                 <BookLink
                   eventSlug={event.slug}
-                  className="mt-4 block w-full rounded-xl bg-[#111319] py-3.5 text-center text-sm font-bold text-white transition hover:bg-[#a01aa6]"
+                  className="mt-4 block w-full rounded-xl bg-[#111319] py-3.5 text-center text-sm font-bold text-white transition hover:bg-[#1f4fe0]"
                 >
                   Book tickets
                 </BookLink>
@@ -282,9 +288,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                     {event.offers.map((offer) => (
                       <div
                         key={offer.id}
-                        className="rounded-xl border border-[#e4e6f0] bg-[#fbebfb]/60 p-3 text-xs"
+                        className="rounded-xl border border-[#e4e6f0] bg-[#ebf0ff]/60 p-3 text-xs"
                       >
-                        <div className="flex items-center justify-between gap-2 font-extrabold text-[#a01aa6]">
+                        <div className="flex items-center justify-between gap-2 font-extrabold text-[#1f4fe0]">
                           <span>{offer.title}</span>
                           <span className="rounded bg-white px-2 py-0.5 text-[10px]">
                             {offer.code}
@@ -312,7 +318,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
       {/* Mobile Sticky Bottom Booking Bar */}
       <div className="fixed inset-x-0 bottom-[62px] z-30 border-t border-[#e4e6f0] bg-white p-3 shadow-2xl lg:hidden">
         {topOffer ? (
-          <div className="mb-2 rounded-lg bg-[#fbebfb] px-3 py-1.5 text-xs font-bold text-[#a01aa6]">
+          <div className="mb-2 rounded-lg bg-[#ebf0ff] px-3 py-1.5 text-xs font-bold text-[#1f4fe0]">
             {topOffer.title} · Code {topOffer.code}
           </div>
         ) : null}
@@ -329,7 +335,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
             {event.rsvpEnabled ? (
               <a
                 href="#rsvp-panel"
-                className="rounded-full border border-[#a01aa6] bg-[#fbebfb] px-4 py-2.5 text-xs font-bold text-[#a01aa6]"
+                className="rounded-full border border-[#1f4fe0] bg-[#ebf0ff] px-4 py-2.5 text-xs font-bold text-[#1f4fe0]"
               >
                 Free RSVP
               </a>

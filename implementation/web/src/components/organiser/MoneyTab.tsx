@@ -21,7 +21,7 @@ function Settle({ d, o, org, reload }: TabProps) {
   return (
     <div className="space-y-4">
       {pay ? <SettlementPanel url={api(org, `view=settlement&id=${pay}`)} close={() => setPay("")} /> : null}
-      {k ? <section className="rounded-3xl bg-[#240a26] p-5 text-white sm:p-6"><p className="text-sm font-semibold text-white/75">{k.open ? "You asked for your money" : "You can ask for"}</p><p className="mt-1 text-4xl font-extrabold tabular-nums">{rs(k.open ? k.open.amount : k.canAsk)}</p>
+      {k ? <section className="rounded-3xl bg-[#0b0d14] p-5 text-white sm:p-6"><p className="text-sm font-semibold text-white/75">{k.open ? "You asked for your money" : "You can ask for"}</p><p className="mt-1 text-4xl font-extrabold tabular-nums">{rs(k.open ? k.open.amount : k.canAsk)}</p>
         {k.open ? <p className="mt-2 text-white/85">Asked {day(k.open.at)}. We check it with our bank and send it. It usually reaches your account 2 to 3 hours after we send it.</p> : <p className="mt-2 text-white/85">{k.canAsk ? "All sales until yesterday. Usually in your account 2 to 3 hours after we send it." : "Sales open for you the day after the sale."}{k.today ? ` ${rs(k.today)} from today opens tomorrow.` : ""}</p>}
         {!k.open && k.canAsk > 0 && o.role === "OWNER" && !o.details?.payouts_paused ? <div className="mt-4 sm:max-w-xs"><Go run={async () => { await call(api(org), { action: "askMoney" }); await reload(); }}>Request my money</Go></div> : null}
         {!k.open && k.canAsk > 0 && o.role !== "OWNER" ? <p className="mt-3 text-sm font-semibold">Only the owner can ask for it.</p> : null}</section> : null}

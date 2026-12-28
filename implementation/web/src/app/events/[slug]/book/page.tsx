@@ -25,7 +25,7 @@ export default async function BookEventPage({ params }: { params: Promise<{ slug
     <div className="min-h-screen bg-[#f6f7fb]">
       <AppHeader cities={list.cities} selectedCity={detail.event.citySlug} />
       <main className="mx-auto max-w-md space-y-3 px-3 pb-32 pt-5 lg:pb-10">
-        <Link href={`/events/${detail.event.slug}`} className="inline-flex min-h-11 items-center text-sm font-bold text-[#a01aa6]">
+        <Link href={`/events/${detail.event.slug}`} className="inline-flex min-h-11 items-center text-sm font-bold text-[#1f4fe0]">
           ← Back to event
         </Link>
         <ReferralTracker eventId={detail.event.id} touchType="CHECKOUT_START" />

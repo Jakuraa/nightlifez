@@ -436,7 +436,7 @@ async function runSeedRealisticDemoData(): Promise<{ seeded: boolean; summary: R
         name: "Skyline Inner Circle",
         description: "Priority rooftop entry, afterparty guestlist access, and secret pop-up drops across Bengaluru.",
         category: "VIP & Afterhours",
-        colourTag: "#a01aa6",
+        colourTag: "#1f4fe0",
         capacity: 150,
         status: "PUBLISHED",
         priceInr: 1999,

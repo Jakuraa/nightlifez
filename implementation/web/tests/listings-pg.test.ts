@@ -135,6 +135,12 @@ test("listings on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : false }
       await assert.rejects(getMe(me({ phoneVerifiedAt: null })), /log in/); await assert.rejects(saveMe(me(), { name: "Mira R", gender: "Woman", age: 20, city: "chennai" }), /21/);
       await saveMe(me(), { name: "Mira R", gender: "Woman", age: 29, city: "chennai" }); const p = (await getMe(me())).profile; assert.deepEqual([p.name, p.age, p.city], ["Mira R", 29, "chennai"]);
     });
+    await t.test("a link to a paused, cancelled or finished event says so, a draft says nothing", async () => {
+      const { closedEvent } = await import("../src/lib/marketplace/events.ts"), e = await make(), st = async (x: string) => { await getPool()!.query("UPDATE events SET lifecycle_status=$2 WHERE id=$1", [e.id, x]); return (await closedEvent(e.slug))?.state ?? null; };
+      assert.equal(await st("PAUSED"), "paused"); assert.equal(await st("CANCELLED"), "cancelled"); assert.equal(await st("DRAFT"), null);
+      await getPool()!.query("UPDATE events SET lifecycle_status='PUBLISHED', starts_at=NOW()-INTERVAL '2 days', ends_at=NOW()-INTERVAL '1 day' WHERE id=$1", [e.id]); assert.equal((await closedEvent(e.slug))!.state, "over"); assert.equal(await closedEvent("never-was"), null);
+      await getPool()!.query("UPDATE events SET lifecycle_status='CANCELLED' WHERE id=$1", [e.id]);
+    });
     await t.test("no ad spends money before the owner says yes; then Meta gets the whole brief", async () => {
       const e = await make(), brief = { goal: "tickets", from: at(24).slice(0, 10), cities: [{ id: "bengaluru", km: 25 }, { id: "chennai", km: 40 }], interests: ["nightlife", "nonsense"], headline: "Dance till 2", instagram: "@ls.events", collab: true, offer: "Early bird", notes: "Blue look", language: "Tamil" }, raw = { eventId: e.id, budget: 1000, days: 4, km: 25, ageMin: 23, ageMax: 35, who: "all", text: "Two floors of music all night, come and dance.", payBy: "UPI", brief };
       await assert.rejects(orderAd(org, { ...raw, text: "Call me on 9845012345 for the best night" }, who), /phone numbers/); await assert.rejects(orderAd(org, { ...raw, brief: { ...brief, instagram: "" } }, who), /Instagram name/);

@@ -69,7 +69,7 @@ export default function ExclusiveAccessPage() {
     (selectedCategory !== "all" ? 1 : 0) + (selectedOrganiser !== "all" ? 1 : 0) + (searchQuery.trim() ? 1 : 0);
 
   return (
-    <div className="min-h-screen bg-[#faf7fa] pb-16">
+    <div className="min-h-screen bg-[#f7f8fa] pb-16">
       <AppHeader cities={SEED_CITIES} />
 
       <main className="mx-auto max-w-6xl space-y-6 px-3 py-6 sm:px-6 sm:py-8">
@@ -86,7 +86,7 @@ export default function ExclusiveAccessPage() {
           <Link prefetch={false}
             href="/bookings?tab=passes"
             data-testid="open-memberships-wallet"
-            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 self-start rounded-full border border-[#ebe3eb] bg-white px-4 text-xs font-bold text-[#111319] shadow-xs transition hover:border-[#a01aa6] hover:text-[#a01aa6] sm:self-auto"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 self-start rounded-full border border-[#e5e8ef] bg-white px-4 text-xs font-bold text-[#111319] shadow-xs transition hover:border-[#1f4fe0] hover:text-[#1f4fe0] sm:self-auto"
           >
             <span>My Passes in Tickets</span>
             <span aria-hidden="true">→</span>
@@ -94,9 +94,9 @@ export default function ExclusiveAccessPage() {
         </section>
 
         {/* Search & Filters */}
-        <section className="space-y-3 rounded-2xl border border-[#ebe3eb] bg-white p-3.5 shadow-xs sm:p-4">
+        <section className="space-y-3 rounded-2xl border border-[#e5e8ef] bg-white p-3.5 shadow-xs sm:p-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex min-h-10 flex-1 items-center gap-2 rounded-full border border-[#ebe3eb] bg-[#faf7fa] px-3.5 focus-within:border-[#a01aa6] focus-within:bg-white">
+            <div className="flex min-h-10 flex-1 items-center gap-2 rounded-full border border-[#e5e8ef] bg-[#f7f8fa] px-3.5 focus-within:border-[#1f4fe0] focus-within:bg-white">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#555c6e" strokeWidth="2" aria-hidden="true">
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
@@ -116,7 +116,7 @@ export default function ExclusiveAccessPage() {
                 aria-label="Filter by organiser"
                 value={selectedOrganiser}
                 onChange={(e) => setSelectedOrganiser(e.target.value)}
-                className="hidden min-h-10 rounded-full border border-[#ebe3eb] bg-[#faf7fa] px-3.5 text-xs font-semibold text-[#111319] outline-none focus:border-[#a01aa6] sm:block"
+                className="hidden min-h-10 rounded-full border border-[#e5e8ef] bg-[#f7f8fa] px-3.5 text-xs font-semibold text-[#111319] outline-none focus:border-[#1f4fe0] sm:block"
               >
                 <option value="all">All organisers</option>
                 {organisers.map((org) => (
@@ -131,11 +131,11 @@ export default function ExclusiveAccessPage() {
               <button
                 type="button"
                 onClick={() => setMobileFilterOpen(true)}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#ebe3eb] bg-[#faf7fa] px-3.5 text-xs font-semibold text-[#111319] sm:hidden"
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#e5e8ef] bg-[#f7f8fa] px-3.5 text-xs font-semibold text-[#111319] sm:hidden"
               >
                 <span>Filters</span>
                 {activeFilterCount > 0 ? (
-                  <span className="rounded-full bg-[#a01aa6] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  <span className="rounded-full nlz-rgb px-1.5 py-0.5 text-[10px] font-bold text-white">
                     {activeFilterCount}
                   </span>
                 ) : null}
@@ -150,8 +150,8 @@ export default function ExclusiveAccessPage() {
               onClick={() => setSelectedCategory("all")}
               className={`min-h-8 shrink-0 rounded-full px-3.5 text-xs font-semibold transition ${
                 selectedCategory === "all"
-                  ? "bg-[#a01aa6] text-white"
-                  : "border border-[#ebe3eb] bg-[#faf7fa] text-[#555c6e] hover:text-[#111319]"
+                  ? "nlz-rgb text-white"
+                  : "border border-[#e5e8ef] bg-[#f7f8fa] text-[#555c6e] hover:text-[#111319]"
               }`}
             >
               All
@@ -163,8 +163,8 @@ export default function ExclusiveAccessPage() {
                 onClick={() => setSelectedCategory(cat)}
                 className={`min-h-8 shrink-0 rounded-full px-3.5 text-xs font-semibold transition ${
                   selectedCategory === cat
-                    ? "bg-[#a01aa6] text-white"
-                    : "border border-[#ebe3eb] bg-[#faf7fa] text-[#555c6e] hover:text-[#111319]"
+                    ? "nlz-rgb text-white"
+                    : "border border-[#e5e8ef] bg-[#f7f8fa] text-[#555c6e] hover:text-[#111319]"
                 }`}
               >
                 {cat}
@@ -180,7 +180,7 @@ export default function ExclusiveAccessPage() {
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="h-72 animate-pulse rounded-2xl border border-[#ebe3eb] bg-white p-5"
+                  className="h-72 animate-pulse rounded-2xl border border-[#e5e8ef] bg-white p-5"
                 />
               ))}
             </div>
@@ -210,7 +210,7 @@ export default function ExclusiveAccessPage() {
                   <article
                     key={plan.id}
                     data-testid={`exclusive-plan-${plan.id}`}
-                    className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#ebe3eb] bg-white shadow-xs transition hover:border-[#d3cef0] hover:shadow-md"
+                    className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#e5e8ef] bg-white shadow-xs transition hover:border-[#d3cef0] hover:shadow-md"
                   >
                     <div>
                       {plan.organizationLogoUrl ? (
@@ -252,7 +252,7 @@ export default function ExclusiveAccessPage() {
                           <ul className="space-y-1 text-xs text-[#111319]">
                             {plan.perks.slice(0, 3).map((perk) => (
                               <li key={perk} className="flex items-start gap-2">
-                                <span className="text-[#a01aa6]" aria-hidden="true">✓</span>
+                                <span className="text-[#1f4fe0]" aria-hidden="true">✓</span>
                                 <span className="line-clamp-1">{perk}</span>
                               </li>
                             ))}
@@ -261,7 +261,7 @@ export default function ExclusiveAccessPage() {
                       </div>
                     </div>
 
-                    <div className="border-t border-[#ebe3eb] bg-[#faf9fd] px-5 py-4">
+                    <div className="border-t border-[#e5e8ef] bg-[#faf9fd] px-5 py-4">
                       <div className="flex items-baseline justify-between gap-2">
                         <PriceDisplay amountInr={plan.priceInr} size="lg" />
                         <span className="text-[11px] font-medium text-[#555c6e]">
@@ -278,7 +278,7 @@ export default function ExclusiveAccessPage() {
                         <Link prefetch={false}
                           href={`/exclusive-access/join/${encodeURIComponent(plan.id)}`}
                           data-testid={`join-plan-${plan.id}`}
-                          className="mt-3 flex min-h-11 w-full items-center justify-center rounded-full bg-[#a01aa6] text-sm font-bold text-white transition hover:bg-[#7f1285]"
+                          className="mt-3 flex min-h-11 w-full items-center justify-center rounded-full nlz-rgb text-sm font-bold text-white transition hover:bg-[#173bb0]"
                         >
                           Join community
                         </Link>
@@ -302,12 +302,12 @@ export default function ExclusiveAccessPage() {
             className="w-full rounded-t-3xl bg-white p-5 pb-8 shadow-xl nlz-safe-bottom"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#ebe3eb] pb-3">
+            <div className="flex items-center justify-between border-b border-[#e5e8ef] pb-3">
               <h3 className="text-base font-bold text-[#111319]">Filter by organiser</h3>
               <button
                 type="button"
                 onClick={() => setMobileFilterOpen(false)}
-                className="text-xs font-bold text-[#a01aa6]"
+                className="text-xs font-bold text-[#1f4fe0]"
               >
                 Done
               </button>
@@ -320,7 +320,7 @@ export default function ExclusiveAccessPage() {
                   setMobileFilterOpen(false);
                 }}
                 className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-sm font-semibold ${
-                  selectedOrganiser === "all" ? "bg-[#fbebfb] text-[#a01aa6]" : "text-[#111319]"
+                  selectedOrganiser === "all" ? "bg-[#ebf0ff] text-[#1f4fe0]" : "text-[#111319]"
                 }`}
               >
                 <span>All organisers</span>
@@ -334,7 +334,7 @@ export default function ExclusiveAccessPage() {
                     setMobileFilterOpen(false);
                   }}
                   className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-sm font-semibold ${
-                    selectedOrganiser === org.id ? "bg-[#fbebfb] text-[#a01aa6]" : "text-[#111319]"
+                    selectedOrganiser === org.id ? "bg-[#ebf0ff] text-[#1f4fe0]" : "text-[#111319]"
                   }`}
                 >
                   <span>{org.name}</span>
