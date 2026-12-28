@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { accessOf } from "@/lib/admin/people";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { dropSub, publicKey, pushTo, saveSub } from "@/lib/marketplace/push";
+import { crewNews } from "@/lib/crew/crew";
 import { latest } from "@/lib/marketplace/bell";
 import { news } from "@/lib/marketplace/reports";
 import { checkSharedRateLimit } from "@/lib/rateLimit";
@@ -12,7 +13,7 @@ const no = { "Cache-Control": "private, no-store" }, json = (v: unknown, status 
 export async function GET(request: Request) {
   const s = await getSessionFromRequest(request); if (!s.user || s.user.status === "SUSPENDED") return json({ error: "Please log in." }, 401);
   try {
-    if (new URL(request.url).searchParams.get("news") !== null) { const a = await accessOf(s); return json({ news: (await latest(s)) ?? await news(s.user.id, Boolean(a?.can.reports)) }); }
+    if (new URL(request.url).searchParams.get("news") !== null) { const a = await accessOf(s); return json({ news: (await crewNews(s.user.id, 2)) ?? (await latest(s)) ?? await news(s.user.id, Boolean(a?.can.reports)) ?? await crewNews(s.user.id, 60) }); }
     return json({ key: await publicKey() });
   } catch (e) { console.error("[push]", e); return json({ error: "Notifications are not ready right now." }, 503); }
 }

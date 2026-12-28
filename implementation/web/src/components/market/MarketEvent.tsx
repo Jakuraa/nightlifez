@@ -11,6 +11,8 @@ import { AskToJoin } from "./AskToJoin";
 import { BookBar } from "./BookBar";
 import { OrganiserTags } from "./OrganiserTags";
 import { Reserve } from "./Reserve";
+import { VenueBlock } from "./VenueBlock";
+import { CrewSpot } from "@/components/crew/Spot";
 import { WhatsAppBooking } from "./WhatsAppBooking";
 
 const HOW: [string, string][] = [["💬", "Sit with one person for 5 minutes"], ["🔔", "Your phone rings, a new person"], ["💜", "You both like each other? You both get the number"]];
@@ -40,13 +42,15 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
     ...(phone ? [["Can I pay the organiser directly?", "Please pay only here. A payment outside NIGHTLIFEZ has no pass and no refund."] as [string, string]] : []),
     ...(x ? [["What if I can't come?", x.refundText] as [string, string]] : []), ...(x?.faq.map((f) => [f.q, f.a] as [string, string]) ?? []),
   ];
+  // a crew is for one night at one place, for people who come alone
+  const crew = Boolean(item && !meet && !item.pass && !item.test && !item.theme && (item.nights?.length ?? 0) <= 1 && !x?.online && !x?.approve && x?.crew !== false && (kind.id === "event" || kind.id === "class"));
   const asks = (
           <section className={card}><h2 className="text-lg font-extrabold">People ask us</h2><div className="mt-2 divide-y divide-[#eef0f5]">{asked.map(([q, a], i) => <details key={q} open={i === 0} className="group py-1"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 font-bold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-[#1f4fe0] transition-transform group-open:rotate-45">+</span></summary><p className="pb-3 leading-relaxed text-[#3b4050]">{a}</p></details>)}</div></section>
   ), about = (
           <section className={card}><h2 className="text-lg font-extrabold">About</h2><p className="mt-2 whitespace-pre-line leading-relaxed text-[#3b4050]">{event.summary}</p>
             {x?.includes.length ? <><h3 className="mt-5 font-extrabold">Included</h3><ul className="mt-2 flex flex-wrap gap-2 text-sm font-semibold">{x.includes.map((i) => <li key={i} className="rounded-xl bg-[#e3f7ec] px-3 py-1.5 text-[#0a6b3b]">{i}</li>)}</ul></> : null}
             {x?.lineup.length ? <><h3 className="mt-5 font-extrabold">Line-up</h3><ul className="mt-2 grid gap-2 sm:grid-cols-2">{x.lineup.map((l) => <li key={l.name + l.role} className="rounded-2xl bg-[#f1f5ff] px-4 py-3"><b className="block break-words">{l.name}</b>{l.role ? <span className="text-sm text-[#5e6473]">{l.role}</span> : null}</li>)}</ul></> : null}
-            {x?.gallery.length ? <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{x.gallery.map((g) => <img key={g} src={`/api/media/${g}`} alt="" loading="lazy" className="aspect-square w-full rounded-2xl object-cover" />)}</div> : null}
+            {x?.gallery.length ? <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{x.gallery.map((g) => <img key={g} src={`/api/media/${g}`} alt="" loading="lazy" className="aspect-[3/2] w-full rounded-2xl object-cover" />)}</div> : null}
             {x?.video || x?.map ? <div className="mt-5 flex flex-wrap gap-2">{x.video ? <a href={x.video} target="_blank" rel="noopener nofollow" className="inline-flex min-h-11 items-center rounded-full border border-[#d5d8e6] px-4 text-sm font-bold">▶ Watch the video</a> : null}{x.map ? <a href={x.map} target="_blank" rel="noopener nofollow" className="inline-flex min-h-11 items-center rounded-full border border-[#d5d8e6] px-4 text-sm font-bold">📍 Open map</a> : null}</div> : null}
             {x?.rules.length ? <><h3 className="mt-5 font-extrabold">House rules</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-[#3b4050]">{x.rules.map((i) => <li key={i}>{i}</li>)}</ul></> : null}
             <dl className="mt-4 divide-y divide-[#eef0f5] border-t border-[#eef0f5] text-sm">{facts.map(([k, v]) => <div key={k} className="grid grid-cols-[4.5rem_1fr] gap-3 py-3"><dt className="font-bold text-[#5e6473]">{k}</dt><dd>{v}{k === "Where" && !x?.online && !meet && v ? <a className="ml-2 inline-block font-bold text-[#1f4fe0]" target="_blank" rel="noopener" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.includes(",") ? v : `${v}, ${EVENT_CITY_NAMES[event.citySlug] ?? ""}`)}`}>Open map</a> : null}</dd></div>)}</dl>
@@ -64,7 +68,7 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
       <main className="mx-auto grid max-w-5xl gap-4 px-3 py-3 sm:px-6 lg:grid-cols-[1fr_400px] lg:gap-5 lg:py-4">
         <div className="space-y-4 lg:space-y-5">
           <section className="overflow-hidden rounded-3xl border border-[#e4e6f0] bg-white">
-            <img src={event.artworkUrl ?? "/art/evt-solstice.svg"} alt="" fetchPriority="high" className="aspect-[2/1] w-full object-cover object-[50%_25%] lg:aspect-[16/9]" />
+            <img src={event.artworkUrl ?? "/art/evt-solstice.svg"} alt="" fetchPriority="high" className={x ? "aspect-[3/2] w-full object-cover lg:aspect-[16/9]" : "aspect-[2/1] w-full object-cover object-[50%_25%] lg:aspect-[16/9]"} />
             <div className="p-5">
               <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">{event.title}</h1>
               {meet ? <p className="mt-1 text-lg font-bold leading-snug text-[#1f4fe0]">Meet someone new every 5 minutes</p> : <p className="mt-1 font-bold text-[#1f4fe0]">{(x ? null : item?.date) ?? event.dateLabel}</p>}
@@ -78,12 +82,13 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
           </section>
           {meet ? <section className={card}><h2 className="text-lg font-extrabold">How the night goes</h2><ol className="mt-3 space-y-3">{HOW.map(([i, t]) => <li key={t} className="flex items-center gap-3 font-semibold"><span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#f1f5ff] text-xl">{i}</span>{t}</li>)}</ol><p className="mt-3 text-sm text-[#5e6473]">The place is open for you from 6 PM. First bell at 9:15 PM.</p></section> : null}
           <div className="lg:hidden"><div id="book" className="scroll-mt-28">{book}</div></div>
+          {crew ? <CrewSpot slug={event.slug} /> : null}
           {org ? <div className="lg:hidden">{org}</div> : null}
           {meet && item ? <section className={card}>
             {item.theme && NAMES.includes(item.theme) ? <p className="text-[#3b4050]"><b>You are on the right page 😊</b> {NAMES.filter((n) => n !== item.theme).join(", ").replace(/, ([^,]*)$/, " and $1")} are all this same night, at the same price.</p> : null}
             {twins.length > 1 ? <nav aria-label="Your city" className="mt-3"><p className="text-sm font-bold">Your city</p><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{twins.map((t) => <a key={t.slug} href={`/events/${t.slug}`} aria-current={t.slug === item.slug ? "page" : undefined} className={`grid min-h-12 place-items-center rounded-xl border text-sm font-bold ${t.slug === item.slug ? "border-[#1f4fe0] bg-[#e3ebff] text-[#173bb0]" : "border-[#d5d8e6]"}`}>{t.city}</a>)}</div></nav> : null}
           </section> : null}
-          {meet ? <>{asks}{about}</> : <>{about}{asks}</>}
+          {meet ? <>{asks}{about}</> : <>{about}{x?.spot ? <VenueBlock v={x.spot} title={`The place: ${event.venueName}`} /> : null}{asks}</>}
           <p className="px-1"><ReportButton ask={{ kind: "spam", event: event.slug, stage: event.title, title: "Report this event" }}>Is something wrong with this event? Report it</ReportButton></p>
         </div>
         <aside className="hidden lg:block"><div className="sticky top-32 space-y-4">{book}{org}</div></aside>

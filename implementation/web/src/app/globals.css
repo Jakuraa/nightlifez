@@ -114,3 +114,10 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .nlz-tear {
   border-left: 2px dashed #d5d8e6;
 }
+
+/* Crew: the light that breathes, and cards that come in softly. */
+@keyframes nlz-breathe { 0%, 100% { opacity: 0; } 50% { opacity: 0.32; } }
+.nlz-breathe { animation: nlz-breathe 2.6s ease-in-out infinite; }
+@keyframes nlz-pop { from { opacity: 0; transform: translateY(10px); } }
+.nlz-pop { animation: nlz-pop 0.28s ease-out; }
+@media (prefers-reduced-motion: reduce) { .nlz-breathe, .nlz-pop { animation: none; } }

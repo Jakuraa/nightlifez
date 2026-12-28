@@ -66,6 +66,8 @@ export const extrasSchema = z.object({
   approve: z.boolean().default(false),
   /** a place without a payment: the guest pays at the venue, the organiser confirms each one. seats 0 = no limit */
   reserve: z.object({ on: z.boolean().default(false), max: z.number().int().min(1).max(20).default(8), seats: z.number().int().min(0).max(5000).default(0), note: z.string().trim().max(160, "The text for reservations can have 160 letters.").default("") }).default(() => ({ on: false, max: 8, seats: 0, note: "" })),
+  /** guests who come alone may find a crew of four for this event */
+  crew: z.boolean().default(true),
   noindex: z.boolean().default(false), showCount: z.boolean().default(false),
   /** photos after the event */
   photosLink: url(/^https:\/\/[^\s]+\.[^\s]+/, "The photo link must start with https://").default("")
@@ -209,9 +211,11 @@ export async function publishOrganiserEvents(): Promise<number> {
        to_char(e.starts_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS s, to_char(e.ends_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS x
      FROM events e JOIN organizations g ON g.id = e.organization_id JOIN venues v ON v.slug = e.venue_slug
      WHERE e.lifecycle_status = 'PUBLISHED' AND e.visibility IN ('PUBLIC','UNLISTED') AND g.approval_status = 'APPROVED' AND g.id <> $1 AND COALESCE(e.sales_end, e.starts_at) > NOW() ORDER BY e.starts_at LIMIT 1000`, [HOUSE_ORG_ID])).rows;
+  // a place that a guest gave back (or that was refunded) is on sale again: the shop counts every sale, so the number of places grows by it
+  const freed = new Map((await (await db()).query("SELECT event_id, COALESCE(type_id,'') AS t, SUM(qty)::int AS n FROM market_orders WHERE event_id = ANY($1::text[]) AND refund_state <> 'NONE' AND kind = 'TICKET' AND NOT is_test GROUP BY 1, 2", [rows.map((r) => r.id)])).rows.map((f) => [`${f.event_id}|${f.t}`, f.n as number])), back = (e: unknown, t: string) => freed.get(`${e}|${t}`) ?? 0;
   const items: ShopEvent[] = rows.filter((r) => r.tiers?.length).map((r) => { const tiers = r.tiers as TierRow[], low = Math.min(...tiers.filter((t) => !t.hidden).map((t) => t.price_inr)), x = readExtras(r.extra_json); return {
     slug: String(r.slug), n: String(r.title), s: String(r.s).slice(0, 10), t: String(r.s).slice(11, 16), e: String(r.x), p: buyerPrice(low), tp: low, org: String(r.org), oid: String(r.oid), eid: String(r.id),
-    cap: tiers.reduce((a, t) => a + t.total_quota, 0), types: tiers.map((t) => ({ id: tierKey(t.id, String(r.id)), n: t.name, p: buyerPrice(t.price_inr), tp: t.price_inr, cap: t.total_quota, ad: t.admits, min: t.min, max: t.max, ...(t.f ? { f: t.f } : {}), ...(t.u ? { u: t.u } : {}), ...(t.af ? { af: t.af } : {}), ...(t.hidden || x.approve ? { hid: true as const } : {}), ...(typeText(t) ? { x: typeText(t) } : {}) })),
+    cap: tiers.reduce((a, t) => a + t.total_quota + back(r.id, tierKey(t.id, String(r.id))), 0), types: tiers.map((t) => ({ id: tierKey(t.id, String(r.id)), n: t.name, p: buyerPrice(t.price_inr), tp: t.price_inr, cap: t.total_quota + back(r.id, tierKey(t.id, String(r.id))), ad: t.admits, min: t.min, max: t.max, ...(t.f ? { f: t.f } : {}), ...(t.u ? { u: t.u } : {}), ...(t.af ? { af: t.af } : {}), ...(t.hidden || x.approve ? { hid: true as const } : {}), ...(typeText(t) ? { x: typeText(t) } : {}) })),
     ...(r.cl ? { cl: String(r.cl) } : {}), ...(r.visibility === "UNLISTED" ? { un: true as const } : {}), ...(x.questions.length || x.pickups.length ? { qs: [...(x.pickups.length ? [{ id: PICKUP_ID, q: PICKUP_Q, must: true, o: x.pickups.map(pickupText) }] : []), ...x.questions.map((q) => ({ id: q.id, q: q.q, ...(q.must ? { must: true } : {}), ...(q.options.length ? { o: q.options } : {}) }))] } : {}), ...(r.cd && !x.approve ? { cd: true as const } : {}), ...(noteOf(x) ? { nt: noteOf(x) } : {}), v: String(r.venue_name), a: String(r.address), c: categoryOf(r.shop_category)?.base ?? "party", ci: EVENT_CITIES.find((x) => x.id === r.city_slug)?.label ?? "Bengaluru", img: r.artwork_url ? new URL(String(r.artwork_url), PUBLIC_ORIGIN()).href : null, x: String(r.summary)
   }; });
   if (shop) { await shop.publish(items); await shop.publishCodes(await allCodes()); }
@@ -285,14 +289,15 @@ export async function pauseOrganiserEvent(orgId: string, eventId: string, on: bo
 }
 
 /** What the public event page shows on top of the usual fields. The message and the secret address never leave the server. */
-export type PublicExtras = Extras & { refundText: string; going: number; rests: { name: string; now: number; rest: number }[]; /** tickets that cost more at the venue */ walkin: { name: string; now: number; door: number }[]; org: { name: string; slug: string; since: string; instagram: string; events: number; checked: boolean } };
+export type PublicExtras = Extras & { /** the organiser's own place, when the event is there */ spot: { photos: string[]; has: string[]; about: string; people: number } | null; refundText: string; going: number; rests: { name: string; now: number; rest: number }[]; /** tickets that cost more at the venue */ walkin: { name: string; now: number; door: number }[]; org: { name: string; slug: string; since: string; instagram: string; events: number; checked: boolean } };
 export async function getEventExtras(eventId: string): Promise<PublicExtras | null> {
-  const r = (await (await db()).query(`SELECT e.extra_json, g.name, g.slug, g.created_at, g.instagram_handle, g.approval_status, v.status AS papers, ${TIERS},
+  const r = (await (await db()).query(`SELECT e.extra_json, e.venue_name, (SELECT s.settings_json->'venue' FROM organiser_settings s WHERE s.organization_id = g.id) AS own_place, g.name, g.slug, g.created_at, g.instagram_handle, g.approval_status, v.status AS papers, ${TIERS},
       (SELECT COALESCE(SUM(o.qty * o.admits),0)::int FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS going,
       (SELECT COUNT(*)::int FROM events x WHERE x.organization_id = g.id AND x.lifecycle_status = 'PUBLISHED') AS events
     FROM events e JOIN organizations g ON g.id = e.organization_id LEFT JOIN organiser_verifications v ON v.organization_id = g.id WHERE e.id = $1 AND e.organization_id <> $2 AND e.lifecycle_status IN ('PUBLISHED','PAUSED')`, [eventId, HOUSE_ORG_ID])).rows[0];
   if (!r) return null; const x = readExtras(r.extra_json);
-  return { ...x, message: "", secretAddress: "", refundText: REFUND_TEXT[x.refund], going: r.going, rests: ((r.tiers ?? []) as TierRow[]).filter((t) => t.rest && !t.hidden).map((t) => ({ name: t.name, now: buyerPrice(t.price_inr), rest: t.rest })),
+  const own = r.own_place as { on?: boolean; name?: string; photos?: string[]; has?: string[]; about?: string; people?: number; hours?: string } | null, spot = own?.on && own.name === r.venue_name && !x.online ? { photos: (own.photos ?? []).filter((p) => !x.gallery.includes(p)).slice(0, 6), has: own.has ?? [], about: own.about ?? "", people: own.people ?? 0 } : null;
+  return { ...x, spot, message: "", secretAddress: "", refundText: REFUND_TEXT[x.refund], going: r.going, rests: ((r.tiers ?? []) as TierRow[]).filter((t) => t.rest && !t.hidden).map((t) => ({ name: t.name, now: buyerPrice(t.price_inr), rest: t.rest })),
     walkin: ((r.tiers ?? []) as TierRow[]).filter((t) => t.door && !t.hidden).map((t) => ({ name: t.name, now: buyerPrice(t.price_inr) + t.rest, door: t.door })),
     org: { name: String(r.name), slug: String(r.slug), since: new Date(r.created_at).toISOString(), instagram: String(r.instagram_handle ?? ""), events: r.events, checked: r.approval_status === "APPROVED" } };
 }

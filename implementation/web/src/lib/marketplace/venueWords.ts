@@ -1,0 +1,2 @@
+export const VENUES = ["Club", "Bar or pub", "Brewery", "Café", "Restaurant", "Rooftop", "Hotel", "Studio or hall", "Farm or resort", "Open ground", "Sports place", "Home or villa"];
+export const HAS = ["Parking", "Valet", "Outdoor area", "AC", "Dance floor", "Stage", "Sound system", "DJ console", "LED screen", "Kitchen", "Smoking area", "Pool", "Private rooms", "Wheelchair access", "Women's washroom", "Security staff"];

@@ -5,7 +5,8 @@ import { call, day, Field, Go, inputCls, rs } from "@/components/market/ui";
 import { num, Tile } from "@/components/admin/charts";
 import { Card, Chip, Grid, List, Panel, Pick, useData, Wait } from "@/components/admin/parts";
 import { AD_LANGS, adsFor, adText, GOALS, INTERESTS, interestsFor } from "@/lib/marketplace/adtext";
-import { Photo } from "./Photo";
+import { PhotoField } from "./Photo";
+import { SQUARE } from "@/lib/photo";
 import type { SourceRow } from "@/lib/marketplace/links";
 import type { TabProps } from "./OrganiserApp";
 import { CopyButton, ShareBody } from "./Share";
@@ -85,7 +86,7 @@ function Run({ data, org, reload, events, first, owner, d }: { data: AdsData; or
               <div><p className="mb-2 text-sm font-bold">For whom?</p><Pick label="For whom" value={f.who as "all" | "women" | "men"} set={(v) => put({ who: v })} items={[["all", "Everybody"], ["women", "Women"], ["men", "Men"]]} /></div>
               <div className="grid grid-cols-2 gap-3"><Field label="Age from"><select className={inputCls} value={f.ageMin} onChange={(x) => put({ ageMin: Number(x.target.value), ageMax: Math.max(f.ageMax, Number(x.target.value) + 5) })}>{[21, 23, 25, 28, 30, 35, 40, 45, 50].map((k) => <option key={k}>{k}</option>)}</select></Field><Field label="Age to"><select className={inputCls} value={f.ageMax} onChange={(x) => put({ ageMax: Number(x.target.value) })}>{[...new Set([26, 30, 35, 40, 45, 50, 55, 65, f.ageMax])].filter((k) => k >= f.ageMin + 3).sort((a, b) => a - b).map((k) => <option key={k}>{k}</option>)}</select></Field></div>
               <fieldset><legend className="text-sm font-bold">What do they like?</legend><p className="text-xs text-[#5e6473]">Up to 6. Choose none, and Instagram finds the people by itself.</p><div className="mt-2 flex flex-wrap gap-2">{INTERESTS.map((i) => { const on = f.interests.includes(i.id); return <button key={i.id} type="button" aria-pressed={on} disabled={!on && f.interests.length >= 6} className={`${chip(on)} disabled:opacity-40`} onClick={() => put({ interests: on ? f.interests.filter((y) => y !== i.id) : [...f.interests, i.id] })}>{i.label}</button>; })}</div></fieldset></> : null}
-            {step === 2 ? <><Field label="Picture" hint="Square looks best. Little text on it. Without your own picture we use the event photo."><Photo kind="EVENT" org={org} value={f.picture} onDone={(id) => put({ picture: id })} /></Field>{f.picture ? <button type="button" className="min-h-11 text-sm font-bold text-[#1f4fe0]" onClick={() => put({ picture: "" })}>Use the event photo</button> : null}
+            {step === 2 ? <><PhotoField label="Picture" hint="Square looks best. Little text on it. Without your own picture we use the event photo." kind="EVENT" org={org} value={f.picture} onDone={(id) => put({ picture: id })} shape={SQUARE} />{f.picture ? <button type="button" className="min-h-11 text-sm font-bold text-[#1f4fe0]" onClick={() => put({ picture: "" })}>Use the event photo</button> : null}
               <Field label="Headline" hint={`${f.headline.length} of 40 letters`}><input className={inputCls} maxLength={40} value={f.headline} onChange={(x) => put({ headline: x.target.value })} /></Field>
               <Field label="Text of the ad" hint={`${f.text.length} of 500 letters. Write it in any language.`}><textarea className={`${inputCls} py-3`} rows={7} maxLength={500} value={f.text} onChange={(x) => put({ text: x.target.value })} /></Field>
               <Field label="Language of the ad"><select className={inputCls} value={f.language} onChange={(x) => put({ language: x.target.value })}>{AD_LANGS.map((l) => <option key={l}>{l}</option>)}</select></Field>

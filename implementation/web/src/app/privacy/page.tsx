@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalDocument, LEGAL_CONTACT_EMAIL, type LegalSection } from "@/components/legal/LegalDocument";
 
-const PRIVACY_EFFECTIVE_DATE = "28 December 2026";
+const PRIVACY_EFFECTIVE_DATE = "29 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | nightlifez",
@@ -132,6 +132,23 @@ const sections: LegalSection[] = [
         does not affect processing already carried out, and we may be unable to continue providing parts of the Service
         that depend on it.
       </p>
+    )
+  },
+  {
+    id: "crew",
+    title: "Crew: what others see and what we keep",
+    body: (
+      <>
+        <p>Crew is optional. When you join, we keep your answers, your first name, birth year and gender, and, only if you add them, a small photo and your Instagram name.</p>
+        <ul>
+          <li><strong>Everybody</strong> can see that a seat is taken by somebody of your night type, age group and gender. Your name, photo and number are not shown.</li>
+          <li><strong>People with a ticket in the same crew</strong> see your first name, your photo and your messages, once you have a ticket too.</li>
+          <li><strong>Mates</strong> (you both said yes after a night) also see your Instagram name and the next crew you sit in.</li>
+          <li>Your phone number is never shown to other guests. A no is never told to anybody.</li>
+          <li>Messages and daily answers are deleted two days after the event. If somebody reported the crew, our team can read its messages, and we keep them for up to 14 days after the report. A photo is deleted after 90 days without a visit.</li>
+          <li>You can delete everything yourself under Crew, “Leave Crew and delete my data”. If your place is on hold after reports, we keep only that fact.</li>
+        </ul>
+      </>
     )
   },
   {

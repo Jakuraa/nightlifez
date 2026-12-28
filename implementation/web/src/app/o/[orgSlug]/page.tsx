@@ -8,6 +8,8 @@ import { getPublicStorefront } from "@/lib/sellerGuestService";
 import { EventCard } from "@/components/EventCard";
 import { MARKET } from "@/lib/market";
 import { HOUSE_ORG_ID } from "@/lib/marketplace/config";
+import { getSettings } from "@/lib/marketplace/settings";
+import { VenueBlock } from "@/components/market/VenueBlock";
 
 // Cached for every visitor (ISR, like the event page): no cookies, headers or query string are
 // read here. Dropped on any catalogue write by invalidatePublicCatalog().
@@ -38,6 +40,7 @@ export default async function OrganiserStorefrontPage({
   if (MARKET) {
     const { events } = await getPublicCitiesAndEvents({ city: "all" }, { ttl: "city" }), mine = events.filter((e) => e.organizationId === organization.id), phone = (organization.publicContactPhone ?? "").replace(/\D/g, ""), insta = (organization.instagramHandle ?? "").replace(/^@/, "");
     if (organization.id === HOUSE_ORG_ID) notFound();
+    const venue = await getSettings(organization.id).then((s) => (s.venue.on ? s.venue : null)).catch(() => null);
     return (
       <div className="min-h-screen pb-16">
         <AppHeader cities={cities.length > 0 ? cities : SEED_CITIES} />
@@ -52,6 +55,7 @@ export default async function OrganiserStorefrontPage({
             </div>
           </section>
           <section><h2 className="mb-3 px-1 text-lg font-extrabold">{mine.length ? "Coming events" : "No events right now"}</h2>{mine.length ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{mine.map((e) => <EventCard key={e.id} event={e} />)}</div> : <p className="px-1 text-[#5e6473]">New events show here. <Link href="/events" className="font-bold text-[#1f4fe0]">See all events</Link></p>}</section>
+          {venue ? <VenueBlock v={venue} title={venue.name} address={venue.address} map={venue.map} /> : null}
         </main>
       </div>
     );

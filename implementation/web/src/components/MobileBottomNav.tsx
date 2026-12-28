@@ -13,10 +13,11 @@ import { MARKET } from "@/lib/market";
 const MARKET_TABS = [
   { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
   { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
+  { href: "/crew", label: "Crew", match: (p: string) => p.startsWith("/crew") },
   { href: "/bookings", label: "Tickets", match: (p: string) => p.startsWith("/bookings") },
   { href: "/account", label: "Profile", match: (p: string) => p.startsWith("/account") }
 ];
-const ICON: Record<string, string> = { "/": "M3 11l9-8 9 8v10h-6v-6H9v6H3z", "/events": "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4", "/bookings": "M4 7h16v4a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 7v11", "/account": "M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6" };
+const ICON: Record<string, string> = { "/": "M3 11l9-8 9 8v10h-6v-6H9v6H3z", "/events": "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4", "/crew": "M8.5 11a3.2 3.2 0 100-6.400 3.200 3.200 0 000 6.400zM2.500 20c0-3.500 2.700-5.500 6-5.500s6 2 6 5.500M16 5a3.200 3.200 0 010 6M17.500 14.800c2.400.5 4 2.300 4 5.200", "/bookings": "M4 7h16v4a2 2 0 000 4v3H4v-3a2 2 0 000-4zM14 7v11", "/account": "M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6" };
 const BOTTOM_TABS = MARKET ? MARKET_TABS : [
 
   { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
@@ -71,7 +72,7 @@ export function MobileBottomNav() {
       data-testid="mobile-bottom-nav"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e5e8ef] bg-white/95 backdrop-blur-md md:hidden nlz-safe-bottom"
     >
-      <div className="mx-auto grid max-w-lg grid-cols-4 px-1 pt-1">
+      <div className={`mx-auto grid max-w-lg ${BOTTOM_TABS.length === 5 ? "grid-cols-5" : "grid-cols-4"} px-1 pt-1`}>
         {BOTTOM_TABS.map((tab) => {
           const active = tab.match(pathname);
           const href =

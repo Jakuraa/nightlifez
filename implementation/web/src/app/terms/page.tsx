@@ -49,6 +49,12 @@ const sections: LegalSection[] = [
       <li>We share your number with another guest only if you both chose each other.</li>
       <li>Meet new people in public places first and take care of yourself. We do not check the past of guests.</li></ul>
     <p>Who breaks these rules must leave without a refund and can be blocked.</p></> },
+  { id: "crew", title: "Crew: going out with new people", body: <ul>
+    <li>Crew is for people from 21 up. You use your own number and tell the truth about your name, age and gender.</li>
+    <li>We bring people together by their answers. We do not check who somebody is beyond the phone number, and we are not at the table with you. Meet at the event, watch your drink, and leave when something feels wrong.</li>
+    <li>Not allowed: insults, pressure, sexual messages, asking for money, selling things, or using a photo of somebody else. After reports we can put a person on hold or close a crew.</li>
+    <li>A seat in a crew is not a ticket. Tickets are bought here under these terms, also when somebody in your crew does not come.</li>
+  </ul> },
   { id: "risk", title: "Your safety and your things", body: <p>You come to an event by your own choice. Please take care of your health, your way home and your belongings. Do not drink and drive. The organiser and the place are responsible for safety at the event.</p> },
   { id: "photos", title: "Photos at events", body: <p>Organisers often take photos and videos. If you don&apos;t want to be in them, tell the team at the door or write to us, and we ask the organiser to remove them.</p> },
   { id: "misuse", title: "What is not allowed", body: <p>Fake bookings, fake payments, false complaints to get money, copying our site, automatic reading of our pages, attacks on our systems, or using our name or pictures without permission. We can cancel such bookings, block the person and claim our real damage.</p> },

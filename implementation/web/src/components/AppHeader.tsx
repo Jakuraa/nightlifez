@@ -23,6 +23,7 @@ import { MARKET } from "@/lib/market";
 const ALL_TABS = [
   { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
   { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
+  { href: "/crew", label: "Crew", match: (p: string) => p.startsWith("/crew") },
   { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
   {
     href: "/exclusive-access",
@@ -30,7 +31,7 @@ const ALL_TABS = [
     match: (p: string) => p.startsWith("/exclusive-access") || p.startsWith("/memberships")
   }
 ];
-const CONSUMER_TABS = MARKET ? ALL_TABS.filter((t) => t.href !== "/exclusive-access" && t.href !== "/trips") : ALL_TABS;
+const CONSUMER_TABS = ALL_TABS.filter((t) => (MARKET ? t.href !== "/exclusive-access" && t.href !== "/trips" : t.href !== "/crew"));
 
 export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: AppHeaderProps) {
   const pathname = usePathname() || "/";

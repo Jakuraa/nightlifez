@@ -20,6 +20,7 @@ export interface Note { id: string; team: boolean; name: string; text: string; i
 const cut = (v: unknown, n: number) => String(v ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim().slice(0, n);
 /** Codes, login links and keys never belong into a report, also when somebody copies a whole address. */
 export const scrub = (s: string) => s.replace(/([?&#](?:t|token|key|code|secret|otp|k|c)=)[^&#\s]+/gi, "$1…").replace(/\b(?:ses_)?[a-f0-9]{32,}\b/gi, "…").replace(/\/share\/[a-z0-9]+/gi, "/share/…");
+export const sniffPhoto = (b: Buffer) => sniff(b);
 function sniff(b: Buffer): boolean { return (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) || b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) || (b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP"); }
 export const shotType = (b: Buffer) => (b[0] === 0xff ? "image/jpeg" : b[0] === 0x89 ? "image/png" : "image/webp");
 
