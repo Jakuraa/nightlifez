@@ -47,6 +47,7 @@ export async function GET(request: Request) {
         const leads = await (await import("@/lib/marketplace/leads")).leadSweep().catch((e) => { console.error("[leads]", e instanceof Error ? e.message : e); return null; }); // after the contacts, so new numbers go along
         console.info(JSON.stringify({ event: "cron.organiser_leads", leads }));
         await (await import("@/lib/marketplace/reports")).importNotes().catch((e) => console.error("[notes]", e instanceof Error ? e.message : e));
+        const intel = await (await import("@/lib/intel/engine")).intelSweep().catch((e) => { console.error("[intel]", e instanceof Error ? e.message : e); return null; }); if (intel) console.info(JSON.stringify({ event: "cron.intel", ...intel }));
         if (r.orders) invalidateCounts();
         if (!r.own.changed && !r.orders) return { ...r, pages: 0 };
         invalidatePublicCatalog();

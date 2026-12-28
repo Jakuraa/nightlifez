@@ -396,4 +396,35 @@ CREATE TABLE IF NOT EXISTS push_subs (
   last_ok_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_push_subs ON push_subs (kind, user_id);
+CREATE TABLE IF NOT EXISTS bi_moves (
+  id TEXT PRIMARY KEY,
+  org TEXT NOT NULL,
+  key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('WAITS','DONE','DISMISSED','FAILED','UNDONE','SOLVED')),
+  auto BOOLEAN NOT NULL DEFAULT FALSE,
+  level SMALLINT NOT NULL DEFAULT 2,
+  title TEXT NOT NULL,
+  why TEXT NOT NULL,
+  act_json JSONB,
+  tab TEXT NOT NULL DEFAULT '',
+  cost_inr INTEGER NOT NULL DEFAULT 0,
+  expect_inr INTEGER,
+  base_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  check_at TIMESTAMPTZ,
+  result TEXT NOT NULL DEFAULT '',
+  verdict TEXT NOT NULL DEFAULT '',
+  lesson TEXT NOT NULL DEFAULT '',
+  gain_inr INTEGER,
+  ref TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_bi_moves ON bi_moves (org, at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bi_moves_open ON bi_moves (org, key) WHERE state = 'WAITS';
+CREATE TABLE IF NOT EXISTS bi_days (
+  day DATE NOT NULL,
+  org TEXT NOT NULL,
+  data JSONB NOT NULL,
+  PRIMARY KEY (day, org)
+);
 `;

@@ -16,13 +16,15 @@ import { API, api, ROLE, type Home } from "./types";
 
 const Door = dynamic(() => import("./Door").then((m) => m.Door), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Numbers = dynamic(() => import("./Numbers").then((m) => m.NumbersTab), { loading: () => <Wait state="load" reload={async () => {}} /> });
+const Intel = dynamic(() => import("@/components/intel/Intel").then((m) => m.Intel), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Ads = dynamic(() => import("./Ads").then((m) => m.Ads), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Help = dynamic(() => import("./Help").then((m) => m.Help), { loading: () => <Wait state="load" reload={async () => {}} /> }), SettingsTab = dynamic(() => import("./Settings").then((m) => m.SettingsTab), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Team = dynamic(() => import("./Team").then((m) => m.Team), { loading: () => <Wait state="load" reload={async () => {}} /> });
 
-export type Tab = "home" | "events" | "door" | "numbers" | "ads" | "money" | "team" | "account" | "help";
+export type Tab = "home" | "intel" | "events" | "door" | "numbers" | "ads" | "money" | "team" | "account" | "help";
 const TABS: { id: Tab; name: string; power: Power | null; d: string }[] = [
   { id: "home", name: "Home", power: null, d: "M3 11l9-8 9 8v10h-6v-6H9v6H3z" },
+  { id: "intel", name: "Intelligence", power: "insights", d: "M12 3a6 6 0 00-4 10.500V17h8v-3.500A6 6 0 0012 3zM9 21h6" },
   { id: "events", name: "Events", power: "events", d: "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4" },
   { id: "door", name: "Door", power: "door", d: "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8" },
   { id: "money", name: "Money", power: "money", d: "M6 4h12M6 9h12M9 4c6 0 6 8 0 8H6l8 8" },
@@ -39,7 +41,7 @@ export function OrganiserApp() {
   const [org, setOrg] = useState(""), [tab, setTab] = useState<Tab>("home"), [eventId, setEventId] = useState(""), [more, setMore] = useState(false), [name, setName] = useState("");
   const home = useData<Home>(org ? api(org) : API, undefined, 90_000), d = home.data, o = d?.organiser, reload = home.reload;
   const may = useCallback((p: Power | null) => !p || Boolean(o?.powers.includes(p)), [o]);
-  const tabs = TABS.filter((t) => may(t.power) && (t.id !== "home" || o?.role !== "DOOR"));
+  const tabs = TABS.filter((t) => may(t.power) && (t.id !== "home" || o?.role !== "DOOR") && (t.id !== "intel" || may("money")));
   const go = useCallback((t: Tab, id = "") => { setEventId(id); setMore(false); if (location.hash.slice(1) !== t) location.hash = t; else setTab(t); window.scrollTo(0, 0); }, []);
   useEffect(() => { try { setOrg(localStorage.getItem("nlz_org") ?? ""); } catch { /* private window */ } const read = () => { const h = location.hash.slice(1) as Tab; if (TABS.some((t) => t.id === h)) setTab(h); }; read(); addEventListener("hashchange", read); return () => removeEventListener("hashchange", read); }, []);
   useEffect(() => setReportOrg(o?.id ?? ""), [o?.id]);
@@ -73,7 +75,7 @@ export function OrganiserApp() {
         <header className="mb-4 flex items-start justify-between gap-3 lg:hidden"><Logo /><div className="max-w-[50%] text-right [&_p]:justify-end">{who}</div></header>
         <h1 className="mb-4 text-2xl font-extrabold tracking-tight sm:text-3xl">{TABS.find((t) => t.id === now)!.name}</h1>
         {d.answers ? <a href="/report" className="mb-4 flex min-h-12 items-center justify-between gap-3 rounded-2xl bg-[#e3ebff] px-4 font-bold text-[#173bb0]"><span>NIGHTLIFEZ answered your report</span><span aria-hidden>→</span></a> : null}
-        {now === "home" ? <HomeTab {...props} /> : now === "events" ? <Events {...props} openId={eventId} /> : now === "door" ? <Door {...props} openId={eventId} /> : now === "numbers" ? <Numbers {...props} openId={eventId} /> : now === "ads" ? <Ads {...props} openId={eventId} /> : now === "money" ? <MoneyTab {...props} /> : now === "team" ? <Team {...props} /> : now === "help" ? <Help {...props} /> : <SettingsTab key={o.id} {...props} />}
+        {now === "home" ? <HomeTab {...props} /> : now === "intel" ? <Intel url={api(o.id, "view=intel")} post={api(o.id)} may={o.role === "OWNER"} go={(t) => go(t as Tab)} /> : now === "events" ? <Events {...props} openId={eventId} /> : now === "door" ? <Door {...props} openId={eventId} /> : now === "numbers" ? <Numbers {...props} openId={eventId} /> : now === "ads" ? <Ads {...props} openId={eventId} /> : now === "money" ? <MoneyTab {...props} /> : now === "team" ? <Team {...props} /> : now === "help" ? <Help {...props} /> : <SettingsTab key={o.id} {...props} />}
       </main>
       <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e4e6f0] bg-white nlz-safe-bottom lg:hidden">
         {more ? <div className="grid grid-cols-2 gap-2 border-b border-[#eef0f5] p-3">{rest.map((t) => <button key={t.id} type="button" onClick={() => go(t.id)} className={`flex min-h-12 items-center gap-3 rounded-2xl border px-4 text-left font-bold ${now === t.id ? "border-[#1f4fe0] bg-[#f5f8ff]" : "border-[#e4e6f0]"}`}><Icon d={t.d} />{t.name}</button>)}<button type="button" onClick={() => { setMore(false); openReport(); }} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold">Report a problem</button><button type="button" onClick={() => void switchRole("guest")} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold">⇄ Switch to guest</button><button type="button" onClick={() => void out()} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold text-[#5e6473]">Log out</button></div> : null}

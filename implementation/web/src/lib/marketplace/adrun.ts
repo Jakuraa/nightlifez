@@ -15,7 +15,7 @@ export const AD_MIN = 300, AD_MAX = 25_000;
 export type AdStatus = "WAITING" | "CHECKING" | "HELD" | "STARTING" | "RUNNING" | "DONE" | "STOPPED" | "REFUSED";
 export interface AdRow { id: string; event: string; eventId: string; slug: string; paid: number; ads: number; payBy: string; status: AdStatus; note: string; spend: number; shown: number; reach: number; clicks: number; tickets: number; sales: number; starts: string; ends: string; text: string; city: string; km: number; organiser: string; orderCode: string | null; at: string; brief: AdBrief | null; photo: string; ageMin: number; ageMax: number; who: number; days: number }
 /** Meta stops the whole ad account for such words, and our own ads with it. These wait for the owner. */
-const RISKY = /\b(alcohol|liquor|beer|whisky|whiskey|vodka|rum|wine|cocktails?|shots|booze|unlimited drinks|free drinks|hookah|sheesha|vape|smoke|weed|sex|sexy|hot girls?|escort|nude|strip|hook ?up|dating|gamble|casino|betting|poker|cash prize|guaranteed)\b/i;
+export const RISKY = /\b(alcohol|liquor|beer|whisky|whiskey|vodka|rum|wine|cocktails?|shots|booze|unlimited drinks|free drinks|hookah|sheesha|vape|smoke|weed|sex|sexy|hot girls?|escort|nude|strip|hook ?up|dating|gamble|casino|betting|poker|cash prize|guaranteed)\b/i;
 const IST = (c: string) => `to_char(${c} AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI')`;
 const istNow = (ms = 0) => new Date(Date.now() + 330 * 6e4 + ms).toISOString().slice(0, 16);
 const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;

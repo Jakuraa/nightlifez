@@ -68,6 +68,7 @@ export async function GET(request: Request) {
       const [d, customers] = await Promise.all([getInsights(asPeriod(q.get("period")), host, Date.now(), { oid: x.orgId, slugs: new Set(mine.map((e) => e.slug)), links: await linkNames(x.orgId) }, readFilter(q), readCross(q)), customerSummary(x.orgId)]);
       return ok({ ...d, visitors: d.visitors.slice(0, 60).map((r) => ({ ...r, id: "", name: "" })), notes: [], customers });
     }
+    if (view === "intel") { const x = need(seat, "insights"); need(seat, "money"); await sync(); const { getView } = await import("@/lib/intel/engine"); return ok(await getView(x.orgId, q.get("fresh") === "1" && x.role === "OWNER")); }
     if (view === "sales") { const x = need(seat, "insights"), n = Number(q.get("days")); await sync(); return ok(await getSales(x.orgId, q.get("event") || null, [7, 30, 90].includes(n) ? n : 30)); }
     if (view === "accounts") { const x = need(seat, "money"), r = asRange(q.get("from"), q.get("to")); await sync(); return ok({ ...(await getAccounts(x.orgId, r.from, r.to)), costKinds: COSTS, incomeKinds: INCOMES }); }
     if (view === "settlement") { const x = need(seat, "money"), r = await getSettlement(x.orgId, q.get("id") ?? ""); return r ? ok(r) : fail("Settlement not found.", 404); }
@@ -141,6 +142,9 @@ export async function POST(request: Request) {
       // spending ticket money needs the owner; an ad paid by UPI is paid by whoever orders it
       case "ad": return ok(await orderAd(need(seat, b.payBy === "SALES" ? "owner" : "ads").orgId, b, actor));
       case "adStop": await stopAd(need(seat, "ads").orgId, String(b.id ?? ""), actor); return ok({ ok: true });
+      // what it may do with his ads and his money is the owner's choice alone
+      case "intelPlan": { const x = need(seat, "owner"), { savePlan, think } = await import("@/lib/intel/engine"); await savePlan(x.orgId, (b.plan ?? {}) as Record<string, unknown>, actor); await think(x.orgId); return ok({ ok: true }); }
+      case "intelMove": { const x = need(seat, "owner"), { answerMove } = await import("@/lib/intel/engine"); await answerMove(x.orgId, String(b.id ?? ""), String(b.what ?? ""), actor); return ok({ ok: true }); }
       case "askMoney": await syncPaidOrders().catch(() => 0); return ok(await askForMoney(need(seat, "owner").orgId, actor));
       case "terms": await (await db()).query("INSERT INTO organiser_terms (organization_id, version, agreed_by) VALUES ($1,$2,$3) ON CONFLICT (organization_id) DO UPDATE SET version = $2, agreed_by = $3, agreed_at = NOW()", [need(seat, "owner").orgId, TERMS_VERSION, actor.id]); return ok({ ok: true });
       case "member": await saveMember(need(seat, "owner").orgId, b, actor); return ok({ ok: true });

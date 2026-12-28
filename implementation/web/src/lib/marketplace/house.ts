@@ -23,7 +23,9 @@ export async function syncHouseCatalogue(): Promise<{ shown: number; removed: nu
   return tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext('market:house'))");
     await ensureHouseOrg(c);
-    const ids: string[] = [], rows = items.map((x) => row(x)).filter((r) => { if (ids.includes(r.id)) return false; ids.push(r.id); return true; });
+    // events the autopilot shows first, because more visitors book there
+    const front = new Set<string>(); try { for (const s of JSON.parse(String((await c.query("SELECT value FROM market_settings WHERE key = 'bi_front'")).rows[0]?.value ?? "[]")) as string[]) front.add(s); } catch { /* no list yet */ }
+    const ids: string[] = [], rows = items.map((x) => ({ ...row(x), big: Boolean(x.theme) || front.has(x.slug) })).filter((r) => { if (ids.includes(r.id)) return false; ids.push(r.id); return true; });
     const j = JSON.stringify(rows), R = "jsonb_to_recordset($1::jsonb) AS r(id TEXT, slug TEXT, title TEXT, cat TEXT, place TEXT, vname TEXT, city TEXT, starts TIMESTAMPTZ, ends TIMESTAMPTZ, label TEXT, art TEXT, about TEXT, price INT, stock INT, big BOOLEAN, vis TEXT, by TEXT)";
     await c.query(`INSERT INTO venues (slug, name, city_slug, address, headline, summary, open_status_label, timings_json, facilities_json, sections_json, organization_id, approval_status)
       SELECT 'n-' || id, vname, city, place, vname, place, '', '[]', '[]', '[]', $2, 'APPROVED' FROM ${R} ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, city_slug = EXCLUDED.city_slug, address = EXCLUDED.address, headline = EXCLUDED.headline, summary = EXCLUDED.summary`, [j, HOUSE_ORG_ID]);
