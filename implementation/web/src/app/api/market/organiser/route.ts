@@ -15,6 +15,7 @@ import { CHANNELS, customerSummary, getTags, linkNames, listSources, makeLink, p
 import { askForMoney, getStatement, organiserBalance, syncPaidOrders } from "@/lib/marketplace/orders";
 import { checkBrandName, db, saveContact, saveFile, saveUpi, submitVerification, type Actor } from "@/lib/marketplace/organisers";
 import { noteStep } from "@/lib/marketplace/leads";
+import { guardSave, unreadCount } from "@/lib/marketplace/reports";
 import { listTeam, markSeen, pickSeat, removeMember, saveMember, seatsOf, teamHistory, type Power, type Seat } from "@/lib/marketplace/team";
 import { createOrganization } from "@/lib/operationsStore";
 import { invalidatePublicCatalog } from "@/lib/publicCatalog";
@@ -34,6 +35,8 @@ const need = (seat: Seat | null, p: Power): Seat => { if (!seat) throw new Close
 
 const PAGES: Record<string, string> = { home: "Home", events: "Events", door: "Door", numbers: "Analytics", ads: "Ads and links", money: "Money", team: "Team", account: "Settings", help: "Help" };
 /** The names the owner reads. The door scanner is left out: it would fill the list on every event night. */
+/** What the listing guard reads: everything the public can see later. */
+const GUARDED = new Set(["start", "event", "settings", "code", "ad", "link"]);
 const DID: Record<string, string> = { start: "Create brand", verify: "Send details", contact: "Change contact", upi: "Change UPI ID", book: "Add own cost or income", event: "Save event", pause: "Pause or resume event", cancel: "Cancel event", guest: "Add guest", link: "Make tracking link", tags: "Save ad pixels", code: "Make discount code", ad: "Order an ad", askMoney: "Request money", terms: "Accept terms", member: "Add team member", settings: "Save settings", guests: "Paste guest list", asks: "Answer guest requests", photos: "Send photos", promoterPaid: "Pay promoter" };
 
 /** ?view=home (default) | door | insights | ads | money | team. Each view needs its own power. &org= for people who work for more than one organiser. */
@@ -49,15 +52,15 @@ export async function GET(request: Request) {
       if (!seat) return ok({ ...base, organiser: null });
       await sync();
       const pool = await db(), may = (p: Power) => seat.powers.includes(p);
-      const [v, events, money, settings] = await Promise.all([
+      const [v, events, money, settings, answers] = await Promise.all([
         pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, upi_shown, review_note, payouts_paused, COALESCE((SELECT t.version FROM organiser_terms t WHERE t.organization_id = organiser_verifications.organization_id), agreed_terms_version) AS terms FROM organiser_verifications WHERE organization_id = $1", [seat.orgId]),
-        listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null, getSettings(seat.orgId)
+        listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null, getSettings(seat.orgId), unreadCount(s.user.id)
       ]);
       const views = may("insights") ? await getEventViews(events.map((e) => e.slug), host).catch(() => ({} as Awaited<ReturnType<typeof getEventViews>>)) : {};
       const d = v.rows[0] ?? null, details = !d ? null : may("owner") ? d : { status: d.status, payouts_paused: d.payouts_paused };
       // The organiser sees his own ticket money. Our fee is between the buyer and us, and buyers' phone numbers stay with us.
       return ok({ ...base, organiser: { id: seat.orgId, name: seat.name, status: seat.status, role: seat.role, powers: seat.powers, details, ...(d && may("owner") && d.terms !== TERMS_VERSION ? { newTerms: true } : {}) },
-        events: events.map((e) => ({ ...e, money: may("money") || may("events") ? e.money : null, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), ...(money ? { money } : {}), settings });
+        events: events.map((e) => ({ ...e, money: may("money") || may("events") ? e.money : null, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), ...(money ? { money } : {}), settings, answers });
     }
     if (view === "door") { const x = need(seat, "door"); if (q.get("fresh") === "1") await sync(); return ok(await getDoor(x.orgId, q.get("event") ?? "")); }
     if (view === "insights") {
@@ -96,6 +99,8 @@ export async function POST(request: Request) {
     const b = (await request.json()) as Record<string, unknown>, event = String(b.eventId ?? "");
     if (b.action === "seen") { const t = PAGES[String(b.tab ?? "")]; if (t) await note("open", t); return ok({ ok: true }); }
     step.name = b.action === "event" && (b.event as { publish?: unknown } | undefined)?.publish ? "Publish event" : DID[String(b.action)] ?? "";
+    // nothing an organiser writes is saved before it was read by the guard; a direct offer of something forbidden stops here
+    if (GUARDED.has(String(b.action))) await guardSave({ orgId: seat?.orgId ?? null, org: seat?.name ?? String(b.name ?? "").slice(0, 60), userId: user, phone: s.user!.phone ?? null, what: DID[String(b.action)] ?? "New organiser", title: String((b.event as { title?: unknown } | undefined)?.title ?? b.name ?? ""), data: b });
     if (b.action === "start") {
       if (seats.some((x) => x.role === "OWNER")) return fail("You already have an organiser account.");
       const name = String(b.name ?? "").trim();

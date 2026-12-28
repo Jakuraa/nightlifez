@@ -1,3 +1,4 @@
+import { ReportButton } from "@/components/report/ReportButton";
 import type { City, PulseEvent } from "@nightlifez/shared";
 import { EVENT_CITY_NAMES } from "@/lib/cityNames";
 import { formatInr, getMinTierPrice } from "@nightlifez/shared";
@@ -80,6 +81,7 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
             {twins.length > 1 ? <nav aria-label="Your city" className="mt-3"><p className="text-sm font-bold">Your city</p><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{twins.map((t) => <a key={t.slug} href={`/events/${t.slug}`} aria-current={t.slug === item.slug ? "page" : undefined} className={`grid min-h-12 place-items-center rounded-xl border text-sm font-bold ${t.slug === item.slug ? "border-[#1f4fe0] bg-[#e3ebff] text-[#173bb0]" : "border-[#d5d8e6]"}`}>{t.city}</a>)}</div></nav> : null}
           </section> : null}
           {meet ? <>{asks}{about}</> : <>{about}{asks}</>}
+          <p className="px-1"><ReportButton ask={{ kind: "spam", event: event.slug, stage: event.title, title: "Report this event" }}>Is something wrong with this event? Report it</ReportButton></p>
         </div>
         <aside className="hidden lg:block"><div className="sticky top-32 space-y-4">{book}{org}</div></aside>
       </main>

@@ -1,5 +1,6 @@
 "use client";
 
+import { openReport, trouble } from "@/lib/trouble";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ShopItem, TicketType } from "@/lib/marketplace/bridge";
 import { chatKey, flush, source, track, visitor } from "@/lib/insights/track";
@@ -20,7 +21,7 @@ export function WhatsAppBooking({ item: first, plain, unlock, which = "Which tic
   const [name, setName] = useState(""), [age, setAge] = useState(""), [gender, setGender] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => { try { const m = JSON.parse(localStorage.getItem("nlz") || "{}") as { name?: string; age?: number; g?: string; tel?: string }; if (m.tel) setTel(m.tel); if (m.name) setName(m.name); if (m.age) setAge(String(m.age)); if (m.g) setGender(m.g); } catch { /* no saved details */ } setKnown(Boolean(chatKey())); }, []);
   const page = `/events/${item.slug}`, typed = useRef(new Set<string>());
-  const ask4 = (er: string, text: string) => { setErr(text); track("err", page, er); };
+  const ask4 = (er: string, text: string) => { setErr(text); trouble(`Booking form: ${text}`); track("err", page, er); };
   const nameBox = useRef<HTMLInputElement>(null);
   const reach = (f?: string) => { if (f && !typed.current.has(f)) { typed.current.add(f); track("field", page, f); } };
   const touch = (e: React.FocusEvent<HTMLFormElement>) => { reach((e.target as HTMLElement).dataset.f); };
@@ -84,7 +85,7 @@ export function WhatsAppBooking({ item: first, plain, unlock, which = "Which tic
           <label className="block text-sm font-bold">Age<input data-f="age" className={inputCls} value={age} maxLength={2} inputMode="numeric" onChange={(e) => { setAge(e.target.value); setErr(""); }} placeholder="21 or above" /></label>
           {known ? null : <label className="block text-sm font-bold">WhatsApp number<input data-f="number" className={inputCls} type="tel" inputMode="tel" autoComplete="tel-national" maxLength={18} value={tel} onChange={(e) => { setTel(e.target.value); setErr(""); }} placeholder="10-digit number" /><span className="mt-1 block text-xs font-medium text-[#5e6473]">{total ? "Your payment and pass come here." : "Your pass comes here."}</span></label>}
           {item.qs?.map((q) => q.o?.length ? <label key={q.id} className="block text-sm font-bold">{q.q}{q.must ? "" : " (optional)"}<select data-f="ans" className={inputCls} value={ans[q.id] ?? ""} onChange={(e) => { setAns({ ...ans, [q.id]: e.target.value }); setErr(""); }}><option value="">Choose</option>{q.o.map((o) => <option key={o}>{o}</option>)}</select></label> : <label key={q.id} className="block text-sm font-bold">{q.q}{q.must ? "" : " (optional)"}<input data-f="ans" className={inputCls} maxLength={120} value={ans[q.id] ?? ""} onChange={(e) => { setAns({ ...ans, [q.id]: e.target.value }); setErr(""); }} /></label>)}
-          {err ? <p role="alert" className="text-sm font-semibold text-[#c02636]">{err}</p> : null}
+          {err ? <div><p role="alert" className="text-sm font-semibold text-[#c02636]">{err}</p><button type="button" data-nt onClick={() => openReport({ kind: "confused", stage: `Booking form: ${err}`.slice(0, 150), event: first.slug })} className="min-h-11 text-sm font-bold text-[#1f4fe0] underline underline-offset-4">Stuck? Tell us</button></div> : null}
           <button disabled={busy} className="w-full rounded-full bg-[#157f45] px-5 py-3.5 font-bold text-white disabled:opacity-60">{busy ? "Please wait…" : total ? `Continue on WhatsApp · ${rs(total)}` : "Get my free pass on WhatsApp"}</button>
           <p className="text-center text-sm text-[#5e6473]">{ask || !total ? null : <b className="block text-[#0a7a43]">Full refund if the {item.nights ? "night doesn't run" : "event is cancelled"}</b>}{!total ? (known ? "Your pass comes straight into your WhatsApp chat." : "WhatsApp opens with your booking. Press Send, and your pass comes at once.") : known ? (ask ? "We confirm your place first, then the payment comes in your WhatsApp chat." : "The payment comes straight into your WhatsApp chat.") : <>WhatsApp opens with your booking. Press Send, then {ask ? "we confirm your place and send the payment" : "pay there by UPI"}.</>}{item.oid ? <span className="mt-1 block text-xs">By booking you accept our <a className="underline" href="/terms" target="_blank">terms</a> and the <a className="underline" href="/policies/refunds" target="_blank">refund policy</a>.</span> : null}</p>
         </form>)}

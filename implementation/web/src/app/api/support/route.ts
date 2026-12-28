@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { gate } from "@/lib/admin/access";
 import { hasPermission } from "@nightlifez/shared";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { createSupportCase, listSupportCases, updateSupportCase } from "@/lib/operationsStore";
@@ -39,9 +40,8 @@ export async function PATCH(request: Request) {
   if (!session.user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
-  if (!hasPermission(session.assignments, "platform:support:manage")) {
-    return NextResponse.json({ error: "Forbidden: support agent permission required." }, { status: 403 });
-  }
+  const g = await gate(request, { on: "settings", level: "w", or: "platform:support:manage" });
+  if ("response" in g) return g.response;
   try {
     const body = await request.json();
     if (!body?.id || typeof body.id !== "string") {

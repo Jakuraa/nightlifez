@@ -334,7 +334,7 @@ export async function getStatement(orgId: string | null, limit = 300): Promise<S
 }
 
 /** The owner's money page. */
-export async function getAdminMoney(actor: Actor) {
+export async function getAdminMoney(actor: Actor, papers = true) {
   const pool = await db();
   const [st, fee, orgs, credits, asks] = await Promise.all([
     getStatement(null),
@@ -347,7 +347,7 @@ export async function getAdminMoney(actor: Actor) {
     pool.query(`SELECT q.id, q.organization_id AS org, q.asked_inr AS amount, q.created_at AS at, (SELECT COALESCE(json_agg(json_build_object('code', o.code, 'buyer', o.buyer, 'total', o.total_inr)), '[]') FROM market_orders o WHERE o.organization_id = q.organization_id AND o.payout_id IS NULL AND o.refund_state = 'NONE' AND o.bank_matched_at IS NULL AND NOT o.is_test AND o.paid_at < q.before_at) AS waits FROM payout_requests q WHERE q.status = 'OPEN' ORDER BY q.created_at`)
   ]);
   const bank: Record<string, { holder: string; account: string; ifsc: string; upi: string }> = {};
-  for (const org of new Set(st.payouts.filter((p) => p.status === "READY").map((p) => p.organizationId))) {
+  if (papers) for (const org of new Set(st.payouts.filter((p) => p.status === "READY").map((p) => p.organizationId))) {
     if ((await pool.query("SELECT status FROM organiser_verifications WHERE organization_id = $1", [org])).rows[0]?.status !== "APPROVED") continue; // new, unchecked bank details are never shown for a payment
     const v = await openVerification(org, actor);
     if (v) bank[org] = { holder: v.bankHolder, account: v.bankAccount, ifsc: v.ifsc, upi: v.upiId ?? "" };

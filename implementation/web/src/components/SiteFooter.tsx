@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { COMPANY } from "@/lib/marketplace/config";
 
-const LINKS: [string, string][] = [["/how-it-works", "How it works"], ["/policies/support", "Help"], ["/policies/contact", "Contact"], ["/terms", "Terms for buyers"], ["/organiser-terms", "Terms for organisers"], ["/policies/refunds", "Refunds"], ["/privacy", "Privacy"], ["/data-deletion", "Delete my data"]];
+const LINKS: [string, string][] = [["/how-it-works", "How it works"], ["/policies/support", "Help"], ["/report", "Report a problem"], ["/policies/contact", "Contact"], ["/terms", "Terms for buyers"], ["/organiser-terms", "Terms for organisers"], ["/policies/refunds", "Refunds"], ["/privacy", "Privacy"], ["/data-deletion", "Delete my data"]];
 
 /** The same links as a list, for the Profile page on a phone. */
 export function RulesList() {

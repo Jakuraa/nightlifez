@@ -1,5 +1,6 @@
 "use client";
 
+import { openReport, setReportOrg } from "@/lib/trouble";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { Box, call, Field, Go, inputCls } from "@/components/market/ui";
@@ -41,6 +42,7 @@ export function OrganiserApp() {
   const tabs = TABS.filter((t) => may(t.power) && (t.id !== "home" || o?.role !== "DOOR"));
   const go = useCallback((t: Tab, id = "") => { setEventId(id); setMore(false); if (location.hash.slice(1) !== t) location.hash = t; else setTab(t); window.scrollTo(0, 0); }, []);
   useEffect(() => { try { setOrg(localStorage.getItem("nlz_org") ?? ""); } catch { /* private window */ } const read = () => { const h = location.hash.slice(1) as Tab; if (TABS.some((t) => t.id === h)) setTab(h); }; read(); addEventListener("hashchange", read); return () => removeEventListener("hashchange", read); }, []);
+  useEffect(() => setReportOrg(o?.id ?? ""), [o?.id]);
   // somebody who was taken out of a team must not stay stuck on that organiser
   useEffect(() => { if (org && d && !o) { setOrg(""); try { localStorage.removeItem("nlz_org"); } catch { /* private window */ } } }, [org, d, o]);
   const now = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id ?? "home";
@@ -65,15 +67,16 @@ export function OrganiserApp() {
       <aside className="sticky top-0 hidden h-screen flex-col border-r border-[#e4e6f0] bg-white p-4 lg:flex">
         <Logo /><div className="mt-6 border-y border-[#eef0f5] py-4">{who}</div>
         <nav aria-label="Pages" className="mt-3 space-y-1">{tabs.map((t) => <button key={t.id} type="button" aria-current={now === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left font-bold ${now === t.id ? "bg-[#e3ebff] text-[#173bb0]" : "text-[#4a5060] hover:bg-[#f6f7fb]"}`}><Icon d={t.d} />{t.name}</button>)}</nav>
-        <button type="button" onClick={() => void switchRole("guest")} className="mt-auto min-h-11 rounded-xl px-3 text-left font-bold text-[#4a5060] hover:bg-[#f6f7fb]">⇄ Switch to guest</button><button type="button" onClick={() => void out()} className="min-h-11 rounded-xl px-3 text-left font-bold text-[#5e6473] hover:bg-[#f6f7fb]">Log out</button>
+        <button type="button" onClick={() => openReport()} className="mt-auto min-h-11 rounded-xl px-3 text-left font-bold text-[#4a5060] hover:bg-[#f6f7fb]">Report a problem</button><button type="button" onClick={() => void switchRole("guest")} className=" min-h-11 rounded-xl px-3 text-left font-bold text-[#4a5060] hover:bg-[#f6f7fb]">⇄ Switch to guest</button><button type="button" onClick={() => void out()} className="min-h-11 rounded-xl px-3 text-left font-bold text-[#5e6473] hover:bg-[#f6f7fb]">Log out</button>
       </aside>
       <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-4 lg:px-8 lg:pb-16 lg:pt-8">
         <header className="mb-4 flex items-start justify-between gap-3 lg:hidden"><Logo /><div className="max-w-[50%] text-right [&_p]:justify-end">{who}</div></header>
         <h1 className="mb-4 text-2xl font-extrabold tracking-tight sm:text-3xl">{TABS.find((t) => t.id === now)!.name}</h1>
+        {d.answers ? <a href="/report" className="mb-4 flex min-h-12 items-center justify-between gap-3 rounded-2xl bg-[#e3ebff] px-4 font-bold text-[#173bb0]"><span>NIGHTLIFEZ answered your report</span><span aria-hidden>→</span></a> : null}
         {now === "home" ? <HomeTab {...props} /> : now === "events" ? <Events {...props} openId={eventId} /> : now === "door" ? <Door {...props} openId={eventId} /> : now === "numbers" ? <Numbers {...props} openId={eventId} /> : now === "ads" ? <Ads {...props} openId={eventId} /> : now === "money" ? <MoneyTab {...props} /> : now === "team" ? <Team {...props} /> : now === "help" ? <Help {...props} /> : <SettingsTab key={o.id} {...props} />}
       </main>
       <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e4e6f0] bg-white nlz-safe-bottom lg:hidden">
-        {more ? <div className="grid grid-cols-2 gap-2 border-b border-[#eef0f5] p-3">{rest.map((t) => <button key={t.id} type="button" onClick={() => go(t.id)} className={`flex min-h-12 items-center gap-3 rounded-2xl border px-4 text-left font-bold ${now === t.id ? "border-[#1f4fe0] bg-[#f5f8ff]" : "border-[#e4e6f0]"}`}><Icon d={t.d} />{t.name}</button>)}<button type="button" onClick={() => void switchRole("guest")} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold">⇄ Switch to guest</button><button type="button" onClick={() => void out()} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold text-[#5e6473]">Log out</button></div> : null}
+        {more ? <div className="grid grid-cols-2 gap-2 border-b border-[#eef0f5] p-3">{rest.map((t) => <button key={t.id} type="button" onClick={() => go(t.id)} className={`flex min-h-12 items-center gap-3 rounded-2xl border px-4 text-left font-bold ${now === t.id ? "border-[#1f4fe0] bg-[#f5f8ff]" : "border-[#e4e6f0]"}`}><Icon d={t.d} />{t.name}</button>)}<button type="button" onClick={() => { setMore(false); openReport(); }} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold">Report a problem</button><button type="button" onClick={() => void switchRole("guest")} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold">⇄ Switch to guest</button><button type="button" onClick={() => void out()} className="min-h-12 rounded-2xl border border-[#e4e6f0] px-4 text-left font-bold text-[#5e6473]">Log out</button></div> : null}
         <div className="grid grid-flow-col auto-cols-fr">{main4.map((t) => <button key={t.id} type="button" aria-current={now === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-xs font-bold ${now === t.id ? "text-[#173bb0]" : "text-[#5e6473]"}`}><Icon d={t.d} />{t.name}</button>)}
           <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-bold ${more || rest.some((t) => t.id === now) ? "text-[#173bb0]" : "text-[#5e6473]"}`}><svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2" /><circle cx="12" cy="12" r="2.2" /><circle cx="19" cy="12" r="2.2" /></svg>More</button></div>
       </nav>

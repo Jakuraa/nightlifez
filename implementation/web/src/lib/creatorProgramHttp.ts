@@ -11,6 +11,7 @@
  */
 import crypto from "node:crypto";
 import { CREATOR_ATTRIBUTION_WINDOW_DAYS } from "@nightlifez/shared";
+import { gate } from "./admin/access.ts";
 import { assertAuthorized } from "./auth.ts";
 import { getSessionFromRequest } from "./authStore.ts";
 import {
@@ -309,13 +310,11 @@ export async function handleOrganiserCreatorsPost(request: Request): Promise<Res
 // ---------------------------------------------------------------------------------------------
 
 export async function handleAdminCreatorsGet(request: Request): Promise<Response> {
-  const session = await getSessionFromRequest(request);
-  if (!session.user) return json(401, { error: "Authentication required." });
-  const auth = assertAuthorized(session, "platform:kpi:read");
-  if (!auth.ok) return auth.response;
-  if (!session.roles.includes("platform_super_admin")) return json(403, { error: "Super admin only." });
+  const g = await gate(request, { on: "settings" });
+  if ("response" in g) return g.response;
+  if (!g.access.boss && g.access.template === "role") return json(403, { error: "Super admin only." });
   try {
-    return json(200, await listAllCreatorsForAdmin({ id: session.user.id, email: session.user.email, role: "platform_super_admin" }));
+    return json(200, g.show(await listAllCreatorsForAdmin(g.actor)));
   } catch (err) {
     return errorResponse(err, "Could not load creators");
   }

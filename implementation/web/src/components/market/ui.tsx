@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { crash, openReport, trouble } from "@/lib/trouble";
 
 export const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 export const day = (s: string | null) => (s ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(s)) : "");
@@ -24,17 +25,21 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
     </label>
   );
 }
+/** false = this person may only look (read-only access of the admin page). The server refuses changes too. */
+export const CanChange = createContext(true);
+const boss = () => typeof location !== "undefined" && /^\/(admin|stats|share)/.test(location.pathname);
 /** A button that waits for its work and shows the answer in plain words. */
 export function Go({ children, run, quiet, disabled }: { children: ReactNode; run: () => Promise<string | void>; quiet?: boolean; disabled?: boolean }) {
-  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const can = useContext(CanChange), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   return (
     <div>
       <button
-        type="button" disabled={busy || disabled}
-        onClick={async () => { setBusy(true); setMsg(null); try { const t = await run(); setMsg(t ? { ok: true, t } : null); } catch (e) { setMsg({ ok: false, t: e instanceof Error ? e.message : "Please try again." }); } finally { setBusy(false); } }}
+        type="button" disabled={busy || disabled || !can} title={can ? undefined : "You can only look here"}
+        onClick={async () => { setBusy(true); setMsg(null); try { const t = await run(); setMsg(t ? { ok: true, t } : null); } catch (e) { const t = e instanceof Error ? e.message : "Please try again."; trouble(`${typeof children === "string" ? children : "Button"}: ${t}`); setMsg({ ok: false, t }); } finally { setBusy(false); } }}
         className={`min-h-12 w-full rounded-full px-5 font-bold disabled:opacity-50 ${quiet ? "border border-[#d5d8e6] bg-white text-[#111319]" : "nlz-rgb text-white"}`}
       >{busy ? "Please wait…" : children}</button>
       {msg ? <p role="status" className={`mt-2 text-sm font-semibold ${msg.ok ? "text-[#0a7a43]" : "text-[#c02636]"}`}>{msg.t}</p> : null}
+      {msg && !msg.ok && !boss() ? <button type="button" data-nt onClick={() => openReport({ kind: "confused", stage: `${typeof children === "string" ? children : "Button"}: ${msg.t}`.slice(0, 150) })} className="min-h-11 text-sm font-bold text-[#1f4fe0] underline underline-offset-4">Stuck? Tell us</button> : null}
     </div>
   );
 }
@@ -47,7 +52,7 @@ export function Num({ label, value, big }: { label: string; value: string; big?:
 export async function call<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, body instanceof FormData ? { method: "POST", body } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = (await r.json().catch(() => ({ error: "Please try again." }))) as T & { error?: string };
-  if (!r.ok) throw new Error(j.error ?? "Please try again.");
+  if (!r.ok) { const say = `${url.split("?")[0]} answered ${r.status}: ${j.error ?? ""}`; if (r.status >= 500) crash(say, "", true); else trouble(say); throw new Error(j.error ?? "Please try again."); }
   return j;
 }
 /** Phone photos are 4 to 10 MB: make them small before sending. */
@@ -64,6 +69,7 @@ export function LoginBox({ who }: { who: string }) {
     <Box title="Log in with WhatsApp" note={who}>
       <ol className="list-decimal space-y-1 pl-5 text-sm text-[#3b4050]"><li>Tap the button. WhatsApp opens with the word LOGIN.</li><li>Press Send.</li><li>Open the link we send you. It works for 10 minutes.</li></ol>
       <a href={LOGIN_LINK} className="mt-4 flex min-h-12 items-center justify-center rounded-full bg-[#1a9e55] px-5 font-bold text-white">Log in with WhatsApp</a>
+      <button type="button" data-nt onClick={() => openReport({ kind: "problem", stage: "Log in with WhatsApp" })} className="mt-2 min-h-11 text-sm font-bold text-[#1f4fe0] underline underline-offset-4">Login does not work? Tell us</button>
     </Box>
   );
 }

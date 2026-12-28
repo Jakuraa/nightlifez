@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { allow, failed, noStore } from "@/lib/admin/access";
+import { failed, gate, noStore } from "@/lib/admin/access";
 import { phoneShown } from "@/lib/admin/customers";
 import { recordAuditLog } from "@/lib/authStore";
 import { callBot, getShopBridge, type AnyOrder } from "@/lib/marketplace/bridge";
@@ -11,21 +11,23 @@ interface Setting { ai: boolean; off: string[]; portalHost: string }
 
 /** The WhatsApp assistant: is it on, what waits for the owner, how many messages, what went wrong. */
 export async function GET(request: Request) {
-  const a = await allow(request, "platform:users:manage", "platform:bookings:support"); if ("response" in a) return a.response;
+  const a = await gate(request, { on: ["whatsapp", "events"] }); if ("response" in a) return a.response;
   try {
     const [setting, health, req, days, log, orders, items] = await Promise.all([callBot<Setting>("__asks", "setting"), callBot<{ name?: string; quality?: string }>("__ads", "waHealth").catch(() => null), callBot<Requests>("__asks", "requests"), callBot<Record<string, Record<string, number>>>("__log", "ticks"), callBot<{ t: string; kind: string; data: unknown }[]>("__log", "readLog"), getShopBridge()?.orders() ?? [], getShopBridge()?.list() ?? []]);
     const by = new Map((orders as (AnyOrder & { when?: string; place?: string; ask?: boolean; age?: number | null })[]).map((o) => [o.code, o]));
     const bookings = Object.entries(req.wants).map(([last4, w]) => { const o = by.get(w.code); return o && o.ask ? { last4, code: o.code, event: o.name, when: o.when ?? "", place: o.place ?? "", qty: o.qty, total: o.total, buyer: o.buyer, age: o.age ?? null, gender: o.gender ?? "", phone: phoneShown(w.wa), at: new Date(o.at).toISOString() } : null; }).filter(Boolean);
     const areas = Object.values(Object.values(req.asks).reduce<Record<string, { key: string; area: string; date: string; people: number }>>((m, x) => { const k = `${x.key}|${x.date}`; (m[k] ??= { key: x.key, area: x.area, date: x.date, people: 0 }).people += x.qty; return m; }, {}));
-    return NextResponse.json({ setting, health: health?.quality ? { name: health.name ?? "", quality: health.quality } : null, bookings, areas, days: Object.entries(days).map(([day, n]) => ({ day, got: n.in ?? 0, sent: n.out ?? 0, followUps: n.follow_up ?? 0, failed: Object.entries(n).filter(([k]) => /error|failed|not_reached/i.test(k)).reduce((s, [, v]) => s + v, 0) })), problems: log.filter((l) => /error|failed|not_reached|no_token/i.test(l.kind)).slice(-20).reverse().map((l) => ({ at: l.t, kind: l.kind.replace(/_/g, " "), detail: JSON.stringify(l.data ?? "").replace(/\d{6,}/g, "…").slice(0, 160) })), events: items.filter((x) => !x.test).map((x) => ({ slug: x.slug, name: x.name, city: x.city ?? x.town ?? "Bengaluru", price: x.price, org: x.org ?? "" })) }, { headers: noStore });
+    const all = { setting, health: health?.quality ? { name: health.name ?? "", quality: health.quality } : null, bookings, areas, days: Object.entries(days).map(([day, n]) => ({ day, got: n.in ?? 0, sent: n.out ?? 0, followUps: n.follow_up ?? 0, failed: Object.entries(n).filter(([k]) => /error|failed|not_reached/i.test(k)).reduce((s, [, v]) => s + v, 0) })), problems: log.filter((l) => /error|failed|not_reached|no_token/i.test(l.kind)).slice(-20).reverse().map((l) => ({ at: l.t, kind: l.kind.replace(/_/g, " "), detail: JSON.stringify(l.data ?? "").replace(/\d{6,}/g, "…").slice(0, 160) })), events: items.filter((x) => !x.test).map((x) => ({ slug: x.slug, name: x.name, city: x.city ?? x.town ?? "Bengaluru", price: x.price, org: x.org ?? "" })) }, wa = Boolean(a.access.can.whatsapp);
+    return NextResponse.json(a.show(wa ? all : { ...all, health: null, bookings: [], areas: [], days: [], problems: [] }), { headers: noStore });
   } catch (e) { console.error("[control]", e); return failed("WhatsApp could not be read. Please try again.", 503); }
 }
 
 export async function POST(request: Request) {
-  const a = await allow(request, "platform:users:manage", "platform:bookings:support", "platform:events:moderate"); if ("response" in a) return a.response;
+  const b = (await request.json().catch(() => ({}))) as Record<string, string>, act = b?.action;
+  const a = await gate(request, act === "sell" ? { on: "events", level: "w" } : act === "say" || act === "quiet" ? { on: ["customers", "whatsapp"], level: "w", phones: true } : { on: "whatsapp", level: "w" }); if ("response" in a) return a.response;
   const note = (action: string, targetType: string, targetId: string, afterJson?: Record<string, unknown>) => recordAuditLog({ actorUserId: a.actor.id, actorEmail: a.actor.email, actorRole: a.actor.role, action, targetType, targetId, ...(afterJson ? { afterJson } : {}) });
   try {
-    const b = (await request.json()) as Record<string, string>, last = (s: string) => s.slice(-4);
+    const last = (s: string) => s.slice(-4);
     switch (b.action) {
       case "ai": { const r = await callBot<Setting>("__asks", "setting", "ai", b.on === "yes"); await note(b.on === "yes" ? "AI_ON" : "AI_OFF", "whatsapp", "assistant"); return NextResponse.json(r, { headers: noStore }); }
       case "sell": {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { recordAuditLog } from "@/lib/authStore";
-import { allow, failed, noStore, viewer } from "@/lib/admin/access";
+import { failed, gate, noStore, viewer } from "@/lib/admin/access";
 import { COST_KINDS, getResults, type Cost } from "@/lib/admin/results";
 import { asPeriod } from "@/lib/insights/service";
 import { callBot } from "@/lib/marketplace/bridge";
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
 }
 /** The owner types in a cost, ends a monthly one, or takes one away. */
 export async function POST(request: Request) {
-  const a = await allow(request, "platform:settlements:operate", "platform:roles:manage"); if ("response" in a) return a.response;
+  const a = await gate(request, { on: "results", level: "w" }); if ("response" in a) return a.response;
   try {
     const b = (await request.json()) as Record<string, string>, note = (action: string, id: string, afterJson?: Record<string, unknown>) => recordAuditLog({ actorUserId: a.actor.id, actorEmail: a.actor.email, actorRole: a.actor.role, action, targetType: "cost", targetId: id, ...(afterJson ? { afterJson } : {}) });
     if (b.action === "add") {

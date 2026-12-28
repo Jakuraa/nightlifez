@@ -47,7 +47,7 @@ function ChatPanel({ c, orders, close, reload }: { c: Customer; orders: OrderRow
     </Panel>
   );
 }
-export function Customers({ p, reload }: { p: People; reload: Reload }) {
+export function Customers({ p, reload, chats }: { p: People; reload: Reload; /** may this person see phone numbers and chats? */ chats: boolean }) {
   const [stage, setStage] = useState<"all" | Customer["stage"]>("all"), [at, setAt] = useState<Customer | null>(null), c = p.customers, count = (s: Customer["stage"]) => c.filter((x) => x.stage === s).length;
   const flt = useFilters(stage === "all" ? c : c.filter((x) => x.stage === stage), CUSTOMER_DEFS, "customers");
   const names = ["Paid", "Payment sent", "Filled the form", "Chatting", "Quiet"] as const;
@@ -57,7 +57,7 @@ export function Customers({ p, reload }: { p: People; reload: Reload }) {
       <Card title="Customers" note="Everyone who wrote to us or filled the booking form.">
         <div className="mb-3">{flt.bar}</div>
         <div className="mb-3"><Pick label="Stage" value={stage} set={setStage} items={[["all", `All ${c.length}`], ...names.map((n) => [n, `${n} ${count(n)}`] as const)]} /></div>
-        <List key={stage + flt.key} rows={flt.list} id={(x) => x.id} step={12} open={setAt} search={(x) => `${x.name} ${x.phone} ${x.id} ${x.city} ${x.last} ${x.from}`} empty="Nobody in this group." cols={[{ name: "Customer", main: true, get: (x) => <>{x.name}<span className={`block text-xs font-medium ${ink}`}>{x.phone}</span></> }, { name: "Stage", left: true, get: (x) => <Chip tone={STAGE[x.stage]}>{x.stage}</Chip> }, { name: "Last message", left: true, get: (x) => <span className="line-clamp-2">{x.last || x.note || "–"}</span> }, { name: "City", get: (x) => x.city || "–" }, { name: "Orders", get: (x) => num(x.orders), sort: (x) => x.orders }, { name: "Spent", get: (x) => rs(x.spent), sort: (x) => x.spent, big: true }, { name: "Last seen", get: (x) => day(x.lastAt), sort: (x) => x.lastAt }]} />
+        <List key={stage + flt.key} rows={flt.list} id={(x) => x.id} step={12} open={chats ? setAt : undefined} search={(x) => `${x.name} ${x.phone} ${x.id} ${x.city} ${x.last} ${x.from}`} empty="Nobody in this group." cols={[{ name: "Customer", main: true, get: (x) => <>{x.name}<span className={`block text-xs font-medium ${ink}`}>{x.phone}</span></> }, { name: "Stage", left: true, get: (x) => <Chip tone={STAGE[x.stage]}>{x.stage}</Chip> }, { name: "Last message", left: true, get: (x) => <span className="line-clamp-2">{x.last || x.note || "–"}</span> }, { name: "City", get: (x) => x.city || "–" }, { name: "Orders", get: (x) => num(x.orders), sort: (x) => x.orders }, { name: "Spent", get: (x) => rs(x.spent), sort: (x) => x.spent, big: true }, { name: "Last seen", get: (x) => day(x.lastAt), sort: (x) => x.lastAt }]} />
       </Card>
       {at ? <ChatPanel c={at} orders={p.orders} close={() => setAt(null)} reload={reload} /> : null}
     </div>

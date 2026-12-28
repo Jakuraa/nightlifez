@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { invalidatePublicCatalog } from "@/lib/publicCatalog";
 import { z } from "zod";
-import { assertAuthorized } from "@/lib/auth";
-import { getSessionFromRequest, recordAuditLog } from "@/lib/authStore";
+import { gate } from "@/lib/admin/access";
+import { recordAuditLog } from "@/lib/authStore";
 import { ensureSchemaBootstrapped } from "@/lib/bootstrapDb";
 import { getPool } from "@/lib/db";
 import { getMemoryStore } from "@/lib/memoryStore";
@@ -23,9 +23,8 @@ const citySchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const session = await getSessionFromRequest(request);
-  const auth = assertAuthorized(session, "platform:kpi:read");
-  if (!auth.ok) return auth.response;
+  const g = await gate(request, { on: "settings", or: "platform:kpi:read" });
+  if ("response" in g) return g.response;
   const { searchParams } = new URL(request.url);
   const directory = await listLocationDirectory({
     q: searchParams.get("q") ?? undefined,
@@ -36,9 +35,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const session = await getSessionFromRequest(request);
-  const auth = assertAuthorized(session, "platform:masterdata:manage");
-  if (!auth.ok) return auth.response;
+  const g = await gate(request, { on: "settings", level: "w", or: "platform:masterdata:manage" });
+  if ("response" in g) return g.response;
 
   try {
     const city = citySchema.parse(await request.json());
@@ -104,9 +102,9 @@ export async function POST(request: Request) {
     }
 
     await recordAuditLog({
-      actorUserId: session.user!.id,
-      actorEmail: session.user!.email,
-      actorRole: session.roles[0] ?? "platform_operations",
+      actorUserId: g.actor.id,
+      actorEmail: g.actor.email,
+      actorRole: g.actor.role,
       action: "MASTER_CITY_UPSERT",
       targetType: "city",
       targetId: record.slug,

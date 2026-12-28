@@ -1,9 +1,11 @@
 import { z } from "zod";
 import type { AuthSessionView } from "@nightlifez/shared";
 import { EVENT_CITY_NAMES } from "../cityNames.ts";
+import { accessOf } from "../admin/people.ts";
 import { getShopBridge } from "./bridge.ts";
 import { HOUSE_ORG_ID } from "./config.ts";
 import { readExtras } from "./events.ts";
+import { unreadCount } from "./reports.ts";
 import { syncPaidOrders } from "./orders.ts";
 import { db } from "./organisers.ts";
 import { seatsOf } from "./team.ts";
@@ -12,7 +14,7 @@ import { seatsOf } from "./team.ts";
 export type Slot = "today" | "coming" | "past" | "off";
 export interface MyTicket { code: string; slot: Slot; event: string; when: string; /** Indian time, for the calendar */ starts: string; ends: string; place: string; address: string; photo: string; slug: string; kind: string; type: string; qty: number; people: number; total: number; due: number; name: string; paidAt: string; inside: number; until: string; pickup: string; message: string; refund: "" | "DUE" | "DONE"; by: string; bySlug: string; phone: string; map: string; photos: string; house: boolean }
 export interface MyProfile { name: string; gender: "" | "Man" | "Woman" | "Other"; age: number | null; city: string; phone: string; since: string }
-export interface Me { profile: MyProfile; tickets: MyTicket[]; /** started but not paid */ open: { code: string; event: string; total: number; at: string }[]; asks: { event: string; slug: string; when: string; status: "WAITING" | "YES" | "NO"; code: string }[]; seats: { orgId: string; name: string; role: string }[]; admin: boolean }
+export interface Me { profile: MyProfile; tickets: MyTicket[]; /** started but not paid */ open: { code: string; event: string; total: number; at: string }[]; asks: { event: string; slug: string; when: string; status: "WAITING" | "YES" | "NO"; code: string }[]; /** reports of this person with a new answer */ answers: number; seats: { orgId: string; name: string; role: string }[]; admin: boolean }
 
 const IST = 330 * 6e4, dayOf = (t: number) => new Date(t + IST).toISOString().slice(0, 10), at = (c: string) => `to_char(${c} AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI')`;
 export const digitsOf = (phone: string | null | undefined) => String(phone ?? "").replace(/\D/g, "");
@@ -51,7 +53,7 @@ export async function getMe(s: AuthSessionView): Promise<Me> {
     profile: { name: String(p.name || last?.buyer || (full === "NIGHTLIFEZ Member" ? "" : full)), gender: (p.gender || last?.gender || "") as MyProfile["gender"], age: born ? new Date().getFullYear() - born : last?.age ?? null, city: String(p.city || p.preferred_city_slug || "bengaluru"), phone: s.user!.phone!, since: new Date(p.created_at ?? Date.now()).toISOString() },
     tickets, open: live.filter((o) => o.wa === wa && o.status !== "paid" && !o.test && !o.kind && Date.now() - o.at < 2 * 864e5).slice(0, 5).map((o) => ({ code: o.code, event: o.name, total: o.total, at: new Date(o.at).toISOString() })),
     asks: asks.rows.filter((r) => !r.used).map((r) => ({ event: String(r.title), slug: String(r.slug), when: String(r.date_label), status: r.status, code: r.status === "YES" ? String(r.code ?? "") : "" })),
-    seats: seats.map(({ orgId, name, role }) => ({ orgId, name, role })), admin: s.roles.includes("platform_super_admin")
+    seats: seats.map(({ orgId, name, role }) => ({ orgId, name, role })), admin: Boolean(await accessOf(s)), answers: await unreadCount(s.user!.id)
   };
 }
 const schema = z.object({

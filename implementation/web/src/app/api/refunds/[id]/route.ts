@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { gate } from "@/lib/admin/access";
 import { hasPermission } from "@nightlifez/shared";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { decideRefundRequest, listRefundRequests } from "@/lib/repository";
@@ -22,7 +23,7 @@ export async function PATCH(
   const allowedOrg = hasPermission(session.assignments, "org:refunds:decide", {
     organizationId: target.organizationId
   });
-  if (!allowedPlatform && !allowedOrg) {
+  if (!allowedPlatform && !allowedOrg && "response" in (await gate(request, { boss: true }))) {
     return NextResponse.json({ error: "Forbidden: insufficient refund decision permissions." }, { status: 403 });
   }
 

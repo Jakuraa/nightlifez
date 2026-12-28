@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { track } from "@/lib/insights/track";
+import { openReport } from "@/lib/trouble";
 import { call, Field, inputCls } from "@/components/market/ui";
 
 export const ORGANISER_LOGIN = "https://wa.me/919360403302?text=LOGIN%20ORGANISER";
@@ -32,7 +33,7 @@ export function Login({ next = "/organiser/sell", guest }: { next?: string; /** 
           <button type="submit" disabled={busy || code.length !== 6} className={`${btn} nlz-rgb text-white`}>{busy ? "Please wait…" : "Log in"}</button>
           <button type="button" disabled={busy || wait > 0} onClick={() => void send()} className="min-h-11 w-full text-sm font-bold text-[#1f4fe0] disabled:text-[#5e6473]">{wait ? `New code in ${wait} seconds` : "Send a new code"}</button>
         </form>)}
-      {err ? <p role="alert" className="mt-3 text-sm font-semibold text-[#c02636]">{err}</p> : null}
+      {err ? <><p role="alert" className="mt-3 text-sm font-semibold text-[#c02636]">{err}</p><button type="button" data-nt onClick={() => openReport({ kind: "problem", stage: `Log in: ${err}`.slice(0, 150) })} className="min-h-11 text-sm font-bold text-[#1f4fe0] underline underline-offset-4">Stuck? Tell us</button></> : null}
       <div className="mt-4 border-t border-[#eef0f5] pt-4"><p className="mb-2 text-center text-sm text-[#5e6473]">{step === "code" ? "No code? Get a login link instead." : "Or open WhatsApp and press Send"}</p><a href={guest ? GUEST_LOGIN : ORGANISER_LOGIN} className="flex min-h-12 items-center justify-center rounded-full border-2 border-[#147a41] px-5 font-bold text-[#147a41]">Continue with WhatsApp</a></div>
       <p className="mt-3 text-center text-xs text-[#5e6473]">By logging in you agree to our <a className="underline" href={guest ? "/terms" : "https://nightlifez.com/organiser-terms"}>terms</a> and <a className="underline" href="https://nightlifez.com/privacy">privacy policy</a>.</p>
     </div>

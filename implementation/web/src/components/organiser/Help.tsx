@@ -1,5 +1,6 @@
 "use client";
 
+import { openReport } from "@/lib/trouble";
 import { useState } from "react";
 import { inputCls } from "@/components/market/ui";
 import { Card } from "@/components/admin/parts";
@@ -65,7 +66,7 @@ export function Help({ o, go }: TabProps) {
     <div className="space-y-4">
       <input type="search" aria-label="Search the help" className={`${inputCls} !mt-0`} placeholder="Search, for example: refund" value={q} onChange={(e) => setQ(e.target.value)} />
       {groups.map((g) => <Card key={g.group} title={g.group}><div className="divide-y divide-[#eef0f5]">{g.items.map((i) => { const p = i.go ? may(i.go[0]) : undefined; return <details key={i.q} className="group" open={w.length > 0 && groups.reduce((a, x) => a + x.items.length, 0) < 4}><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-2 font-bold [&::-webkit-details-marker]:hidden">{i.q}<span aria-hidden className="shrink-0 text-xl text-[#1f4fe0] transition-transform group-open:rotate-45">+</span></summary><div className="pb-4 text-[#3b4050]"><p className="max-w-prose">{i.a}</p>{i.go && (!p || o.powers.includes(p)) ? <button type="button" className="mt-2 min-h-11 font-bold text-[#1f4fe0]" onClick={() => go(i.go![0])}>{i.go[1]} ›</button> : null}</div></details>; })}</div></Card>)}
-      <Card title={groups.length ? "Still stuck?" : "No answer found"}><p className="text-[#5e6473]">Write to us on WhatsApp. Tell us the event name and what happened.</p><a href={WA} target="_blank" rel="noopener" className="mt-3 inline-flex min-h-12 items-center rounded-full bg-[#147a41] px-6 font-bold text-white">Write on WhatsApp</a></Card>
+      <Card title={groups.length ? "Still stuck?" : "No answer found"}><p className="text-[#5e6473]">Send a report from here. We see the page and the last error by ourselves, and you get the answer under My reports.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => openReport()} className="min-h-12 rounded-full nlz-rgb px-6 font-bold text-white">Report a problem</button><a href="/report" className="inline-flex min-h-12 items-center rounded-full border border-[#d5d8e6] px-6 font-bold">My reports</a><a href={WA} target="_blank" rel="noopener" className="inline-flex min-h-12 items-center rounded-full bg-[#147a41] px-6 font-bold text-white">Write on WhatsApp</a></div></Card>
     </div>
   );
 }

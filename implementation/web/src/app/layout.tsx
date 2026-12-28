@@ -3,6 +3,7 @@ import "./globals.css";
 import { DemoModeBanner } from "@/components/DemoModeBanner";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { PwaRuntime } from "@/components/PwaRuntime";
+import { ReportHost } from "@/components/report/ReportHost";
 import { VisitTracker } from "@/components/VisitTracker";
 import { SiteFooter } from "@/components/SiteFooter";
 import { isDemoMode } from "@/lib/runtimeEnv";
@@ -56,6 +57,7 @@ export default function RootLayout({
         <MobileBottomNav />
         <PwaRuntime />
         <VisitTracker />
+        <ReportHost />
       </body>
     </html>
   );

@@ -332,4 +332,68 @@ CREATE TABLE IF NOT EXISTS guest_profiles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_market_orders_phone ON market_orders (phone, paid_at DESC);
+CREATE TABLE IF NOT EXISTS admin_access (
+  id TEXT PRIMARY KEY,
+  phone TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  template TEXT NOT NULL,
+  grants_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  papers BOOLEAN NOT NULL DEFAULT FALSE,
+  phones BOOLEAN NOT NULL DEFAULT FALSE,
+  until_at TIMESTAMPTZ,
+  off BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  level TEXT NOT NULL DEFAULT 'normal' CHECK (level IN ('low','normal','high')),
+  who TEXT NOT NULL,
+  user_id TEXT,
+  organization_id TEXT,
+  event_slug TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  page TEXT NOT NULL DEFAULT '',
+  stage TEXT NOT NULL DEFAULT '',
+  device TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  detail_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  shot BYTEA,
+  status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','WORKING','DONE')),
+  times INTEGER NOT NULL DEFAULT 1,
+  group_key TEXT,
+  secret TEXT NOT NULL DEFAULT '',
+  unread BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  done_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports (status, last_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reports_user ON reports (user_id, last_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_group ON reports (group_key) WHERE group_key IS NOT NULL AND status <> 'DONE';
+CREATE TABLE IF NOT EXISTS report_notes (
+  id TEXT PRIMARY KEY,
+  report_id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  by_team BOOLEAN NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  inside BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_report_notes ON report_notes (report_id, created_at);
+CREATE TABLE IF NOT EXISTS push_subs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('TEAM','USER')),
+  endpoint TEXT NOT NULL UNIQUE,
+  device TEXT NOT NULL DEFAULT '',
+  fails INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_ok_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_push_subs ON push_subs (kind, user_id);
 `;

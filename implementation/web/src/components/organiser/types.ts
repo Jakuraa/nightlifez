@@ -16,7 +16,7 @@ export interface Money {
   payouts: { id: string; amount: number; deductions: number; other: number; orders: number; status: string; reference: string | null; createdAt: string; paidAt: string | null }[];
 }
 export interface Organiser { id: string; name: string; status: string; role: TeamRole; powers: Power[]; details: Details | null; newTerms?: boolean }
-export interface Home { phone: string | null; categories: { id: string; label: string; group: string }[]; cities: { id: string; label: string }[]; channels: string[]; seats: { orgId: string; name: string; role: TeamRole }[]; organiser: Organiser | null; events?: Ev[]; money?: Money; settings?: Settings & { slug: string } }
+export interface Home { phone: string | null; categories: { id: string; label: string; group: string }[]; cities: { id: string; label: string }[]; channels: string[]; seats: { orgId: string; name: string; role: TeamRole }[]; organiser: Organiser | null; /** new answers to his reports */ answers?: number; events?: Ev[]; money?: Money; settings?: Settings & { slug: string } }
 export interface AdsData { sources: SourceRow[]; tags: Tags; ads: Omit<AdRow, "organiser">[]; fromSales: number }
 export interface TeamData { team: { id: string; name: string; phone: string; role: TeamRole; addedAt: string; lastSeen: string | null }[]; history: { at: string; who: string; what: string }[] }
 export type Numbers = Insights & { customers: { buyers: number; back: number; each: number; groups: { name: string; people: number }[]; came: number; sold: number } };

@@ -1,4 +1,4 @@
-const CACHE_NAME = "nightlifez-shell-v1";
+const CACHE_NAME = "nightlifez-shell-v2";
 const STATIC_ASSETS = [
   "/offline",
   "/manifest.webmanifest",
@@ -17,6 +17,7 @@ const PRIVATE_PREFIXES = [
   "/venue-portal",
   "/staff",
   "/admin",
+  "/report",
   "/exclusive-access"
 ];
 
@@ -74,4 +75,29 @@ self.addEventListener("fetch", (event) => {
       fetch(req).catch(() => caches.match("/offline").then((r) => r || Response.error()))
     );
   }
+});
+
+// A knock from our server. The text is not inside: the phone asks for it, so Google and Apple never see it.
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    fetch("/api/market/push?news=1", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((j) => {
+        const n = (j && j.news) || { title: "NIGHTLIFEZ", body: "There is something new for you.", url: "/", tag: "news" };
+        return self.registration.showNotification(n.title, { body: n.body, tag: n.tag, renotify: true, icon: "/icons/icon-192x192.png", badge: "/icons/icon-192x192.png", data: { url: n.url } });
+      })
+  );
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => {
+      const open = all.find((c) => new URL(c.url).pathname === url.pathname);
+      if (open) return open.focus().then((c) => (c && "navigate" in c ? c.navigate(url.href) : undefined)).catch(() => undefined);
+      return self.clients.openWindow(url.href);
+    })
+  );
 });
