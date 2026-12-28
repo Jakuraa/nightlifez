@@ -62,8 +62,8 @@ export async function tidyPastEvents(): Promise<{ history: number; photos: numbe
     const photos = await c.query(`DELETE FROM media_files m WHERE m.kind = 'EVENT' AND ${kept} AND EXISTS (SELECT 1 FROM events e WHERE ${over} AND e.organization_id = m.organization_id AND (e.artwork_url LIKE '%' || m.id OR e.extra_json->'gallery' ? m.id))
       AND NOT EXISTS (SELECT 1 FROM events e WHERE e.organization_id = m.organization_id AND NOT (${over}) AND (e.artwork_url LIKE '%' || m.id OR e.extra_json->'gallery' ? m.id)) RETURNING m.id`, [HOUSE_ORG_ID]);
     if (photos.rowCount) await c.query("UPDATE events e SET artwork_url = NULL, extra_json = CASE WHEN e.extra_json ? 'gallery' THEN jsonb_set(e.extra_json, '{gallery}', '[]') ELSE e.extra_json END WHERE EXISTS (SELECT 1 FROM unnest($1::text[]) g WHERE e.artwork_url LIKE '%' || g OR e.extra_json->'gallery' ? g)", [photos.rows.map((r) => r.id)]);
-    // uploaded, but never used anywhere
-    const loose = await c.query(`DELETE FROM media_files m WHERE m.kind = 'EVENT' AND m.created_at < NOW() - INTERVAL '3 days' AND ${kept} AND NOT EXISTS (SELECT 1 FROM events e WHERE e.organization_id = m.organization_id AND (e.artwork_url LIKE '%' || m.id OR e.extra_json->'gallery' ? m.id))`);
+    // uploaded, but never used anywhere. A half-typed event is kept on the phone for 7 days, so its photo waits longer than that
+    const loose = await c.query(`DELETE FROM media_files m WHERE m.kind = 'EVENT' AND m.created_at < NOW() - INTERVAL '8 days' AND ${kept} AND NOT EXISTS (SELECT 1 FROM events e WHERE e.organization_id = m.organization_id AND (e.artwork_url LIKE '%' || m.id OR e.extra_json->'gallery' ? m.id))`);
     return { history: gone.rowCount ?? 0, photos: (photos.rowCount ?? 0) + (loose.rowCount ?? 0) };
   });
 }
