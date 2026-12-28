@@ -5,7 +5,9 @@ import { mainOwner } from "../admin/people.ts";
 import { callBot, getOwnerNotes } from "./bridge.ts";
 import { checkText, refusal, textsIn, TOPIC, type GuardResult } from "./guard.ts";
 import { db, type Actor } from "./organisers.ts";
+import { ring } from "./bell.ts";
 import { pushTo } from "./push.ts";
+import { HOUSE_ORG_ID } from "./config.ts";
 import { pickSeat, seatsOf } from "./team.ts";
 
 /** Everything people tell us, and everything the system notices by itself, in one list. */
@@ -21,14 +23,9 @@ export const scrub = (s: string) => s.replace(/([?&#](?:t|token|key|code|secret|
 function sniff(b: Buffer): boolean { return (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) || b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) || (b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP"); }
 export const shotType = (b: Buffer) => (b[0] === 0xff ? "image/jpeg" : b[0] === 0x89 ? "image/png" : "image/webp");
 
-/** The people who work on reports: super admins and everybody with the reports page. */
-async function team(): Promise<string[]> {
-  const r = await (await db()).query("SELECT user_id AS id FROM role_assignments WHERE role = 'platform_super_admin' UNION SELECT u.id FROM admin_access a JOIN users u ON u.phone = a.phone AND u.phone_verified_at IS NOT NULL WHERE NOT a.off AND (a.until_at IS NULL OR a.until_at > NOW()) AND (a.template = 'full' OR a.grants_json ? 'reports')");
-  return r.rows.map((x) => String(x.id));
-}
 /** Knocks on the team's phones, and writes to the owner on WhatsApp when his 24 hours are open. */
 async function tell(text: string): Promise<void> {
-  await pushTo("TEAM", await team());
+  const [first = "", ...more] = text.split("\n"); await ring(HOUSE_ORG_ID, "report", first, more.join(" "), "/admin#reports");
   try { const id = await mainOwner(), phone = id ? (await (await db()).query("SELECT phone FROM users WHERE id = $1", [id])).rows[0]?.phone : null; if (phone) await Promise.race([callBot(String(phone).replace(/\D/g, ""), "notice", text.slice(0, 600), { label: "Open reports", url: "https://admin.nightlifez.com/admin#reports" }), new Promise((ok) => setTimeout(ok, 4000))]); }
   catch (e) { console.warn("[report notice]", e instanceof Error ? e.message : e); }
 }
@@ -66,7 +63,7 @@ export async function importNotes(): Promise<number> {
   const pool = await db(), seen = Number((await pool.query("SELECT value FROM market_settings WHERE key = 'notes_seen'")).rows[0]?.value ?? 0), fresh = (await getOwnerNotes()).filter((n) => n.t > seen && /^⚠️/.test(n.x)).sort((a, b) => a.t - b.t); if (!fresh.length) return 0; let made = 0;
   for (const n of fresh.slice(0, 40)) made += (await pool.query("INSERT INTO reports (id, kind, level, who, stage, body, group_key, created_at, last_at) VALUES ($1,'problem','normal','guest','Told the WhatsApp assistant',$2,$3,$4,$4) ON CONFLICT (group_key) WHERE group_key IS NOT NULL AND status <> 'DONE' DO NOTHING", [newId(), scrub(cut(n.x.replace(/^⚠️\s*/, ""), 700)), `wa:${n.t}`, new Date(n.t)])).rowCount ?? 0;
   await pool.query("INSERT INTO market_settings (key, value) VALUES ('notes_seen', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [String(fresh.slice(0, 40).at(-1)!.t)]);
-  if (made) await pushTo("TEAM", await team()); return made;
+  if (made) await ring(HOUSE_ORG_ID, "report", `${made} new ${made === 1 ? "problem" : "problems"} from WhatsApp`, "", "/admin#reports"); return made;
 }
 
 /** Checks what an organiser is about to save. A direct offer of something forbidden is refused; every try reaches the team. */

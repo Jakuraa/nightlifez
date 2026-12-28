@@ -6,7 +6,7 @@ import { getShopBridge } from "./bridge.ts";
 import { HOUSE_ORG_ID } from "./config.ts";
 import { readExtras } from "./events.ts";
 import { unreadCount } from "./reports.ts";
-import { syncPaidOrders } from "./orders.ts";
+import { syncSoon } from "./orders.ts";
 import { db } from "./organisers.ts";
 import { seatsOf } from "./team.ts";
 
@@ -14,7 +14,7 @@ import { seatsOf } from "./team.ts";
 export type Slot = "today" | "coming" | "past" | "off";
 export interface MyTicket { code: string; slot: Slot; event: string; when: string; /** Indian time, for the calendar */ starts: string; ends: string; place: string; address: string; photo: string; slug: string; kind: string; type: string; qty: number; people: number; total: number; due: number; name: string; paidAt: string; inside: number; until: string; pickup: string; message: string; refund: "" | "DUE" | "DONE"; by: string; bySlug: string; phone: string; map: string; photos: string; house: boolean }
 export interface MyProfile { name: string; gender: "" | "Man" | "Woman" | "Other"; age: number | null; city: string; phone: string; since: string }
-export interface Me { profile: MyProfile; tickets: MyTicket[]; /** started but not paid */ open: { code: string; event: string; total: number; at: string }[]; asks: { event: string; slug: string; when: string; status: "WAITING" | "YES" | "NO"; code: string }[]; /** reports of this person with a new answer */ answers: number; seats: { orgId: string; name: string; role: string }[]; admin: boolean }
+export interface Me { profile: MyProfile; tickets: MyTicket[]; /** started but not paid */ open: { code: string; event: string; total: number; at: string }[]; asks: { event: string; slug: string; when: string; status: "WAITING" | "YES" | "NO"; code: string }[]; reservations: { event: string; slug: string; when: string; status: string; people: number; code: string; reason: string }[]; /** reports of this person with a new answer */ answers: number; seats: { orgId: string; name: string; role: string }[]; admin: boolean }
 
 const IST = 330 * 6e4, dayOf = (t: number) => new Date(t + IST).toISOString().slice(0, 10), at = (c: string) => `to_char(${c} AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI')`;
 export const digitsOf = (phone: string | null | undefined) => String(phone ?? "").replace(/\D/g, "");
@@ -30,15 +30,16 @@ const verified = (s: AuthSessionView) => { if (!s.user?.phone || !s.user.phoneVe
 
 export async function getMe(s: AuthSessionView): Promise<Me> {
   const wa = verified(s), pool = await db(), shop = getShopBridge();
-  await syncPaidOrders().catch((e) => console.error("[me] sync", e instanceof Error ? e.message : e));
-  const [rows, prof, asks, seats, live] = await Promise.all([
+  await syncSoon().catch((e) => console.error("[me] sync", e instanceof Error ? e.message : e));
+  const [rows, prof, asks, seats, live, held] = await Promise.all([
     pool.query(`SELECT o.code, o.event_name, o.event_when, to_char(o.event_date,'YYYY-MM-DD') AS d, o.place, o.qty, o.total_inr, o.buyer, o.age, o.gender, o.type_name, o.admits, o.paid_at, o.refund_state, o.checked_in, o.answers_json, o.organization_id,
         e.slug, e.title, e.lifecycle_status, e.artwork_url, e.venue_name, e.extra_json, ${at("e.starts_at")} AS s, ${at("e.ends_at")} AS x, v.address, g.name AS org, g.slug AS org_slug, k.rest_inr, k.valid_days
       FROM market_orders o LEFT JOIN events e ON e.id = o.event_id LEFT JOIN venues v ON v.slug = e.venue_slug LEFT JOIN organizations g ON g.id = o.organization_id LEFT JOIN ticket_tiers k ON k.id = 'tier_' || o.event_id || '_' || o.type_id
       WHERE o.phone = ANY($1::text[]) AND o.kind = 'TICKET' AND NOT o.is_test AND o.refund_state <> 'VOID' ORDER BY o.paid_at DESC LIMIT 300`, [[wa, `+${wa}`]]),
     pool.query("SELECT u.full_name, u.created_at, u.preferred_city_slug, p.name, p.gender, p.born_year, p.city FROM users u LEFT JOIN guest_profiles p ON p.user_id = u.id WHERE u.id = $1", [s.user!.id]),
     pool.query("SELECT j.status, j.code, e.title, e.slug, e.date_label, EXISTS (SELECT 1 FROM market_orders o WHERE o.event_id = j.event_id AND o.promo = j.code) AS used FROM join_requests j JOIN events e ON e.id = j.event_id WHERE j.phone = $1 AND e.ends_at > NOW() AND e.lifecycle_status = 'PUBLISHED' ORDER BY j.created_at DESC LIMIT 20", [wa.slice(-10)]),
-    seatsOf(s), shop?.orders().catch(() => []) ?? []
+    seatsOf(s), shop?.orders().catch(() => []) ?? [],
+    pool.query("SELECT r.status, r.people, r.code, r.reason, e.title, e.slug, e.date_label, e.lifecycle_status AS st FROM market_reservations r JOIN events e ON e.id = r.event_id WHERE r.phone = $1 AND r.status <> 'OFF' AND e.ends_at > NOW() ORDER BY r.created_at DESC LIMIT 20", [wa.slice(-10)])
   ]);
   // our own nights have no event of their own in the accounts: the picture comes from the page with the same name
   const names = [...new Set(rows.rows.filter((r) => !r.slug).map((r) => String(r.event_name)))], own = names.length ? new Map((await pool.query("SELECT DISTINCT ON (title) title, slug, artwork_url FROM events WHERE organization_id = $1 AND title = ANY($2::text[]) AND lifecycle_status = 'PUBLISHED' ORDER BY title, starts_at DESC", [HOUSE_ORG_ID, names])).rows.map((r) => [String(r.title), r])) : new Map();
@@ -53,6 +54,7 @@ export async function getMe(s: AuthSessionView): Promise<Me> {
     profile: { name: String(p.name || last?.buyer || (full === "NIGHTLIFEZ Member" ? "" : full)), gender: (p.gender || last?.gender || "") as MyProfile["gender"], age: born ? new Date().getFullYear() - born : last?.age ?? null, city: String(p.city || p.preferred_city_slug || "bengaluru"), phone: s.user!.phone!, since: new Date(p.created_at ?? Date.now()).toISOString() },
     tickets, open: live.filter((o) => o.wa === wa && o.status !== "paid" && !o.test && !o.kind && Date.now() - o.at < 2 * 864e5).slice(0, 5).map((o) => ({ code: o.code, event: o.name, total: o.total, at: new Date(o.at).toISOString() })),
     asks: asks.rows.filter((r) => !r.used).map((r) => ({ event: String(r.title), slug: String(r.slug), when: String(r.date_label), status: r.status, code: r.status === "YES" ? String(r.code ?? "") : "" })),
+    reservations: held.rows.map((r) => ({ event: String(r.title), slug: String(r.slug), when: String(r.date_label), status: r.st === "CANCELLED" ? "NO" : String(r.status), people: r.people, code: r.status === "YES" ? String(r.code) : "", reason: String(r.reason) })),
     seats: seats.map(({ orgId, name, role }) => ({ orgId, name, role })), admin: Boolean(await accessOf(s)), answers: await unreadCount(s.user!.id)
   };
 }

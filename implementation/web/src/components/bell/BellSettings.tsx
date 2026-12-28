@@ -1,0 +1,31 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Card } from "@/components/admin/parts";
+import { call, day, Field, inputCls } from "@/components/market/ui";
+import { Notify } from "@/components/report/Notify";
+import { type BellView, type NotifySettings, type Side, kindsOf, type Sound, SOUNDS } from "@/lib/marketplace/bellTypes";
+import { play, unlockSound } from "@/lib/sounds";
+
+const ink = "text-[#5e6473]";
+export const Toggle = ({ on, set, name, note, off }: { on: boolean; set: (v: boolean) => void; name: string; note?: string; off?: boolean }) => <button type="button" role="switch" aria-checked={on} disabled={off} onClick={() => set(!on)} className="flex w-full items-start justify-between gap-4 py-3 text-left disabled:opacity-50"><span className="min-w-0"><b className="block text-sm">{name}</b>{note ? <span className={`block text-sm ${ink}`}>{note}</span> : null}</span><span aria-hidden className={`mt-0.5 flex h-7 w-12 shrink-0 items-center rounded-full p-1 ${on ? "justify-end bg-[#1f4fe0]" : "bg-[#c4c9d6]"}`}><span className="size-5 rounded-full bg-white" /></span></button>;
+/** What rings, how loud and when it is silent. Each person has his own settings, and every change is kept at once. */
+export function BellSettings({ side, q, kinds }: { side: Side; q: string; /** kinds this person may see */ kinds?: string[] }) {
+  const url = `/api/market/bell?${q}`, [s, setS] = useState<NotifySettings | null>(null), [say, setSay] = useState(""), wait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => { let on = true; void fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j: BellView | null) => { if (on && j) setS(j.settings); }).catch(() => {}); return () => { on = false; }; }, [url]);
+  const put = (x: Partial<NotifySettings>) => { if (!s) return; const n = { ...s, ...x }; setS(n); setSay("Saving…"); if (wait.current) clearTimeout(wait.current); wait.current = setTimeout(() => { void call(url, { action: "save", settings: n }).then(() => setSay("Saved.")).catch((e) => setSay(e instanceof Error ? e.message : "Not saved. Please try again.")); }, 400); };
+  if (!s) return <div className="h-40 animate-pulse rounded-3xl bg-[#e9ebf4]" />;
+  const list = kindsOf(side).filter((k) => !kinds || kinds.includes(k.id)), until = (h: number) => new Date(Date.now() + h * 36e5).toISOString(), morning = () => { const t = Date.now() + 330 * 6e4, d = new Date(t); d.setUTCHours(9, 0, 0, 0); const at = d.getTime() <= t ? d.getTime() + 864e5 : d.getTime(); return new Date(at - 330 * 6e4).toISOString(); };
+  return <div className="space-y-4">
+    <Card title="On this phone" note="Rings also when the app is closed. Do it once on every phone that should ring."><Notify kind={side === "TEAM" ? "TEAM" : "USER"} text={side === "TEAM" ? "Sales, organisers and reports on this phone" : "Tickets and reservations on this phone"} /></Card>
+    <Card title={s.muted ? "Everything is silent" : "Silence"} note={s.muted ? `Until ${day(s.muted)}. News still shows in the list.` : "For a meeting or the night. It switches on again by itself."}>{s.muted ? <button type="button" onClick={() => put({ muted: "" })} className="min-h-12 rounded-full nlz-rgb px-6 font-bold text-white">Sound on again</button> : <div className="flex flex-wrap gap-2">{([["1 hour", () => until(1)], ["4 hours", () => until(4)], ["Until 9 AM", morning]] as const).map(([n, f]) => <button key={n} type="button" onClick={() => put({ muted: f() })} className="min-h-11 rounded-full border border-[#d5d8e6] bg-white px-4 text-sm font-bold">{n}</button>)}</div>}</Card>
+    <Card title="What rings" note="Tap ▶ to hear it.">
+      <label className="block text-sm font-bold">Volume<span className="mt-2 flex items-center gap-3"><input type="range" min={0} max={100} step={10} value={s.volume} onChange={(e) => put({ volume: Number(e.target.value) })} onPointerUp={() => { unlockSound(); play("pop", s.volume); }} className="h-11 w-full accent-[#1f4fe0]" /><span className="w-12 text-right tabular-nums">{s.volume}%</span></span></label>
+      <div className="mt-2 divide-y divide-[#eef0f5] border-t border-[#eef0f5]">{list.map((k) => <div key={k.id} className="py-1"><Toggle on={s.on[k.id] ?? true} set={(v) => put({ on: { ...s.on, [k.id]: v } })} name={k.name} note={k.note} />{s.on[k.id] ? <div className="flex gap-2 pb-3"><select aria-label={`Sound for ${k.name}`} className={`${inputCls} !mt-0`} value={s.sound[k.id]} onChange={(e) => { const v = e.target.value as Sound; unlockSound(); play(v, s.volume); put({ sound: { ...s.sound, [k.id]: v } }); }}>{SOUNDS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select><button type="button" aria-label={`Hear the sound for ${k.name}`} onClick={() => { unlockSound(); setTimeout(() => play(s.sound[k.id] ?? "chime", s.volume), 60); }} className="min-h-12 shrink-0 rounded-xl border border-[#d5d8e6] bg-white px-4 font-bold">▶</button></div> : null}</div>)}</div></Card>
+    <Card title="More settings"><div className="divide-y divide-[#eef0f5]">
+      {side === "ORG" ? <Toggle on={s.again} set={(v) => put({ again: v })} name="Ring until I answer a reservation" note="The guest waits for your yes. Without it he may come and find no place." /> : null}
+      <Toggle on={s.popup} set={(v) => put({ popup: v })} name="Show news on top of the page" /><Toggle on={s.vibrate} set={(v) => put({ vibrate: v })} name="Vibrate" note="On Android phones." />
+      <Toggle on={s.quiet.on} set={(v) => put({ quiet: { ...s.quiet, on: v } })} name="Quiet hours" note="No sound and no push in this time, every day." />
+      {s.quiet.on ? <div className="py-3"><div className="grid grid-cols-2 gap-3"><Field label="From"><input type="time" className={inputCls} value={s.quiet.from} onChange={(e) => put({ quiet: { ...s.quiet, from: e.target.value } })} /></Field><Field label="To"><input type="time" className={inputCls} value={s.quiet.to} onChange={(e) => put({ quiet: { ...s.quiet, to: e.target.value } })} /></Field></div>{side === "ORG" ? <Toggle on={s.always} set={(v) => put({ always: v })} name="Reservations ring anyway" /> : null}</div> : null}</div></Card>
+    <p role="status" className={`min-h-5 px-1 text-sm ${ink}`}>{say}</p></div>;
+}

@@ -120,6 +120,7 @@ export async function decideOrganiser(orgId: string, decision: "APPROVE" | "REJE
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: `ORGANISER_${decision}`, targetType: "organization", targetId: orgId, beforeJson: { status: org.approval_status }, afterJson: { status, note } }, c);
     return { status };
   });
+  const { ring } = await import("./bell.ts"); await ring(orgId, "money", decision === "APPROVE" ? "✅ You are approved" : decision === "REJECT" ? "Please correct your details" : "Your account is on hold", decision === "APPROVE" ? "Publish your event now and share its link." : note.trim(), decision === "APPROVE" ? "/organiser/sell#events" : "/organiser/sell#account");
   const { tellOrganiser } = await import("./orders.ts");
   await tellOrganiser(orgId, decision === "APPROVE" ? "✅ You are approved!\n\nPublish your event now and share its link with your people. From the day after a sale you can ask for your money in your account." : decision === "REJECT" ? `One small thing to correct in your details:\n\n${note.trim()}` : `Your organiser account is on hold:\n\n${note.trim()}`);
   return out;

@@ -3,6 +3,8 @@ import { recordAuditLog } from "../authStore.ts";
 import { callBot, requireShopBridge } from "./bridge.ts";
 import { AD_GST, AD_LANGS, type AdBrief, adsFor, GOALS, INTERESTS } from "./adtext.ts";
 import { EVENT_CITIES } from "./events.ts";
+import { ring } from "./bell.ts";
+import { HOUSE_ORG_ID } from "./config.ts";
 import { organiserBalance, tellOrganiser } from "./orders.ts";
 import { db, tx, type Actor } from "./organisers.ts";
 
@@ -105,6 +107,7 @@ export async function runAds(force: string | null = null): Promise<number> {
     if (hold) {
       const h = await pool.query("UPDATE organiser_ads SET status = 'HELD', note = $2 WHERE id = $1 AND status <> 'HELD'", [a.id, hold]);
       // the owner hears it once, in his own chat
+      if (h.rowCount) await ring(HOUSE_ORG_ID, "money", "📣 A paid ad waits for your yes", `${a.title}, budget ${rs(a.paid_inr)}`, "/admin#ads", `ad:${a.id}`);
       if (h.rowCount) await callBot("__asks", "toOwner", `📣 A paid ad waits for your yes.\n\n${a.title}, budget ${rs(a.paid_inr)}\n${x.brief?.headline ?? ""}\n\nRead it and tap Approve: https://nightlifez.com/admin#ads`).catch((e) => console.warn("[ads] owner note", e instanceof Error ? e.message : e));
       continue;
     }

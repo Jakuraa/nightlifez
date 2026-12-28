@@ -37,10 +37,10 @@ async function knock(endpoint: string): Promise<number> {
   const key = await crypto.webcrypto.subtle.importKey("jwk", { ...k, ext: true }, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]), sign = await crypto.webcrypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(`${head}.${body}`));
   const r = await send(endpoint, { method: "POST", redirect: "manual", headers: { TTL: "86400", Urgency: "high", "Content-Length": "0", Authorization: `vapid t=${head}.${body}.${b64(sign)}, k=${pub}` }, signal: AbortSignal.timeout(5000) }); return r.status;
 }
-/** Knocks on the phones of these people. A phone that is gone is forgotten. Never throws: a notification must not stop the work. */
+/** Knocks on every phone of these people; what it shows there, the phone asks us by itself, so one phone can serve an organiser and an admin. A phone that is gone is forgotten. Never throws: a notification must not stop the work. */
 export async function pushTo(kind: "TEAM" | "USER", userIds: string[]): Promise<number> {
   try {
-    if (!userIds.length) return 0; const pool = await db(), subs = (await pool.query("SELECT id, endpoint FROM push_subs WHERE kind = $1 AND user_id = ANY($2::text[]) LIMIT 60", [kind, userIds])).rows as { id: string; endpoint: string }[];
+    if (!userIds.length) return 0; const pool = await db(), subs = (await pool.query("SELECT id, endpoint FROM push_subs WHERE user_id = ANY($1::text[]) ORDER BY (kind = $2) DESC LIMIT 60", [userIds, kind])).rows as { id: string; endpoint: string }[];
     const done = await Promise.all(subs.map(async (s) => { const st = await knock(s.endpoint).catch(() => 0); await pool.query(st >= 200 && st < 300 ? "UPDATE push_subs SET fails = 0, last_ok_at = NOW() WHERE id = $1" : st === 404 || st === 410 ? "DELETE FROM push_subs WHERE id = $1" : "UPDATE push_subs SET fails = fails + 1 WHERE id = $1", [s.id]); return st >= 200 && st < 300 ? 1 : 0; }));
     return done.reduce<number>((a, b) => a + b, 0);
   } catch (e) { console.error("[push]", e instanceof Error ? e.message : e); return 0; }

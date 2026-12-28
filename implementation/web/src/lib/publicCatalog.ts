@@ -64,7 +64,7 @@ const cachedDetail = unstable_cache(
 export const getPublicTags = unstable_cache(async (orgId: string) => { const { getTags } = await import("./marketplace/links.ts"); return getTags(orgId); }, ["public-organiser-tags-v1"], { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG] });
 
 /** Line-up, rules, photos and questions of an organiser's event. */
-export const getPublicExtras = unstable_cache(async (eventId: string) => { const { getEventExtras } = await import("./marketplace/events.ts"); return getEventExtras(eventId); }, ["public-event-extras-v2"], { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG, EXTRAS_TAG] });
+export const getPublicExtras = unstable_cache(async (eventId: string) => { const { getEventExtras } = await import("./marketplace/events.ts"); return getEventExtras(eventId); }, ["public-event-extras-v3"], { revalidate: PUBLIC_CATALOG_TTL_S, tags: [PUBLIC_CATALOG_TAG, EXTRAS_TAG] });
 /** After sales: "12 people are coming" and "3 more needed" are counted again. The pages follow within 15 minutes. */
 export function invalidateCounts(): void { try { revalidateTag(EXTRAS_TAG); } catch { /* outside a request */ } }
 

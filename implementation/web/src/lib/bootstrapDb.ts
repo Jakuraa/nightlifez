@@ -1447,7 +1447,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
-export const SCHEMA_VERSION = "nlz-2026-12-28-intel-v8";
+export const SCHEMA_VERSION = "nlz-2026-12-29-bell-v9";
 
 function getMigrationKey(): string {
   return isProductionRuntime() ? `${SCHEMA_VERSION}:prod` : `${SCHEMA_VERSION}:nonprod`;

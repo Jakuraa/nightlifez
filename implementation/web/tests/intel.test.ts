@@ -4,13 +4,14 @@ import fs from "node:fs";
 import test from "node:test";
 import { decide, decideOrg, goalView, judge, milestones, mind, type Move, ORG_PLAN, type OrgFacts, type OwnerFacts, OWNER_PLAN, type Plan, pnl, speed, type Window } from "../src/lib/intel/brain.ts";
 import { dues } from "../src/lib/intel/dates.ts";
+import { nextRound } from "../src/lib/intel/engine.ts";
 import { gaps, type Listing } from "../src/lib/intel/market.ts";
 
 const NOW = Date.parse("2026-12-28T06:00:00Z"), win = (o: Partial<Window> = {}): Window => ({ days: 28, own: 20000, fees: 1000, organisers: 10000, orders: 40, passes: 45, ads: 4000, costs: 1000, ...o });
 const facts = (o: Partial<OwnerFacts> = {}): OwnerFacts => ({ today: "2026-12-28", hour: 11, week: pnl(win({ days: 7, orders: 10 }), 40), four: pnl(win(), 40), before: pnl(win({ own: 10000 }), 40), speed: null, goal: null, ads: [], adsRead: true, adsManage: true, adsMonth: 0, adHistory: { spend: 0, paid: 0, sales: 0 }, events: [], front: [], orgEvents: [], leads: [], calls: 0, visitors: { yesterday: 100, usual: 100, filled: 10, paid: 5, form: 20, week: 700, buyShare: 0.01 }, costs: [{ what: "Cloudflare", kind: "Server", amount: 500, monthly: true }], waiting: { ads: 0, payouts: 0, papers: 0, reports: 0, checking: 0 }, gst: 0, gaps: [], cloudUsd: null, ...o });
 const plan = (o: Partial<Plan> = {}): Plan => ({ ...OWNER_PLAN, keep: 40, gst: "none", goal: { amount: 1e5, by: "2027-03-31", since: "2026-12-01" }, ...o });
 const ad = (o = {}) => ({ id: "111", name: "Old ad", status: "ACTIVE", spend: 2000, clicks: 200, paid: 0, sales: 0, theirs: false, ...o }), ev = (o = {}) => ({ slug: "n1", title: "Speed Meet", city: "Bengaluru", theme: "speed", day: "2027-01-08", price: 599, left: 20, own: true, visitors: 200, form: 20, paid: 6, photo: true, ...o });
-const move = (o: Partial<Move> = {}): Move => ({ id: "aaaaaaaa", key: "x", kind: "Stop an ad", state: "DONE", auto: true, level: 1, title: "", why: "", act: null, tab: "", cost: 0, expect: null, base: {}, at: NOW - 5 * 864e5, check: NOW, result: "", verdict: "", lesson: "", gain: null, ref: "", ...o });
+const move = (o: Partial<Move> = {}): Move => ({ id: "aaaaaaaa", key: "x", kind: "Stop an ad", state: "DONE", auto: true, level: 1, title: "", why: "", act: null, tab: "", cost: 0, expect: null, base: {}, at: NOW - 5 * 864e5, check: NOW, result: "", verdict: "", lesson: "", gain: null, ref: "", due: null, ...o });
 const find = (l: { key: string }[], k: string) => l.find((d) => d.key.startsWith(k)) as ReturnType<typeof decide>[number] | undefined;
 
 test("profit is only said when the partners' share is known", () => {
@@ -33,6 +34,7 @@ test("a losing ad is stopped, but never an organiser's, never an unfair one, nev
 test("an ad starts alone only inside the limit, with the share known, and with a budget that fits", () => {
   const f = facts({ events: [ev()], adHistory: { spend: 1000, paid: 5, sales: 3000 } }), get = (p: Plan, past: Move[] = [], x = f) => find(decide(x, p, past, NOW), "ad:");
   assert.equal(get(plan())!.power, undefined, "no limit set"); assert.equal(get(plan({ cap: 5000, keep: null }))!.power, undefined); assert.equal(get(plan({ cap: 5000 }), [], { ...f, adsManage: false })!.power, undefined);
+  assert.equal(get(plan({ cap: 5000 }), [], facts({ events: [ev()] }))!.power, undefined, "without measured results it asks, it never tries with his money");
   const d = get(plan({ cap: 5000 }))!; assert.equal(d.power, "ads"); assert.ok(d.cost! >= 500 && d.cost! <= 2000, String(d.cost)); assert.equal((d.act as { budget: number }).budget, d.cost); assert.equal(d.cost! % 50, 0);
   const used = move({ kind: "Start an ad", key: "ad:zz", act: { do: "ad", slug: "zz", title: "", budget: 4800, days: 3, theme: "q", city: "x" }, cost: 4800, at: NOW - 6 * 864e5 }); assert.equal(get(plan({ cap: 5000 }), [used])!.power, undefined, "limit used up");
   for (const o of [{ left: 2 }, { photo: false }, { own: false }, { day: "2026-12-29" }]) assert.equal(get(plan({ cap: 5000 }), [], facts({ events: [ev(o)] })), undefined, JSON.stringify(o));
@@ -55,13 +57,15 @@ test("messages to other people need the owner's switch", () => { assert.equal(OW
 const org = (o: Partial<OrgFacts> = {}): OrgFacts => ({ today: "2026-12-28", org: "o", month: { sales: 0, costs: 0, ads: 0, profit: 0, refunds: 0 }, quarter: { sales: 0, costs: 0, ads: 0, profit: 0 }, forecast: [], ads: [], canAsk: 0, sure: 10000, costsTyped: 2, past: [], approved: true, gaps: [], repeat: { buyers: 0, back: 0 }, best: null, goal: null, ...o }), fc = (o = {}) => ({ id: "e1", title: "Gig", sold: 10, cap: 100, daysLeft: 7, perDay: 2, expected: 24, early: false, price: 500, ...o });
 test("an organiser's money moves only with his limit and his real balance", () => {
   const p = { ...ORG_PLAN, auto: true, gst: "none" as const }, get = (o: Partial<OrgFacts>, cap: number) => find(decideOrg(org({ forecast: [fc()], ...o }), { ...p, cap }, [], NOW), "ad:");
-  assert.equal(get({}, 0)!.power, undefined); assert.equal(get({}, 5000)!.power, "ads"); assert.equal(get({ sure: 100 }, 5000)!.power, undefined); assert.equal(get({ approved: false }, 5000), undefined);
-  const paidTooMuch = [{ id: "a", event: "Other", spend: 6000, budget: 6000, tickets: 3, sales: 1500, clicks: 300, running: false }]; assert.equal(get({ ads: paidTooMuch }, 5000), undefined, "₹2,360 for a ₹500 ticket is never proposed"); assert.ok(find(decideOrg(org({ forecast: [fc()], ads: paidTooMuch }), p, [], NOW), "share:"));
+  const good = [{ id: "g", event: "Other", spend: 1000, budget: 1000, tickets: 12, sales: 6000, clicks: 300, running: false }];
+  assert.equal(get({}, 5000)!.power, undefined, "no result yet: it asks"); assert.equal(get({ ads: good }, 0)!.power, undefined); assert.equal(get({ ads: good }, 5000)!.power, "ads"); assert.equal(get({ sure: 100, ads: good }, 5000)!.power, undefined); assert.equal(get({ approved: false }, 5000), undefined);
+  const paidTooMuch = [{ id: "a", event: "Other", spend: 6000, budget: 6000, tickets: 3, sales: 1500, clicks: 300, running: false }]; assert.equal(get({ ads: paidTooMuch }, 5000), undefined, "₹2,360 for a ₹500 ticket is never proposed"); assert.ok(find(decideOrg(org({ forecast: [fc()], ads: paidTooMuch }), p, [], NOW), "code:"));
+  const c = find(decideOrg(org({ forecast: [fc()], ads: paidTooMuch }), p, [], NOW), "code:")!; assert.equal(c.power, undefined, "a lower price always needs his yes"); assert.equal((c.act as { percent: number }).percent, 10);
 });
 test("all organiser ads of one month stay under his limit", () => {
   let past: Move[] = [], spent = 0; const p: Plan = { ...ORG_PLAN, auto: true, gst: "none", cap: 1200 };
-  for (let i = 0; i < 6; i++) for (const d of decideOrg(org({ forecast: [fc({ id: `e${i}a`, title: `A${i}` }), fc({ id: `e${i}b`, title: `B${i}` })] }), p, past, NOW)) if (d.power === "ads") { spent += d.cost!; past = [move({ key: d.key, kind: d.kind, act: d.act!, cost: d.cost!, at: NOW }), ...past]; }
-  assert.ok(spent <= 1200, `spent ${spent}`);
+  for (let i = 0; i < 6; i++) for (const d of decideOrg(org({ ads: [{ id: "g", event: "Other", spend: 1000, budget: 1000, tickets: 12, sales: 6000, clicks: 300, running: false }], forecast: [fc({ id: `e${i}a`, title: `A${i}` }), fc({ id: `e${i}b`, title: `B${i}` })] }), p, past, NOW)) if (d.power === "ads") { spent += d.cost!; past = [move({ key: d.key, kind: d.kind, act: d.act!, cost: d.cost!, at: NOW }), ...past]; }
+  assert.ok(spent <= 1200 && spent > 0, `spent ${spent}`);
 });
 
 test("tax days", () => {
@@ -71,3 +75,5 @@ test("tax days", () => {
 });
 test("gaps need enough visitors", () => { const e = (cat: string, visitors: number, n: number): Listing[] => Array.from({ length: n }, (_, i) => ({ slug: cat + i, title: "", cat, city: "bengaluru", day: "2027-01-08", price: 500, side: "outside", visitors, form: 0, paid: 0 })); assert.deepEqual(gaps(e("comedy", 5, 10)), []); const g = gaps([...e("comedy", 5, 20), ...e("workshops", 60, 2)]); assert.equal(g[0]!.cat, "workshops"); assert.equal(g[0]!.weekday, "Friday"); });
 test("no product name of somebody else on the page", () => { for (const f of ["components/intel/Intel.tsx", "lib/intel/brain.ts", "lib/intel/engine.ts", "components/admin/AdminApp.tsx"]) assert.ok(!/power ?bi/i.test(fs.readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")), f); });
+
+test("the rounds of the autopilot, Indian time", () => { const at = (s: string) => new Date(nextRound(Date.parse(`${s}+05:30`)) + 330 * 6e4).toISOString().slice(0, 16); assert.equal(at("2026-12-29T02:40:00"), "2026-12-29T09:00"); assert.equal(at("2026-12-29T09:07:00"), "2026-12-29T12:00"); assert.equal(at("2026-12-29T21:07:00"), "2026-12-30T09:00"); assert.equal(at("2026-12-31T22:00:00"), "2027-01-01T09:00"); });

@@ -27,9 +27,11 @@ const ticketType = z.object({
   perks: z.string().trim().max(200, "The ticket text can have 200 letters.").default(""),
   /** advance now, this much at the door */
   rest: z.number().int("Please use whole rupees.").min(0).max(100_000).default(0),
+  /** what the same ticket costs at the venue without a booking. Only shown, never charged by us */
+  door: z.number().int("Please use whole rupees.").min(0).max(200_000).default(0),
   /** memberships: how many days after the booking the pass works */
   validDays: z.number().int().min(1).max(400).nullable().default(null)
-}).refine((t) => !t.rest || (t.price > 0 && advanceOk(t.price, t.rest)), "At least 30% of the full price must be paid online.").refine((t) => !t.from || !t.until || t.until > t.from, "A ticket must stop selling after it starts selling.").refine((t) => t.max >= t.min, "The most tickets in one booking must be at least the fewest.");
+}).refine((t) => !t.rest || (t.price > 0 && advanceOk(t.price, t.rest)), "At least 30% of the full price must be paid online.").refine((t) => !t.door || t.door > buyerPrice(t.price) + t.rest, "The price at the door must be higher than what buyers pay here, booking fee included. Else they have no reason to book.").refine((t) => !t.from || !t.until || t.until > t.from, "A ticket must stop selling after it starts selling.").refine((t) => t.max >= t.min, "The most tickets in one booking must be at least the fewest.");
 const line = (n: number) => z.string().trim().min(1).max(n);
 const url = (rx: RegExp, msg: string) => z.string().trim().max(400).refine((u) => !u || rx.test(u), msg).default("");
 export const extrasSchema = z.object({
@@ -62,6 +64,8 @@ export const extrasSchema = z.object({
   daily: z.boolean().default(false),
   /** the organiser says yes to every guest before they can pay */
   approve: z.boolean().default(false),
+  /** a place without a payment: the guest pays at the venue, the organiser confirms each one. seats 0 = no limit */
+  reserve: z.object({ on: z.boolean().default(false), max: z.number().int().min(1).max(20).default(8), seats: z.number().int().min(0).max(5000).default(0), note: z.string().trim().max(160, "The text for reservations can have 160 letters.").default("") }).default(() => ({ on: false, max: 8, seats: 0, note: "" })),
   noindex: z.boolean().default(false), showCount: z.boolean().default(false),
   /** photos after the event */
   photosLink: url(/^https:\/\/[^\s]+\.[^\s]+/, "The photo link must start with https://").default("")
@@ -96,9 +100,9 @@ export const organiserEventSchema = z.object({
   .refine((v) => v.types.every((t) => (!t.until || t.until <= v.ends) && (!t.from || t.from < v.ends)), { message: "A ticket cannot sell after the event is over.", path: ["types"] });
 
 const tierId = (event: string, key: string) => `tier_${event}_${key}`, tierKey = (id: string, event: string) => id.slice(`tier_${event}_`.length);
-interface TierRow { id: string; name: string; price_inr: number; total_quota: number; admits: number; f: string | null; u: string | null; min: number; max: number; hidden: boolean; af: string | null; perks: string; rest: number; days: number | null }
+interface TierRow { id: string; name: string; price_inr: number; total_quota: number; admits: number; f: string | null; u: string | null; min: number; max: number; hidden: boolean; af: string | null; perks: string; rest: number; door: number; days: number | null }
 const IST = (c: string) => `to_char(${c} AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI')`;
-const TIERS = `(SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'price_inr', t.price_inr, 'total_quota', t.total_quota, 'admits', t.admits, 'f', ${IST("t.sale_starts")}, 'u', ${IST("t.sale_ends")}, 'min', t.min_per_order, 'max', t.max_per_order, 'hidden', t.hidden, 'af', t.after_key, 'perks', t.perks, 'rest', t.rest_inr, 'days', t.valid_days) ORDER BY t.section_id) FROM ticket_tiers t WHERE t.event_id = e.id) AS tiers`;
+const TIERS = `(SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'price_inr', t.price_inr, 'total_quota', t.total_quota, 'admits', t.admits, 'f', ${IST("t.sale_starts")}, 'u', ${IST("t.sale_ends")}, 'min', t.min_per_order, 'max', t.max_per_order, 'hidden', t.hidden, 'af', t.after_key, 'perks', t.perks, 'rest', t.rest_inr, 'door', t.door_inr, 'days', t.valid_days) ORDER BY t.section_id) FROM ticket_tiers t WHERE t.event_id = e.id) AS tiers`;
 const toUtc = (s: string) => new Date(`${s}:00+05:30`);
 /** When booking ends, from the organiser's choice. */
 const closing = (v: { starts: string; ends: string; extras: Extras }) => (v.extras.closes === "end" ? toUtc(v.ends) : new Date(toUtc(v.starts).getTime() - ({ start: 0, "1h": 1, "3h": 3 } as const)[v.extras.closes] * 36e5));
@@ -169,9 +173,9 @@ async function saveOne(orgId: string, v: z.infer<typeof organiserEventSchema>, a
         v.category, JSON.stringify(["21+ only. Please carry a valid ID.", refund, ...v.extras.rules]), orgId, status, actor.id, v.city, JSON.stringify(x), closing({ ...v, extras: x }), v.extras.unlisted ? "UNLISTED" : "PUBLIC"]);
     await c.query("DELETE FROM ticket_tiers WHERE event_id = $1 AND NOT (id = ANY($2::text[]))", [id, types.map((t) => tierId(id, t.id))]);
     for (const [i, t] of types.entries()) await c.query(
-      `INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase, admits, sale_starts, sale_ends, min_per_order, hidden, after_key, perks, rest_inr, valid_days)
-       VALUES ($1,$2,$7,$3,$4,$5,$6,$6,$9,'GENERAL_SALE',$8,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET section_id=$7, name=$3, description=$4, price_inr=$5, total_quota=$6, remaining_quota=$6, admits=$8, max_per_order=$9, sale_starts=$10, sale_ends=$11, min_per_order=$12, hidden=$13, after_key=$14, perks=$15, rest_inr=$16, valid_days=$17`,
-      [tierId(id, t.id), id, t.name, t.admits > 1 ? `Entry for ${t.admits} people` : "Entry for one person", t.price, t.tickets, `ga${i}`, t.admits, t.max, t.from ? toUtc(t.from) : null, t.until ? toUtc(t.until) : null, t.min, t.hidden, t.after ? keyOf(t.after) : null, t.perks, t.rest, t.validDays]);
+      `INSERT INTO ticket_tiers (id, event_id, section_id, name, description, price_inr, total_quota, remaining_quota, max_per_order, sales_phase, admits, sale_starts, sale_ends, min_per_order, hidden, after_key, perks, rest_inr, valid_days, door_inr)
+       VALUES ($1,$2,$7,$3,$4,$5,$6,$6,$9,'GENERAL_SALE',$8,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT (id) DO UPDATE SET section_id=$7, name=$3, description=$4, price_inr=$5, total_quota=$6, remaining_quota=$6, admits=$8, max_per_order=$9, sale_starts=$10, sale_ends=$11, min_per_order=$12, hidden=$13, after_key=$14, perks=$15, rest_inr=$16, valid_days=$17, door_inr=$18`,
+      [tierId(id, t.id), id, t.name, t.admits > 1 ? `Entry for ${t.admits} people` : "Entry for one person", t.price, t.tickets, `ga${i}`, t.admits, t.max, t.from ? toUtc(t.from) : null, t.until ? toUtc(t.until) : null, t.min, t.hidden, t.after ? keyOf(t.after) : null, t.perks, t.rest, t.validDays, t.price && !v.extras.online ? t.door : 0]);
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: old ? "EVENT_UPDATED" : "EVENT_CREATED", targetType: "event", targetId: id, afterJson: { title: v.title, types: types.map((t) => [t.name, t.price, t.tickets]), status } }, c);
     return { id, slug, published: v.publish };
   });
@@ -193,7 +197,7 @@ export async function cancelOrganiserEvent(orgId: string, eventId: string, reaso
 
 const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 /** The line under a ticket: what is still to pay at the door, how long it works, what comes with it. */
-const typeText = (t: TierRow) => [t.rest ? `${rs(t.rest)} more at the venue` : "", t.days ? `Works for ${t.days} days` : "", t.perks].filter(Boolean).join(". ");
+const typeText = (t: TierRow) => [t.door ? `${rs(t.door)} at the door` : "", t.rest ? `${rs(t.rest)} more at the venue` : "", t.days ? `Works for ${t.days} days` : "", t.perks].filter(Boolean).join(". ");
 /** Comes on WhatsApp after the payment. The secret address goes first. */
 const noteOf = (x: Extras) => [x.hideAddress && x.secretAddress ? `📍 Address: ${x.secretAddress}` : "", x.message].filter(Boolean).join("\n\n");
 const PUBLIC_ORIGIN = () => process.env.NIGHTLIFEZ_PUBLIC_MEDIA_ORIGIN?.trim() || "https://partner.nightlifez.com";
@@ -255,12 +259,13 @@ export async function listOrganiserEvents(orgId: string) {
        (SELECT jsonb_object_agg(k, n) FROM (SELECT COALESCE(o.type_id,'') AS k, SUM(o.qty)::int AS n FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test GROUP BY 1) z) AS sold_by,
        (SELECT COALESCE(SUM(o.tickets_inr),0)::int FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS money,
        (SELECT jsonb_build_object('people', COALESCE(SUM(o.qty * o.admits),0), 'men', COALESCE(SUM(o.qty) FILTER (WHERE o.gender = 'Man' AND o.admits = 1),0), 'women', COALESCE(SUM(o.qty) FILTER (WHERE o.gender = 'Woman' AND o.admits = 1),0)) FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS who,
-       (SELECT COUNT(*)::int FROM join_requests j WHERE j.event_id = e.id AND j.status = 'WAITING') AS asks
+       (SELECT COUNT(*)::int FROM join_requests j WHERE j.event_id = e.id AND j.status = 'WAITING') AS asks,
+       (SELECT jsonb_build_object('waiting', COUNT(*) FILTER (WHERE b.status = 'WAITING'), 'people', COALESCE(SUM(b.people) FILTER (WHERE b.status = 'YES'),0)) FROM market_reservations b WHERE b.event_id = e.id) AS booked
      FROM events e JOIN venues v ON v.slug = e.venue_slug WHERE e.organization_id = $1 ORDER BY e.starts_at DESC LIMIT 100`, [orgId]);
   return r.rows.map((e) => {
-    const soldBy = (e.sold_by ?? {}) as Record<string, number>, types = ((e.tiers ?? []) as TierRow[]).map((t) => { const id = tierKey(t.id, String(e.id)); return { id, name: t.name, price: t.price_inr, buyerPays: buyerPrice(t.price_inr), tickets: t.total_quota, admits: t.admits, sold: soldBy[id] ?? 0, from: t.f ?? "", until: t.u ?? "", min: t.min, max: t.max, hidden: t.hidden, after: ((e.tiers ?? []) as TierRow[]).find((y) => t.af && tierKey(y.id, String(e.id)) === t.af)?.name ?? "", perks: t.perks, rest: t.rest, validDays: t.days }; }), seen = types.filter((t) => !t.hidden), low = Math.min(...(seen.length ? seen : types).map((t) => t.price));
+    const soldBy = (e.sold_by ?? {}) as Record<string, number>, types = ((e.tiers ?? []) as TierRow[]).map((t) => { const id = tierKey(t.id, String(e.id)); return { id, name: t.name, price: t.price_inr, buyerPays: buyerPrice(t.price_inr), tickets: t.total_quota, admits: t.admits, sold: soldBy[id] ?? 0, from: t.f ?? "", until: t.u ?? "", min: t.min, max: t.max, hidden: t.hidden, after: ((e.tiers ?? []) as TierRow[]).find((y) => t.af && tierKey(y.id, String(e.id)) === t.af)?.name ?? "", perks: t.perks, rest: t.rest, door: t.door, validDays: t.days }; }), seen = types.filter((t) => !t.hidden), low = Math.min(...(seen.length ? seen : types).map((t) => t.price));
     const extras = readExtras(e.extra_json);
-    return { who: e.who as { people: number; men: number; women: number }, asks: e.asks as number, id: String(e.id), slug: String(e.slug), title: String(e.title), status: String(e.lifecycle_status), photo: String(e.artwork_url ?? ""), photoId: String(e.artwork_url ?? "").split("/").pop() ?? "", venueName: String(e.venue_name), venueAddress: extras.hideAddress && extras.secretAddress ? extras.secretAddress : String(e.address), about: String(e.summary), category: String(e.shop_category ?? "party"), city: String(e.city_slug), types, price: low, buyerPays: buyerPrice(low), tickets: types.reduce((a, t) => a + t.tickets, 0), sold: Object.values(soldBy).reduce((a, n) => a + n, 0), money: e.money as number, over: Boolean(e.over), starts: String(e.s), ends: String(e.x), when: String(e.date_label), extras, codes: e.codes as number };
+    return { who: e.who as { people: number; men: number; women: number }, asks: e.asks as number, reserved: { waiting: Number(e.booked?.waiting ?? 0), people: Number(e.booked?.people ?? 0) }, id: String(e.id), slug: String(e.slug), title: String(e.title), status: String(e.lifecycle_status), photo: String(e.artwork_url ?? ""), photoId: String(e.artwork_url ?? "").split("/").pop() ?? "", venueName: String(e.venue_name), venueAddress: extras.hideAddress && extras.secretAddress ? extras.secretAddress : String(e.address), about: String(e.summary), category: String(e.shop_category ?? "party"), city: String(e.city_slug), types, price: low, buyerPays: buyerPrice(low), tickets: types.reduce((a, t) => a + t.tickets, 0), sold: Object.values(soldBy).reduce((a, n) => a + n, 0), money: e.money as number, over: Boolean(e.over), starts: String(e.s), ends: String(e.x), when: String(e.date_label), extras, codes: e.codes as number };
   });
 }
 
@@ -280,7 +285,7 @@ export async function pauseOrganiserEvent(orgId: string, eventId: string, on: bo
 }
 
 /** What the public event page shows on top of the usual fields. The message and the secret address never leave the server. */
-export type PublicExtras = Extras & { refundText: string; going: number; rests: { name: string; now: number; rest: number }[]; org: { name: string; slug: string; since: string; instagram: string; events: number; checked: boolean } };
+export type PublicExtras = Extras & { refundText: string; going: number; rests: { name: string; now: number; rest: number }[]; /** tickets that cost more at the venue */ walkin: { name: string; now: number; door: number }[]; org: { name: string; slug: string; since: string; instagram: string; events: number; checked: boolean } };
 export async function getEventExtras(eventId: string): Promise<PublicExtras | null> {
   const r = (await (await db()).query(`SELECT e.extra_json, g.name, g.slug, g.created_at, g.instagram_handle, g.approval_status, v.status AS papers, ${TIERS},
       (SELECT COALESCE(SUM(o.qty * o.admits),0)::int FROM market_orders o WHERE o.event_id = e.id AND o.refund_state = 'NONE' AND NOT o.is_test) AS going,
@@ -288,6 +293,7 @@ export async function getEventExtras(eventId: string): Promise<PublicExtras | nu
     FROM events e JOIN organizations g ON g.id = e.organization_id LEFT JOIN organiser_verifications v ON v.organization_id = g.id WHERE e.id = $1 AND e.organization_id <> $2 AND e.lifecycle_status IN ('PUBLISHED','PAUSED')`, [eventId, HOUSE_ORG_ID])).rows[0];
   if (!r) return null; const x = readExtras(r.extra_json);
   return { ...x, message: "", secretAddress: "", refundText: REFUND_TEXT[x.refund], going: r.going, rests: ((r.tiers ?? []) as TierRow[]).filter((t) => t.rest && !t.hidden).map((t) => ({ name: t.name, now: buyerPrice(t.price_inr), rest: t.rest })),
+    walkin: ((r.tiers ?? []) as TierRow[]).filter((t) => t.door && !t.hidden).map((t) => ({ name: t.name, now: buyerPrice(t.price_inr) + t.rest, door: t.door })),
     org: { name: String(r.name), slug: String(r.slug), since: new Date(r.created_at).toISOString(), instagram: String(r.instagram_handle ?? ""), events: r.events, checked: r.approval_status === "APPROVED" } };
 }
 

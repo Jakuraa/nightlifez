@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { recordAuditLog } from "../authStore.ts";
+import { ring } from "./bell.ts";
 import { callBot, getShopBridge, type PaidOrder } from "./bridge.ts";
 import { HOUSE_ORG_ID, istDayStart } from "./config.ts";
 import { feeSplit } from "./fee.ts";
@@ -26,25 +27,30 @@ export async function syncPaidOrders(): Promise<number> {
   const orders = await shop.paidSince(Math.max(0, Math.floor(last) - 3 * 864e5)); // three days of overlap, duplicates are ignored
   if (orders.length === 0) return 0;
   const fresh: PaidOrder[] = [];
-  const skipped: string[] = [];
+  const skipped: string[] = [], sold: PaidOrder[] = [];
   const n = await tx(async (c) => {
-    skipped.length = 0; fresh.length = 0;
+    skipped.length = 0; fresh.length = 0; sold.length = 0;
     await ensureHouseOrg(c);
     let k = 0;
     for (const o of orders) {
       await c.query("SAVEPOINT one"); // one order that cannot be read must never stop the accounts of everybody else
-      try { const added = await recordPaidOrder(c, o); k += added; if (added && o.oid && !o.kind && !o.test && Date.now() - o.paidAt < 3 * 36e5) fresh.push(o); await c.query("RELEASE SAVEPOINT one"); }
+      try { const added = await recordPaidOrder(c, o); k += added; if (added && !o.kind && !o.test && Date.now() - o.paidAt < 3 * 36e5) sold.push(o); if (added && o.oid && !o.kind && !o.test && Date.now() - o.paidAt < 3 * 36e5) fresh.push(o); await c.query("RELEASE SAVEPOINT one"); }
       catch (e) { await c.query("ROLLBACK TO SAVEPOINT one"); if (e instanceof Error && !(e as { code?: string }).code) skipped.push(e.message); else throw e; }
     }
     return k;
   });
   lastSkipped = skipped; if (skipped.length) console.error("[market] orders not taken into the accounts", skipped.join(" | ").slice(0, 500));
+  // every sale rings: for the organiser, and for us
+  for (const o of sold.slice(0, 30)) { const what = `${o.qty} ${o.qty === 1 ? "ticket" : "tickets"}`, own = !o.oid || o.oid === HOUSE_ORG_ID, inr = (n: number) => (n ? `, ₹${n.toLocaleString("en-IN")}` : ", free"); if (!own) await ring(o.oid!, "sale", `🎟️ ${what} sold${inr(o.tickets ?? 0)}`, `${o.name}. ${o.buyer || "Guest"}`, "/organiser/sell#home", `sale:${o.code}`); await ring(HOUSE_ORG_ID, "sale", `🎟️ ${what} sold${inr(o.total)}`, `${o.name}${own ? "" : " (organiser)"}`, "/admin#orders", `hsale:${o.code}`); }
   for (const org of new Set(fresh.map((o) => o.oid!))) { // the organiser hears about a sale in WhatsApp, if his free 24 hours are open
     const mine = fresh.filter((o) => o.oid === org), qty = mine.reduce((a, o) => a + o.qty, 0), sum = mine.reduce((a, o) => a + (o.tickets ?? 0), 0);
     if (((await (await db()).query("SELECT settings_json->>'tellSales' AS t FROM organiser_settings WHERE organization_id = $1", [org])).rows[0]?.t ?? "true") !== "false") await tellOrganiser(org, `🎉 ${qty} new ${qty === 1 ? "ticket" : "tickets"} ${sum ? "sold" : "booked"}\n${[...new Set(mine.map((o) => o.name))].join("\n")}${sum ? `\n\n₹${sum.toLocaleString("en-IN")} is yours. Ask for it from tomorrow in your account.` : ""}`);
   }
   return n;
 }
+let lastSync = 0;
+/** For pages: many people who look at the same moment need only one copy. A new payment rings by itself, so nobody misses it. (Only a time is shared between requests, never a running job: Cloudflare forbids that.) */
+export async function syncSoon(): Promise<number> { if (Date.now() - lastSync < 8000) return 0; lastSync = Date.now(); try { return await syncPaidOrders(); } catch (e) { lastSync = 0; throw e; } }
 /** A short message to the organiser's own WhatsApp. Free, only inside the 24 hours after he wrote to us. A fault here never stops anything. */
 export async function tellOrganiser(orgId: string, text: string): Promise<boolean> {
   try {
@@ -197,6 +203,7 @@ export async function askForMoney(org: string, actor: Actor, now = new Date()) {
     return b.canAsk;
   });
   await settleRequests(actor, now);
+  await ring(HOUSE_ORG_ID, "money", `💸 An organiser asks for ₹${asked.toLocaleString("en-IN")}`, String((await (await db()).query("SELECT name FROM organizations WHERE id = $1", [org])).rows[0]?.name ?? ""), "/admin#money");
   return { asked };
 }
 /** Turns open requests into settlements as soon as all their sales are matched with the bank. */
@@ -254,6 +261,7 @@ export async function markPayoutPaid(id: string, bankReference: string, actor: A
     await recordAuditLog({ actorUserId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: "PAYOUT_PAID", targetType: "market_payout", targetId: id, afterJson: { ref, amount: p.amount_inr, via } }, c);
     return { id: String(p.organization_id), amount: p.amount_inr as number };
   });
+  await ring(org.id, "money", `💸 ₹${org.amount.toLocaleString("en-IN")} is on the way`, `Bank reference ${ref}`, "/organiser/sell#money");
   await tellOrganiser(org.id, `💸 ₹${org.amount.toLocaleString("en-IN")} is on the way to your bank.\nReference: ${ref}`);
 }
 

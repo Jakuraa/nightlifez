@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call, day, Field, Go, inputCls, rs } from "@/components/market/ui";
 import { type Def, useFilters } from "@/components/admin/filters";
 import { Card, Chip, Pick, useData } from "@/components/admin/parts";
 import { categoryOf, kindOf } from "@/lib/marketplace/kinds";
+import type { Reservation } from "@/lib/marketplace/reserve";
+import { evScore } from "@/lib/marketplace/score";
 import type { AskRow } from "@/lib/marketplace/requests";
 import type { TabProps } from "./OrganiserApp";
 import { Codes } from "./Codes";
@@ -17,7 +19,7 @@ const ist = (n = 0) => new Date(Date.now() + 330 * 6e4 + n * 864e5).toISOString(
 export function alerts(e: Ev): string[] {
   if (e.over || e.status === "CANCELLED") return [];
   const min = e.extras.minGuests, left = min - e.who.people, near = Date.parse(`${e.starts}:00Z`) - Date.now() - 330 * 6e4 < (e.extras.decideHours + 48) * 36e5;
-  return [e.asks ? `${e.asks} ${e.asks === 1 ? "request waits" : "requests wait"}` : "", e.status !== "DRAFT" && !e.extras.phone ? "no phone number on the page" : "", e.status === "PUBLISHED" && min && left > 0 && near ? `${left} more guests needed` : ""].filter(Boolean);
+  return [e.reserved?.waiting ? `${e.reserved.waiting} ${e.reserved.waiting === 1 ? "reservation waits" : "reservations wait"}` : "", e.asks ? `${e.asks} ${e.asks === 1 ? "request waits" : "requests wait"}` : "", e.status !== "DRAFT" && !e.extras.phone ? "no phone number on the page" : "", e.status === "PUBLISHED" && min && left > 0 && near ? `${left} more guests needed` : ""].filter(Boolean);
 }
 const DEFS: Def<Ev>[] = [
   { key: "date", name: "Event date", kind: "date", ahead: true, get: (e) => e.starts }, { key: "clock", name: "Starting time", kind: "clock", get: (e) => e.starts }, { key: "city", name: "City", kind: "pick", get: (e) => e.city.replace(/-/g, " ").replace(/\b[a-z]/g, (x) => x.toUpperCase()) }, { key: "place", name: "Place", kind: "pick", get: (e) => e.venueName },
@@ -41,7 +43,7 @@ export function Events({ d, o, org, reload, go, openId }: TabProps & { openId: s
       {all.length > 4 ? <div className="space-y-2"><input aria-label="Search your events" className={`${inputCls} !mt-0`} placeholder="Search by name or place" value={q} onChange={(e) => setQ(e.target.value)} />{flt.bar}</div> : null}
       {!list.length ? <Card title={flt.count || words ? "Nothing matches" : past ? "No past events yet" : "Add your first event"}><p className="text-[#5e6473]">{flt.count || words ? "Remove a filter or change the search." : past ? "Events move here when they are over." : "Events, classes, calls, memberships and guides. It takes about 3 minutes, and you can save a draft first."}</p></Card> : null}
       {groups.map((g) => <section key={g} aria-label={g}><h2 className="mb-2 px-1 text-sm font-bold text-[#5e6473]">{g}</h2><ul className="overflow-hidden rounded-3xl border border-[#e4e6f0] bg-white">{list.filter((e) => heading(e, past) === g).map((e) => { const [t, tone] = stateOf(e), warn = alerts(e); return (
-        <li key={e.id} className="border-t border-[#eef0f5] first:border-0"><button type="button" onClick={() => push({ at: e.id })} className="flex w-full items-center gap-3 p-3 text-left hover:bg-[#fafbff] sm:gap-4 sm:p-4"><img src={e.photo} alt="" className="size-16 shrink-0 rounded-2xl object-cover" /><span className="min-w-0 flex-1"><b className="block break-words leading-snug">{e.title}</b><span className="block text-sm text-[#5e6473]">{e.when}{e.extras.kind !== "event" ? `, ${kindOf(e.extras.kind).name.toLowerCase()}` : ""}</span><span className="mt-1 flex flex-wrap items-center gap-2 text-sm"><Chip tone={tone}>{t}</Chip>{e.status !== "DRAFT" ? <span className="tabular-nums">{e.sold} of {e.tickets} sold{e.money ? `, ${rs(e.money)}` : ""}</span> : null}</span>{warn.length ? <span className="mt-1 block text-sm font-bold text-[#a04a00]">{warn.join(", ")}</span> : null}</span><span aria-hidden className="text-2xl text-[#1f4fe0]">›</span></button></li>); })}</ul></section>)}
+        <li key={e.id} className="border-t border-[#eef0f5] first:border-0"><button type="button" onClick={() => push({ at: e.id })} className="flex w-full items-center gap-3 p-3 text-left hover:bg-[#fafbff] sm:gap-4 sm:p-4"><img src={e.photo} alt="" className="size-16 shrink-0 rounded-2xl object-cover" /><span className="min-w-0 flex-1"><b className="block break-words leading-snug">{e.title}</b><span className="block text-sm text-[#5e6473]">{e.when}{e.extras.kind !== "event" ? `, ${kindOf(e.extras.kind).name.toLowerCase()}` : ""}</span><span className="mt-1 flex flex-wrap items-center gap-2 text-sm"><Chip tone={tone}>{t}</Chip>{!past ? <span className="text-xs font-bold text-[#5e6473]">Score {evScore(e).score}</span> : null}{e.status !== "DRAFT" ? <span className="tabular-nums">{e.sold} of {e.tickets} sold{e.money ? `, ${rs(e.money)}` : ""}</span> : null}</span>{warn.length ? <span className="mt-1 block text-sm font-bold text-[#a04a00]">{warn.join(", ")}</span> : null}</span><span aria-hidden className="text-2xl text-[#1f4fe0]">›</span></button></li>); })}</ul></section>)}
     </div>
   );
 }
@@ -66,10 +68,12 @@ function One({ e, all, o, org, ok, reload, go, back, jump, form }: { e: Ev; all:
         </div>
       </section>
       {!draft ? <section aria-label="Numbers" className="grid grid-cols-2 gap-3 sm:grid-cols-4">{([["Sold", `${e.sold} of ${e.tickets}`], ["Your money", e.money === null ? "–" : rs(e.money)], ["Visitors", e.views.visitors.toLocaleString("en-IN")], ["Tapped Book", e.views.form.toLocaleString("en-IN")]] as const).map(([k, n]) => <div key={k} className="rounded-2xl border border-[#e4e6f0] bg-white p-4"><p className="text-sm text-[#5e6473]">{k}</p><p className="text-xl font-extrabold tabular-nums">{n}</p></div>)}</section> : null}
+      {live ? <ScoreCard e={e} change={() => form(false)} /> : null}
+      {x.reserve?.on && !draft ? <Reservations e={e} org={org} reload={reload} live={live} /> : null}
       {x.approve && !draft ? <Asks e={e} org={org} reload={reload} live={live} /> : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={kind.id === "event" ? "Tickets" : "Prices"}>
-          <ul className="space-y-3">{e.types.map((y) => <li key={y.id} className="text-sm"><div className="flex justify-between gap-3"><span className="min-w-0 break-words font-semibold">{y.name}{y.admits > 1 ? `, ${y.admits} people` : ""}{tierState(y) ? <span className="ml-2 font-medium text-[#5e6473]">{tierState(y)}</span> : null}</span><span className="shrink-0 text-right tabular-nums text-[#5e6473]">{y.price ? <>you get {rs(y.price)}<br />buyer pays {rs(y.buyerPays)}{y.rest ? <>, {rs(y.rest)} at the door</> : null}</> : "Free"}</span></div><div className="mt-1 flex items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#eef0f5]"><div className="h-full rounded-full bg-[#0f9d8a]" style={{ width: cut(y.sold, y.tickets) }} /></div><span className="w-20 text-right text-xs tabular-nums text-[#5e6473]">{y.sold} of {y.tickets}</span></div></li>)}</ul>
+          <ul className="space-y-3">{e.types.map((y) => <li key={y.id} className="text-sm"><div className="flex justify-between gap-3"><span className="min-w-0 break-words font-semibold">{y.name}{y.admits > 1 ? `, ${y.admits} people` : ""}{tierState(y) ? <span className="ml-2 font-medium text-[#5e6473]">{tierState(y)}</span> : null}</span><span className="shrink-0 text-right tabular-nums text-[#5e6473]">{y.price ? <>you get {rs(y.price)}<br />buyer pays {rs(y.buyerPays)}{y.door ? <>, {rs(y.door)} at the door without booking</> : null}{y.rest ? <>, {rs(y.rest)} at the door</> : null}</> : "Free"}</span></div><div className="mt-1 flex items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#eef0f5]"><div className="h-full rounded-full bg-[#0f9d8a]" style={{ width: cut(y.sold, y.tickets) }} /></div><span className="w-20 text-right text-xs tabular-nums text-[#5e6473]">{y.sold} of {y.tickets}</span></div></li>)}</ul>
           {live && !draft ? <button type="button" className={`${quiet} mt-4`} onClick={() => setCodes(true)}>Discount codes{e.codes ? ` (${e.codes})` : ""}</button> : null}
         </Card>
         {!draft && (e.who.people > 0 || x.minGuests || x.balance) ? <Card title="Who is coming"><p className="text-sm"><b className="text-2xl tabular-nums">{e.who.people}</b> {e.who.people === 1 ? "person" : "people"}{e.who.men + e.who.women ? `, ${e.who.men} men and ${e.who.women} women with single tickets` : ""}</p>
@@ -89,6 +93,20 @@ function One({ e, all, o, org, ok, reload, go, back, jump, form }: { e: Ev; all:
 }
 const button = (e: Ev) => `<a href="${eventUrl(e.slug)}?utm_source=website" target="_blank" rel="noopener" style="display:inline-block;padding:14px 26px;border-radius:999px;background:#1f4fe0;color:#fff;font:700 16px sans-serif;text-decoration:none">Book now</a>`;
 
+/** What would bring more people, in one line each. */
+function ScoreCard({ e, change }: { e: Ev; change: () => void }) {
+  const s = evScore(e); if (!s.missing.length) return null;
+  return <Card title={`Score ${s.score} of 100`} note="A fuller page answers more questions before people ask them." action={<Small run={async () => change()}>Improve</Small>}><div className="h-2 overflow-hidden rounded-full bg-[#eef0f5]"><div className={`h-full rounded-full ${s.score >= 85 ? "bg-[#0a9a52]" : s.score >= 60 ? "bg-[#1f4fe0]" : "bg-[#e59a00]"}`} style={{ width: `${s.score}%` }} /></div><ul className="mt-3 space-y-1.5 text-sm">{s.missing.slice(0, 3).map((m) => <li key={m.key} className="flex gap-2"><b className="w-10 shrink-0 text-[#0a6b3b]">+{m.points}</b><span><b>{m.name}.</b> <span className="text-[#5e6473]">{m.why}</span></span></li>)}</ul></Card>;
+}
+/** Guests who pay at the venue. A yes puts them on the door list. */
+function Reservations({ e, org, reload, live }: { e: Ev; org: string; reload: () => Promise<void>; live: boolean }) {
+  const { data, reload: again } = useData<{ reservations: Reservation[] }>(api(org, `view=reserve&event=${e.id}`), undefined, 60_000), l = data?.reservations ?? [], n = (s: string) => l.filter((a) => a.status === s).length, [show, setShow] = useState<"WAITING" | "YES" | "NO">("WAITING"), rows = l.filter((a) => (show === "NO" ? a.status === "NO" || a.status === "OFF" : a.status === show)), seats = e.extras.reserve.seats;
+  useEffect(() => { void again(); }, [e.reserved.waiting, e.reserved.people]); // eslint-disable-line react-hooks/exhaustive-deps
+  const say = (id: string, yes: boolean, reason = "") => async () => { await call(api(org), { action: "reserve", id, yes, reason }); await Promise.all([again(), reload()]); };
+  return <Card title="Reservations" note={`${e.reserved.people}${seats ? ` of ${seats}` : ""} places confirmed. They pay you at the venue.`}><Pick label="Which reservations" value={show} set={setShow} items={[["WAITING", `Waiting (${n("WAITING")})`], ["YES", `Confirmed (${n("YES")})`], ["NO", `Off (${n("NO") + n("OFF")})`]]} />
+    <ul className="mt-3 divide-y divide-[#eef0f5]">{rows.slice(0, 100).map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="min-w-0 flex-1 basis-52"><b className="break-words">{a.name}, {a.people} {a.people === 1 ? "person" : "people"}</b><span className="block text-sm text-[#5e6473]">{a.arrive ? `Comes at ${a.arrive}. ` : ""}{a.status === "YES" ? `Code ${a.code}. ` : ""}<a className="font-bold text-[#1f4fe0]" href={`tel:+91${a.phone}`}>{a.phone}</a></span>{a.note ? <span className="block break-words text-sm">“{a.note}”</span> : null}</div>{a.status === "WAITING" && live ? <div className="flex gap-2"><Small run={say(a.id, true)}>Confirm</Small><Small bad run={say(a.id, false)}>Can&apos;t</Small></div> : a.status === "YES" ? (a.came ? <Chip tone="good">Inside</Chip> : live ? <Small bad run={async () => { if (window.confirm(`Take back the yes for ${a.name}? Please call them too.`)) await say(a.id, false, "The organiser had to cancel it")(); }}>Take back</Small> : <Chip>Did not come</Chip>) : <Chip>{a.status === "OFF" ? "Guest cancelled" : "You said no"}</Chip>}</li>)}</ul>
+    {!rows.length ? <p className="pt-3 text-sm text-[#5e6473]">{show === "WAITING" ? "Nobody waits for an answer." : "Nobody here."}</p> : null}</Card>;
+}
 /** People who want to come. Only a yes opens the payment for them. */
 function Asks({ e, org, reload, live }: { e: Ev; org: string; reload: () => Promise<void>; live: boolean }) {
   const { data, reload: again } = useData<{ asks: AskRow[] }>(api(org, `view=asks&event=${e.id}`), undefined, 60_000), [show, setShow] = useState<"WAITING" | "YES" | "NO">("WAITING"), l = data?.asks ?? [], n = (s: string) => l.filter((a) => a.status === s).length, rows = l.filter((a) => a.status === show);
@@ -103,7 +121,7 @@ function Photos({ e, org, reload }: { e: Ev; org: string; reload: () => Promise<
   const [v, setV] = useState(e.extras.photosLink), text = `Thank you for coming to ${e.title}! 💜${e.extras.photosLink ? `\nPhotos: ${e.extras.photosLink}` : ""}\nTell us how it was. See you at the next one.`;
   return <Card title="Say thank you" note="Guests who had a good night come back. Share the photos within two days."><Field label="Link to the photos" hint="Google Drive, Google Photos or Instagram. It also shows on your event page."><input className={inputCls} value={v} placeholder="https://…" onChange={(x) => setV(x.target.value.trim())} /></Field><div className="mt-3 sm:max-w-xs"><Go disabled={v === e.extras.photosLink} run={async () => { await call(api(org), { action: "photos", eventId: e.id, link: v }); await reload(); return "Saved."; }}>Save</Go></div><p className="mt-4 whitespace-pre-line rounded-2xl bg-[#f6f7fb] p-3 text-sm">{text}</p><div className="mt-3"><CopyButton text={text}>Copy for your WhatsApp group</CopyButton></div></Card>;
 }
-export function Small({ children, run, bad }: { children: string; run: () => Promise<void>; bad?: boolean }) {
+export function Small({ children, run, bad }: { children: ReactNode; run: () => Promise<void>; bad?: boolean }) {
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   return <span className="inline-flex flex-col"><button type="button" disabled={busy} className={`${quiet} disabled:opacity-50 ${bad ? "text-[#a81f30]" : ""}`} onClick={async () => { setBusy(true); setErr(""); try { await run(); } catch (e) { setErr(e instanceof Error ? e.message : "Please try again."); } finally { setBusy(false); } }}>{busy ? "Please wait…" : children}</button>{err ? <span role="alert" className="mt-1 max-w-64 text-xs font-semibold text-[#c02636]">{err}</span> : null}</span>;
 }

@@ -11,7 +11,11 @@ import { callBot, getShopBridge, type ShopItem } from "../marketplace/bridge.ts"
 import { HOUSE_ORG_ID } from "../marketplace/config.ts";
 import { listLeads } from "../marketplace/leads.ts";
 import { customerSummary } from "../marketplace/links.ts";
-import { organiserBalance, tellOrganiser } from "../marketplace/orders.ts";
+import { ring } from "../marketplace/bell.ts";
+import { listOrganiserEvents, saveCode } from "../marketplace/events.ts";
+import { askForMoney, organiserBalance, tellOrganiser } from "../marketplace/orders.ts";
+import { saveReach } from "../marketplace/reach.ts";
+import { evScore } from "../marketplace/score.ts";
 import { db, type Actor } from "../marketplace/organisers.ts";
 import { pushTo } from "../marketplace/push.ts";
 import { countOpen } from "../marketplace/reports.ts";
@@ -39,7 +43,7 @@ export async function savePlan(org: string, raw: Record<string, unknown>, actor:
 }
 
 // ---------- the log ----------
-const toMove = (r: Record<string, unknown>): Move => ({ id: String(r.id), key: String(r.key), kind: String(r.kind), state: r.state as Move["state"], auto: Boolean(r.auto), level: Number(r.level) as 1 | 2 | 3, title: String(r.title), why: String(r.why), act: (r.act_json as Act | null) ?? null, tab: String(r.tab), cost: Number(r.cost_inr), expect: r.expect_inr === null ? null : Number(r.expect_inr), base: (r.base_json ?? {}) as Record<string, number>, at: new Date(r.at as string).getTime(), check: r.check_at ? new Date(r.check_at as string).getTime() : null, result: String(r.result), verdict: String(r.verdict) as Verdict, lesson: String(r.lesson), gain: r.gain_inr === null ? null : Number(r.gain_inr), ref: String(r.ref) });
+const toMove = (r: Record<string, unknown>): Move => ({ id: String(r.id), key: String(r.key), kind: String(r.kind), state: r.state as Move["state"], auto: Boolean(r.auto), level: Number(r.level) as 1 | 2 | 3, title: String(r.title), why: String(r.why), act: (r.act_json as Act | null) ?? null, tab: String(r.tab), cost: Number(r.cost_inr), expect: r.expect_inr === null ? null : Number(r.expect_inr), base: (r.base_json ?? {}) as Record<string, number>, at: new Date(r.at as string).getTime(), check: r.check_at ? new Date(r.check_at as string).getTime() : null, result: String(r.result), verdict: String(r.verdict) as Verdict, lesson: String(r.lesson), gain: r.gain_inr === null ? null : Number(r.gain_inr), ref: String(r.ref), due: r.due_at ? new Date(r.due_at as string).getTime() : null });
 export async function moves(org: string): Promise<Move[]> { return (await (await db()).query("SELECT * FROM bi_moves WHERE org = $1 AND (state = 'WAITS' OR at > NOW() - INTERVAL '400 days') ORDER BY at DESC LIMIT 1500", [org])).rows.map(toMove); }
 
 // ---------- facts for the owner ----------
@@ -98,6 +102,11 @@ async function perform(org: string, a: Act, id: string): Promise<{ ok: boolean; 
     const start = ist(Date.now() + 15 * 6e4).slice(0, 16), end = ist(Date.now() + 15 * 6e4 + a.days * DAY).slice(0, 16), r = await callBot<{ ok: boolean; campaign?: string; error?: string }>("__ads", "launchAd", { id, title: x.name, text, picture: new URL(String(e.artwork_url), "https://nightlifez.com").href, link: `https://nightlifez.com/events/${a.slug}?utm_content=ad-${id}`, city: a.city === "Bengaluru" ? "Bangalore" : a.city, km: 25, headline: x.name.slice(0, 40), interests: interestsFor("party").map((i) => INTERESTS.find((y) => y.id === i)?.q).filter(Boolean), ageMin: 21, ageMax: 40, gender: 0, budget: adsFor(a.budget), start, end });
     return { ok: r.ok, say: r.error, ref: r.campaign ?? "", cost: a.budget };
   }
+  if (a.do === "orgMoney") { const by = (await (await db()).query("SELECT created_by FROM organizations WHERE id = $1", [org])).rows[0]?.created_by; const r = await askForMoney(org, { id: String(by ?? ROBOT.id), email: null, role: "autopilot" }); return { ok: true, say: `${rs(r.asked)} is requested. You hear from us when it is on the way.` }; }
+  if (a.do === "orgCode") {
+    const e = (await (await db()).query(`SELECT slug, to_char(starts_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD"T"HH24:MI') AS s FROM events WHERE id = $1 AND organization_id = $2 AND lifecycle_status = 'PUBLISHED'`, [a.eventId, org])).rows[0]; if (!e) return { ok: false, say: "This event is not on sale any more." };
+    await saveCode(org, a.eventId, { code: a.code, kind: "P", value: a.percent, max: a.max, until: e.s }, { id: ROBOT.id, email: null, role: "autopilot" }); return { ok: true, ref: `${e.slug}?code=${a.code}`, say: `The code ${a.code} works now. Send the link to your groups today.` };
+  }
   if (a.do === "orgStop") { await stopAd(org, a.id, ROBOT); return { ok: true, ref: a.id }; }
   const e = (await (await db()).query("SELECT e.title, e.summary, e.category, e.date_label, e.venue_name, g.created_by, (SELECT MIN(t.price_inr) FROM ticket_tiers t WHERE t.event_id = e.id AND NOT t.hidden)::int AS price FROM events e JOIN organizations g ON g.id = e.organization_id WHERE e.id = $1 AND e.organization_id = $2", [a.eventId, org])).rows[0]; if (!e) return { ok: false, say: "This event is gone." };
   const { adText } = await import("../marketplace/adtext.ts"), r = await orderAd(org, { eventId: a.eventId, budget: a.budget, days: a.days, km: 25, text: adText({ title: e.title, about: String(e.summary ?? e.title), when: e.date_label, venueName: e.venue_name, price: e.price ?? 0 }).slice(0, 500), payBy: "SALES", brief: { goal: "tickets", headline: String(e.title).slice(0, 40), interests: interestsFor(String(e.category)) } }, { id: String(e.created_by), email: null, role: "autopilot" });
@@ -108,15 +117,23 @@ async function frontNow(slugs: string[]): Promise<void> {
   await pool.query("UPDATE events SET is_featured = (slug = ANY($1::text[])), updated_at = NOW() WHERE slug = ANY($2::text[]) AND is_featured IS DISTINCT FROM (slug = ANY($1::text[]))", [slugs, [...new Set([...old, ...slugs])]]);
   const { invalidatePublicCatalog } = await import("../publicCatalog.ts"); invalidatePublicCatalog();
 }
+/** The autopilot works at these hours, Indian time. */
+export const ROUNDS = [9, 12, 15, 18, 21];
+export const nextRound = (now: number): number => { const d = new Date(now + 330 * 6e4), h = d.getUTCHours(), r = ROUNDS.find((x) => x > h); d.setUTCHours(r ?? ROUNDS[0]! + 24, 0, 0, 0); return d.getTime() - 330 * 6e4; };
+const clock = (t: number) => { const h = new Date(t + 330 * 6e4).getUTCHours(); return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`; };
 /** Writes the new decisions down, does what it may, and closes what is not true any more. */
 async function carryOut(org: string, drafts: Draft[], plan: Plan, past: Move[], now: number, go: boolean): Promise<{ did: number; wait: number }> {
-  const pool = await db(), open = new Map(past.filter((m) => m.state === "WAITS").map((m) => [m.key, m])); let did = 0, wait = 0, used = adsOf(past, dayOf(now));
+  const pool = await db(), open = new Map(past.filter((m) => m.state === "WAITS").map((m) => [m.key, m])), news: { id: string; title: string; may: boolean; due: number }[] = []; let did = 0, wait = 0, used = adsOf(past, dayOf(now));
   for (const d of drafts) {
     const buys = d.act?.do === "ad" || d.act?.do === "orgAd", /* the limit is checked once more here, right before money moves */ may = Boolean(plan.auto && d.act && d.power && plan.can[d.power] && (!buys || used + (d.cost ?? 0) <= plan.cap)), was = open.get(d.key), id = was?.id ?? crypto.randomBytes(4).toString("hex"); open.delete(d.key);
     const v = [id, org, d.key, d.kind, may, d.level, d.title.slice(0, 220), d.why.slice(0, 900), d.act ? JSON.stringify(d.act) : null, d.tab, d.cost ?? 0, d.expect ?? null, JSON.stringify(d.base ?? {}), d.days ? new Date(now + d.days * DAY) : null];
     await pool.query("INSERT INTO bi_moves (id, org, key, kind, state, auto, level, title, why, act_json, tab, cost_inr, expect_inr, base_json, check_at) VALUES ($1,$2,$3,$4,'WAITS',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (id) DO UPDATE SET auto = $5, level = $6, title = $7, why = $8, act_json = $9, tab = $10, cost_inr = $11, expect_inr = $12, base_json = $13, check_at = $14", v);
-    if (may && go) { await act(org, id, d.act!, true, d.days ?? null); did++; if (buys) used += d.cost ?? 0; } else wait++;
+    // it says first what it will do and when, and does it in a later round if it is still right and nobody said no
+    const due = may ? was?.due ?? nextRound(now) : null; await pool.query("UPDATE bi_moves SET due_at = $2 WHERE id = $1", [id, due ? new Date(due) : null]);
+    if (go && (may ? !was?.due : !was && d.act)) news.push({ id, title: d.title, may, due: due ?? 0 });
+    if (may && go && due! <= now) { await act(org, id, d.act!, true, d.days ?? null); did++; if (buys) used += d.cost ?? 0; } else wait++;
   }
+  const will = news.filter((n) => n.may), ask = news.filter((n) => !n.may); if (go && news.length) await ring(org, "plan", ask.length ? `Needs your OK: ${ask[0]!.title}` : `At ${clock(will[0]!.due)} I will do this: ${will[0]!.title}`, news.length > 1 ? `And ${news.length - 1} more. Tap to see the plan.` : ask.length ? "One tap is enough." : "Say no if you don't want it.", org === HOUSE ? "/admin#intel" : "/organiser/sell#intel", `plan:${ask[0]?.id ?? will[0]!.id}`);
   if (open.size) await pool.query("UPDATE bi_moves SET state = 'SOLVED', at = NOW() WHERE org = $1 AND state = 'WAITS' AND id = ANY($2::text[])", [org, [...open.values()].map((m) => m.id)]);
   return { did, wait };
 }
@@ -148,10 +165,11 @@ async function review(org: string, past: Move[], plan: Plan, now: number): Promi
   const pool = await db(), due = past.filter((m) => (m.state === "DONE" || m.state === "UNDONE") && !m.verdict && m.check && m.check <= now && Object.keys(m.base).length); let n = 0; if (!due.length) return 0;
   const week = org === HOUSE && due.some((m) => m.act?.do === "front") ? await soft("week", getInsights("week", HOST, now), null) : null, leads = due.some((m) => m.key.startsWith("lead:")) ? await soft("leads", listLeads(), []) : [], orgAds = due.some((m) => m.act?.do === "orgAd" || m.act?.do === "orgStop") ? await listAds(org) : [];
   for (const m of due.slice(0, 40)) {
-    const a: After = {}, since = new Date(m.at), eventId = m.act?.do === "tell" ? m.act.event : m.act?.do === "orgAd" ? m.act.eventId : /^(?:share|ad|tell):(.+)$/.exec(m.key)?.[1];
+    const a: After = {}, since = new Date(m.at), eventId = m.act?.do === "tell" ? m.act.event : m.act?.do === "orgAd" ? m.act.eventId : /^(?:share|ad|tell|code):(.+)$/.exec(m.key)?.[1];
     if (m.act?.do === "stopAd") { const r = (await pool.query("SELECT COUNT(*)::int AS n FROM market_orders WHERE kind = 'TICKET' AND NOT is_test AND refund_state = 'NONE' AND paid_at > $1", [since])).rows[0]; a.perDay = r.n / Math.max(1, (now - m.at) / DAY); }
     else if (m.act?.do === "ad") { if (m.state === "UNDONE") { await pool.query("UPDATE bi_moves SET check_at = NULL WHERE id = $1", [m.id]); continue; } const r = m.ref ? await soft("result", callBot<Record<string, { spend?: number; error?: string }>>("__ads", "adResults", [m.ref]), {}) : {}, x = r[m.ref]; if (!x || x.error) continue; const s = (await pool.query("SELECT COUNT(*)::int AS n, COALESCE(SUM(total_inr),0)::int AS inr FROM market_orders WHERE src = $1 AND NOT is_test AND refund_state = 'NONE'", [`ad-${m.id}`])).rows[0]; a.spend = Math.round(Number(x.spend ?? 0) * (1 + AD_GST / 100)); a.sales = s.inr; a.paid = s.n; }
     else if (m.act?.do === "orgAd") { const x = orgAds.find((y) => y.id === m.ref); if (!x || !["DONE", "STOPPED"].includes(x.status)) { if (x?.status === "REFUSED") await pool.query("UPDATE bi_moves SET check_at = NULL WHERE id = $1", [m.id]); continue; } a.spend = Math.round(x.spend * (1 + AD_GST / 100)); a.sales = x.sales; a.paid = x.tickets; }
+    else if (m.act?.do === "orgCode") { const s = (await pool.query("SELECT COALESCE(SUM(qty),0)::int AS n, COALESCE(SUM(tickets_inr),0)::int AS inr FROM market_orders WHERE event_id = $1 AND promo = $2 AND NOT is_test AND refund_state = 'NONE' AND paid_at > $3", [m.act.eventId, m.act.code, since])).rows[0]; a.paid = s.n; a.sales = s.inr; }
     else if (m.act?.do === "orgStop") { const x = orgAds.find((y) => y.id === (m.act as { id: string }).id); a.spend = x?.spend; }
     else if (m.act?.do === "front") { if (!week) continue; a.form = week.steps.form; a.week = week.steps.visitors; }
     else if (m.base.step !== undefined) a.step = leads.find((l) => m.key.includes(`:${l.orgId}:`))?.step;
@@ -165,11 +183,11 @@ async function review(org: string, past: Move[], plan: Plan, now: number): Promi
 
 // ---------- what the page shows ----------
 export interface Check { name: string; tone: "good" | "wait" | "bad" | ""; say: string; tab: string }
-export interface Shown extends Omit<Move, "act" | "base" | "ref" | "at" | "check"> { at: string; check: string | null; can: boolean; undo: boolean; does: string; /** the exact message, for reading before it goes out */ text: string }
+export interface Shown extends Omit<Move, "act" | "base" | "ref" | "at" | "check" | "due"> { at: string; check: string | null; can: boolean; undo: boolean; does: string; /** when the autopilot does it by itself */ due: string | null; /** a link to send to people */ share: string; /** the exact message, for reading before it goes out */ text: string }
 export interface MarketView { today: MarketDay; before: { day: string; data: MarketDay } | null; gaps: Gap[]; rivals: Rival[]; sides: { own: number; organiser: number; outside: number } }
-export interface IntelView { side: "owner" | "organiser"; at: string; plan: Plan; checks: Check[]; waits: Shown[]; log: Shown[]; card: { made: number; right: number; wrong: number; gain: number; strict: number; brave: number }; ranges: Range[]; costKinds: { name: string; amount: number }[]; months: { month: string; own: number; fees: number }[]; speed: Speed | null; goal: GoalView | null; steps: Step[]; market: MarketView; dues: Due[]; notes: string[]; adsUsed: number; best: { weekday: string; hour: string } | null; push: { title: string; day: string; city: string; visitors: number; paid: number; left: number }[] }
-const DOES: Record<Act["do"], string> = { stopAd: "Stop it", ad: "Start the ad", front: "Show them first", tell: "Send it", orgAd: "Order the ad", orgStop: "Stop it" };
-export const show = (m: Move): Shown => { const { act: a, base: _b, ref: _r, at, check, ...x } = m; void _b; void _r; return { ...x, at: new Date(at).toISOString(), check: check ? new Date(check).toISOString() : null, can: m.state === "WAITS" && Boolean(a), undo: canUndo(m), does: a ? DOES[a.do] : "", text: a?.do === "tell" ? a.text : "" }; };
+export interface IntelView { side: "owner" | "organiser"; at: string; plan: Plan; checks: Check[]; waits: Shown[]; log: Shown[]; card: { made: number; right: number; wrong: number; gain: number; strict: number; brave: number }; ranges: Range[]; costKinds: { name: string; amount: number }[]; months: { month: string; own: number; fees: number }[]; speed: Speed | null; goal: GoalView | null; steps: Step[]; market: MarketView; /** next round of the autopilot */ next: string; dues: Due[]; notes: string[]; adsUsed: number; best: { weekday: string; hour: string } | null; push: { title: string; day: string; city: string; visitors: number; paid: number; left: number }[] }
+const DOES: Record<Act["do"], string> = { stopAd: "Stop it", ad: "Start the ad", front: "Show them first", tell: "Send it", orgAd: "Order the ad", orgStop: "Stop it", orgCode: "Make the code", orgMoney: "Request it" };
+export const show = (m: Move): Shown => { const { act: a, base: _b, ref: _r, at, check, due, ...x } = m; void _b; void _r; return { ...x, at: new Date(at).toISOString(), check: check ? new Date(check).toISOString() : null, can: m.state === "WAITS" && Boolean(a), undo: canUndo(m), does: a ? DOES[a.do] : "", due: m.state === "WAITS" && m.auto && due ? new Date(due).toISOString() : null, share: a?.do === "orgCode" && m.state === "DONE" && m.ref ? `https://nightlifez.com/events/${m.ref}` : "", text: a?.do === "tell" ? a.text : "" }; };
 async function marketView(list: Listing[], today: string, city: string | null, g: Gap[]): Promise<MarketView> {
   const old = (await (await db()).query("SELECT to_char(day,'YYYY-MM-DD') AS day, data FROM bi_days WHERE org = 'market' AND day <= $1::date - 6 ORDER BY day DESC LIMIT 1", [today])).rows[0], out = city ? list.filter((e) => e.city === city) : list, n = (s: Listing["side"]) => out.filter((e) => e.side === s).length;
   return { today: marketOf(out.filter((e) => e.side !== "own")), before: old ? { day: String(old.day), data: old.data as MarketDay } : null, gaps: g, rivals: RIVALS, sides: { own: n("own"), organiser: n("organiser"), outside: n("outside") } };
@@ -187,13 +205,13 @@ function ownerChecks(f: OwnerFacts, adsError: string): Check[] {
   ];
 }
 const VIEW = (org: string) => `bi_view:${org}`;
-type Kept = Omit<IntelView, "plan" | "waits" | "log" | "card" | "adsUsed" | "dues">;
+type Kept = Omit<IntelView, "plan" | "waits" | "log" | "card" | "adsUsed" | "dues" | "next">;
 /** The page of one side. Facts are worked out at most every 30 minutes; decisions and settings are always fresh. */
 export async function getView(org: string, fresh = false): Promise<IntelView> {
   const now = Date.now(), plan = await getPlan(org); let k = await read<Kept>(VIEW(org)); // opening the page only reads; what the autopilot may do alone it does in its own rounds
   if (!k || fresh || now - Date.parse(k.at) > 30 * 6e4) { await think(org, now, fresh).catch((e) => { if (!k || fresh) throw e; console.error("[intel] page", e instanceof Error ? e.message : e); /* the last good page is better than none, and it says its time */ }); k = (await read<Kept>(VIEW(org)))!; }
   const past = await moves(org), m = mind(past, now), today = dayOf(now);
-  return { ...k, goal: plan.goal && k.goal && k.goal.amount === plan.goal.amount && k.goal.by === plan.goal.by ? k.goal : null, plan, waits: past.filter((x) => x.state === "WAITS").sort((a, b) => a.level - b.level || b.at - a.at).map(show), log: past.filter((x) => x.state !== "WAITS" && x.state !== "SOLVED").slice(0, 200).map(show), card: { made: m.made, right: m.right, wrong: m.wrong, gain: m.gain, strict: m.strict, brave: m.brave }, adsUsed: adsOf(past, today), dues: soon(plan, org === HOUSE, today, 120) };
+  return { ...k, goal: plan.goal && k.goal && k.goal.amount === plan.goal.amount && k.goal.by === plan.goal.by ? k.goal : null, plan, waits: past.filter((x) => x.state === "WAITS").sort((a, b) => a.level - b.level || b.at - a.at).map(show), log: past.filter((x) => x.state !== "WAITS" && x.state !== "SOLVED").slice(0, 200).map(show), card: { made: m.made, right: m.right, wrong: m.wrong, gain: m.gain, strict: m.strict, brave: m.brave }, adsUsed: adsOf(past, today), next: new Date(nextRound(now)).toISOString(), dues: soon(plan, org === HOUSE, today, 120) };
 }
 /** One full round for one side: check old decisions, gather, decide, act, keep the page. */
 export async function think(org: string, now = Date.now(), go = true): Promise<{ judged: number; did: number; wait: number }> {
@@ -204,6 +222,7 @@ export async function think(org: string, now = Date.now(), go = true): Promise<{
     if (org === HOUSE) {
       const g = await gather(plan, past, now), f = g.facts, r = await carryOut(org, decide(f, plan, past, now), plan, past, now, go), rows = g.list.filter((e) => e.side !== "outside" || e.visitors >= 10);
       await pool.query("INSERT INTO bi_days (day, org, data) VALUES ($1::date,'market',$2) ON CONFLICT (day, org) DO UPDATE SET data = $2", [f.today, JSON.stringify(g.market)]);
+      await saveReach(g.list.filter((e) => e.side !== "own").map((e) => ({ city: e.city, cat: e.cat, visitors: e.visitors }))).catch((e) => console.error("[intel] reach", e));
       const notes = [g.adsError ? `Ads: ${g.adsError}. Their cost is missing in every number here.` : "", plan.keep === null && f.four.own ? "Profit is not shown, because it is not known what you keep from one of your own passes." : "", f.waiting.checking ? `${f.waiting.checking} payments still wait for the bank check. They are counted as sales.` : ""].filter(Boolean);
       const kept: Kept = { side: "owner", at: new Date(now).toISOString(), checks: ownerChecks(f, g.adsError), ranges: g.ranges, costKinds: g.costKinds, months: g.months, speed: f.speed, goal: f.goal, steps: g.steps, market: await marketView(g.list, f.today, null, f.gaps), notes, best: await bestTime(null), push: rows.sort((a, b) => b.visitors + 20 * b.paid - (a.visitors + 20 * a.paid)).slice(0, 10).map((e) => ({ title: e.title, day: e.day, city: e.city, visitors: e.visitors, paid: e.paid, left: f.events.find((x) => x.slug === e.slug)?.left ?? 0 })) };
       await write(VIEW(org), kept); return { judged, ...r };
@@ -241,17 +260,22 @@ async function gatherOrg(org: string, plan: Plan, now: number): Promise<{ facts:
 }
 
 // ---------- the clock ----------
-/** Called every hour. The owner's round runs at 9, 14 and 19 o'clock, each organiser's once a day, and one short message goes out in the morning. */
+/** Called every hour. The owner's round runs every 3 hours from 9 to 21, each organiser's once a day (every round if his autopilot is on), and one short message goes out in the morning. */
 export async function intelSweep(now = Date.now()): Promise<Record<string, unknown> | null> {
-  const h = Number(ist(now).slice(11, 13)), today = dayOf(now), slot = h >= 19 ? "19" : h >= 14 ? "14" : h >= 9 ? "09" : ""; if (!slot || h >= 23) return null;
+  const h = Number(ist(now).slice(11, 13)), today = dayOf(now), slot = h >= 23 ? "" : String(ROUNDS.filter((r) => r <= h).at(-1) ?? "").padStart(2, "0"); if (!Number(slot)) return null;
   const pool = await db(), first = async (key: string, v: string) => Boolean((await pool.query("INSERT INTO market_settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value = $2 WHERE market_settings.value <> $2", [key, v])).rowCount), out: Record<string, unknown> = {};
   if (await first("bi_slot", `${today} ${slot}`)) out.owner = await think(HOUSE, now, Boolean(await read(VIEW(HOUSE))) /* the very first round only gives advice, so a person sees it before anything is done */).catch((e) => { console.error("[intel] owner", e instanceof Error ? e.message : e); return "failed"; });
   // a few organisers an hour, so the other hourly work is never late
-  const orgs = (await pool.query("SELECT g.id FROM organizations g WHERE g.id <> $1 AND g.created_by IS NOT NULL AND g.approval_status = 'APPROVED' AND EXISTS (SELECT 1 FROM events e WHERE e.organization_id = g.id AND e.lifecycle_status <> 'DRAFT') AND COALESCE((SELECT value FROM market_settings WHERE key = 'bi_org_day:' || g.id),'') <> $2 ORDER BY g.id LIMIT 12", [HOUSE, today])).rows as { id: string }[]; let n = 0;
-  for (const o of orgs) if (await first(`bi_org_day:${o.id}`, today)) { await think(o.id, now).then(() => n++).catch((e) => console.error("[intel] organiser", e instanceof Error ? e.message : e)); }
+  const orgs = (await pool.query("SELECT g.id FROM organizations g WHERE g.id <> $1 AND g.created_by IS NOT NULL AND g.approval_status = 'APPROVED' AND EXISTS (SELECT 1 FROM events e WHERE e.organization_id = g.id AND e.lifecycle_status <> 'DRAFT') AND COALESCE((SELECT value FROM market_settings WHERE key = 'bi_org_day:' || g.id),'') <> CASE WHEN (SELECT value FROM market_settings WHERE key = 'bi_plan:' || g.id) LIKE '%\"auto\":true%' THEN $3 ELSE $2 END ORDER BY g.id LIMIT 12", [HOUSE, today, `${today} ${slot}`])).rows as { id: string }[]; let n = 0;
+  for (const o of orgs) if (await first(`bi_org_day:${o.id}`, (await getPlan(o.id)).auto ? `${today} ${slot}` : today)) { await tips(o.id, today).catch((e) => console.error("[intel] tip", e instanceof Error ? e.message : e)); await think(o.id, now).then(() => n++).catch((e) => console.error("[intel] organiser", e instanceof Error ? e.message : e)); }
   out.organisers = n;
   if (slot === "09" && (await getPlan(HOUSE)).can.brief && (await first("bi_brief", today))) out.brief = await brief(now).catch((e) => { console.error("[intel] brief", e instanceof Error ? e.message : e); return false; });
-  await pool.query("DELETE FROM bi_days WHERE day < CURRENT_DATE - 400"); return out;
+  await pool.query("DELETE FROM bi_days WHERE day < CURRENT_DATE - 400"); await pool.query("DELETE FROM notices WHERE at < NOW() - INTERVAL '60 days'"); return out;
+}
+/** One tip a day at most: what is missing on the page of the next event, and only if it is worth something. */
+async function tips(org: string, today: string): Promise<void> {
+  const l = (await listOrganiserEvents(org)).filter((e) => e.status === "PUBLISHED" && !e.over && e.sold < e.tickets && Date.parse(e.starts) - Date.parse(today) > 2 * DAY).sort((a, b) => a.starts.localeCompare(b.starts)), pool = await db();
+  for (const e of l.slice(0, 5)) { const s = evScore(e), m = s.missing[0]; if (s.score >= 85 || !m || m.points < 5) continue; if ((await pool.query("SELECT 1 FROM notices WHERE org = $1 AND kind = 'tip' AND (ref = $2 OR (ref LIKE $3 AND at > NOW() - INTERVAL '3 days'))", [org, `tip:${e.id}:${m.key}`, `tip:${e.id}:%`])).rowCount) continue; await ring(org, "tip", `${e.title}: score ${s.score} of 100`, `+${m.points} for ${m.name.toLowerCase()}. ${m.why}`, "/organiser/sell#events", `tip:${e.id}:${m.key}`); return; }
 }
 /** The morning in a few lines, to the owner's own WhatsApp. */
 async function brief(now: number): Promise<boolean> {

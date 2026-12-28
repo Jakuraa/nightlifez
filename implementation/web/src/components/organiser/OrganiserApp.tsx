@@ -4,10 +4,12 @@ import { openReport, setReportOrg } from "@/lib/trouble";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { Box, call, Field, Go, inputCls } from "@/components/market/ui";
-import { Chip, useData, Wait } from "@/components/admin/parts";
+import { Chip, Panel, useData, Wait } from "@/components/admin/parts";
 import { resetClientSession } from "@/lib/clientSession";
 import { rememberRole, switchRole } from "@/lib/roleSwitch";
+import { ORG_KINDS } from "@/lib/marketplace/bellTypes";
 import type { Power } from "@/lib/marketplace/team";
+import { Bell } from "@/components/bell/Bell";
 import { Events } from "./Events";
 import { HomeTab } from "./HomeTab";
 import { Login } from "./Login";
@@ -19,6 +21,7 @@ const Numbers = dynamic(() => import("./Numbers").then((m) => m.NumbersTab), { l
 const Intel = dynamic(() => import("@/components/intel/Intel").then((m) => m.Intel), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Ads = dynamic(() => import("./Ads").then((m) => m.Ads), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Help = dynamic(() => import("./Help").then((m) => m.Help), { loading: () => <Wait state="load" reload={async () => {}} /> }), SettingsTab = dynamic(() => import("./Settings").then((m) => m.SettingsTab), { loading: () => <Wait state="load" reload={async () => {}} /> });
+const BellSettings = dynamic(() => import("@/components/bell/BellSettings").then((m) => m.BellSettings), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Team = dynamic(() => import("./Team").then((m) => m.Team), { loading: () => <Wait state="load" reload={async () => {}} /> });
 
 export type Tab = "home" | "intel" | "events" | "door" | "numbers" | "ads" | "money" | "team" | "account" | "help";
@@ -38,7 +41,7 @@ const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" className="size-
 const Logo = () => <div className="flex min-w-0 items-center gap-2.5"><img src="/brand/nightlifez-globe.png" alt="" className="size-9 rounded-xl" /><div><div className="font-extrabold leading-tight tracking-tight">NIGHTLIFEZ</div><div className="text-sm text-[#5e6473]">Organisers</div></div></div>;
 
 export function OrganiserApp() {
-  const [org, setOrg] = useState(""), [tab, setTab] = useState<Tab>("home"), [eventId, setEventId] = useState(""), [more, setMore] = useState(false), [name, setName] = useState("");
+  const [org, setOrg] = useState(""), [tab, setTab] = useState<Tab>("home"), [eventId, setEventId] = useState(""), [more, setMore] = useState(false), [tones, setTones] = useState(false), [name, setName] = useState("");
   const home = useData<Home>(org ? api(org) : API, undefined, 90_000), d = home.data, o = d?.organiser, reload = home.reload;
   const may = useCallback((p: Power | null) => !p || Boolean(o?.powers.includes(p)), [o]);
   const tabs = TABS.filter((t) => may(t.power) && (t.id !== "home" || o?.role !== "DOOR") && (t.id !== "intel" || may("money")));
@@ -73,7 +76,8 @@ export function OrganiserApp() {
       </aside>
       <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-4 lg:px-8 lg:pb-16 lg:pt-8">
         <header className="mb-4 flex items-start justify-between gap-3 lg:hidden"><Logo /><div className="max-w-[50%] text-right [&_p]:justify-end">{who}</div></header>
-        <h1 className="mb-4 text-2xl font-extrabold tracking-tight sm:text-3xl">{TABS.find((t) => t.id === now)!.name}</h1>
+        <div className="mb-4 flex items-center justify-between gap-3"><h1 className="min-w-0 text-2xl font-extrabold tracking-tight sm:text-3xl">{TABS.find((t) => t.id === now)!.name}</h1><Bell q={`org=${encodeURIComponent(o.id)}`} orgApi={may("events") ? api(o.id) : undefined} go={(t) => go(t as Tab)} news={() => void reload()} settings={() => setTones(true)} /></div>
+        {tones ? <Panel title="Sound and notifications" close={() => setTones(false)}><BellSettings side="ORG" q={`org=${encodeURIComponent(o.id)}`} kinds={ORG_KINDS.filter((k) => may(k.power as Power)).map((k) => k.id)} /></Panel> : null}
         {d.answers ? <a href="/report" className="mb-4 flex min-h-12 items-center justify-between gap-3 rounded-2xl bg-[#e3ebff] px-4 font-bold text-[#173bb0]"><span>NIGHTLIFEZ answered your report</span><span aria-hidden>→</span></a> : null}
         {now === "home" ? <HomeTab {...props} /> : now === "intel" ? <Intel url={api(o.id, "view=intel")} post={api(o.id)} may={o.role === "OWNER"} go={(t) => go(t as Tab)} /> : now === "events" ? <Events {...props} openId={eventId} /> : now === "door" ? <Door {...props} openId={eventId} /> : now === "numbers" ? <Numbers {...props} openId={eventId} /> : now === "ads" ? <Ads {...props} openId={eventId} /> : now === "money" ? <MoneyTab {...props} /> : now === "team" ? <Team {...props} /> : now === "help" ? <Help {...props} /> : <SettingsTab key={o.id} {...props} />}
       </main>

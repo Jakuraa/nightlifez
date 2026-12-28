@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { type AuditLogEntry, type City, type FeatureFlag, type RefundRequest, type RoleAssignmentRecord, type SupportCase, type UserAccount } from "@nightlifez/shared";
 import { AdminCreatorsTable } from "@/components/admin/AdminCreatorsTable";
-import { call, day, Field, Go as Do, inputCls, rs } from "@/components/market/ui";
+import { BellSettings } from "@/components/bell/BellSettings";
+import { CanChange, call, day, Field, Go as Do, inputCls, rs } from "@/components/market/ui";
 import { num, Tile } from "./charts";
 import { MyLogin } from "./people";
 import { Card, Chip, Grid, ink, List, Panel, Pick, useData, Wait } from "./parts";
@@ -36,14 +37,15 @@ export function Team({ o, reload }: { o: Overview; reload: Reload }) {
 /** The activity log in plain words. */
 const SAID: Record<string, string> = { ACCESS_GIVEN: "Gave somebody access", ACCESS_CHANGED: "Changed somebody's access", ACCESS_CLOSED: "Closed somebody's access", ACCESS_OPENED: "Opened somebody's access again", ACCESS_REMOVED: "Removed somebody's access", OWN_NUMBER_CHANGED: "Changed the own login number", OWN_MAIL_CHANGED: "Changed the own mail address", LISTING_REFUSED: "Listing refused by the check", REPORT_SOLVED: "Solved a report", REPORT_ANSWERED: "Answered a report", REPORT_NOTE: "Wrote a note on a report", REPORT_STATE: "Changed the state of a report", SERVER_BILL_CHANGED: "Changed the server bills", CLOUDFLARE_KEY_ADDED: "Connected the Cloudflare statistics", CLOUDFLARE_KEY_REMOVED: "Removed the Cloudflare statistics", AI_ON: "Switched the WhatsApp AI on", AI_OFF: "Switched the WhatsApp AI off", CHAT_AI_ON: "AI answers this customer again", CHAT_AI_OFF: "AI is quiet for this customer", CHAT_REPLY: "Wrote to a customer", COST_ADDED: "Added a cost", COST_ENDED: "Ended a monthly cost", COST_DELETED: "Deleted a cost", LINK_INVESTOR: "Gave an investor a link", LINK_TEAM: "Gave the team a link", LINK_CLOSE: "Closed a private link", LINK_OPEN: "Opened a private link again", LINK_DELETE: "Deleted a private link", EVENT_ON: "Put an event back on sale", EVENT_OFF: "Stopped an event", EVENT_CREATED: "New event", ASSIGN_ROLE: "Gave someone a power", REVOKE_ROLE: "Took a power away", ORGANISER_APPROVE: "Approved an organiser", ORGANISER_REJECT: "Sent an organiser back", ORGANISER_SUSPEND: "Stopped an organiser", ORGANISER_VERIFICATION_SUBMITTED: "Organiser sent his papers", PLATFORM_CREATORS_VIEWED: "Opened the creators list" };
 const act = (s: string) => SAID[s.replace(/[\s.:-]+/g, "_").toUpperCase()] ?? s.replace(/_/g, " ").toLowerCase().replace(/^./, (x) => x.toUpperCase());
-type Sub = "me" | "log" | "support" | "site" | "cities" | "creators" | "health";
+type Sub = "me" | "bell" | "log" | "support" | "site" | "cities" | "creators" | "health";
 export function Settings({ o, reload, boss }: { o: Overview; reload: Reload; boss: boolean }) {
   const [sub, setSub] = useState<Sub>("log"), ops = useData<Ops>(sub === "health" ? "/api/admin/ops" : null), [title, setTitle] = useState(""), [body, setBody] = useState(""), [to, setTo] = useState("USER"), [city, setCity] = useState({ slug: "", name: "", state: "" });
   const open = o.supportCases.filter((c) => c.status !== "RESOLVED").length + o.refunds.filter((r) => r.status === "REQUESTED" || r.status === "APPROVED").length;
   return (
     <div className="space-y-4">
-      <Pick<Sub> label="Part" value={sub} set={setSub} items={[...(boss ? [["me", "My login"] as const] : []), ["log", "Activity log"], ["support", `Support${open ? ` ${open}` : ""}`], ["site", "Website"], ["cities", "Cities"], ["creators", "Creators"], ["health", "System health"]]} />
+      <Pick<Sub> label="Part" value={sub} set={setSub} items={[...(boss ? [["me", "My login"] as const] : []), ["bell", "Sound and notifications"], ["log", "Activity log"], ["support", `Support${open ? ` ${open}` : ""}`], ["site", "Website"], ["cities", "Cities"], ["creators", "Creators"], ["health", "System health"]]} />
       {sub === "me" ? <MyLogin /> : null}
+      {sub === "bell" ? <CanChange.Provider value={true}><BellSettings side="TEAM" q="side=team" /></CanChange.Provider> : null}
       {sub === "log" ? <Card title="Activity log" note="Who did what. Nobody can change this list."><List rows={o.auditLogs} id={(a) => a.id} step={12} search={(a) => `${a.action} ${a.targetType} ${a.targetId} ${a.actorEmail} ${a.actorRole}`} empty="Nothing recorded yet." cols={[{ name: "Action", main: true, get: (a) => act(a.action) }, { name: "On", left: true, get: (a) => <span className="break-all">{/^(usr|org|evt)_|^platform/.test(a.targetId) ? a.targetType.replace(/[_.]/g, " ") : `${a.targetType.replace(/[_.]/g, " ")} ${a.targetId.replace(/-/g, " ")}`}</span> }, { name: "By", left: true, get: (a) => a.actorEmail?.includes("@") ? a.actorEmail : roleName(a.actorRole ?? "") }, { name: "Time", get: (a) => day(a.createdAt) }]} /></Card> : null}
       {sub === "support" ? <Grid>
         <Card title="Support cases"><List rows={o.supportCases} id={(c) => c.id} step={6} empty="No support cases." cols={[{ name: "Case", main: true, get: (c) => <>{c.subject}<span className={`block text-xs font-medium ${ink}`}>{c.notes.at(-1)?.text}</span></> }, { name: "State", get: (c) => c.status === "RESOLVED" ? <Chip tone="good">Solved</Chip> : <Do quiet run={async () => { await send("/api/support", "PATCH", { id: c.id, status: "RESOLVED", note: "Solved by the super admin" }); await reload(); }}>Mark solved</Do> }]} /></Card>

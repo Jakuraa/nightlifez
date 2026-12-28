@@ -7,12 +7,15 @@ import { addGuest, checkIn, getDoor, importGuests, removeGuest, undoCheckIn } fr
 import { getSales } from "@/lib/insights/sales";
 import { listAds, orderAd, stopAd } from "@/lib/marketplace/adrun";
 import { asRange, COSTS, getAccounts, getSettlement, INCOMES, removeEntry, saveEntry } from "@/lib/marketplace/accounts";
-import { TERMS_VERSION } from "@/lib/marketplace/config";
+import { HOUSE_ORG_ID, TERMS_VERSION } from "@/lib/marketplace/config";
 import { decideAsks, listAsks } from "@/lib/marketplace/requests";
+import { decideReserve, listReservations } from "@/lib/marketplace/reserve";
+import { ring } from "@/lib/marketplace/bell";
+import { reachBase } from "@/lib/marketplace/reach";
 import { getSettings, saveSettings } from "@/lib/marketplace/settings";
 import { savePhotosLink, cancelOrganiserEvent, EVENT_CATEGORIES, EVENT_CITIES, listCodes, listOrganiserEvents, pauseOrganiserEvent, removeCode, saveCode, saveOrganiserEvent } from "@/lib/marketplace/events";
 import { CHANNELS, customerSummary, getTags, linkNames, listSources, makeLink, paidPromoter, removeLink, saveTags, setSpend } from "@/lib/marketplace/links";
-import { askForMoney, getStatement, organiserBalance, syncPaidOrders } from "@/lib/marketplace/orders";
+import { askForMoney, getStatement, organiserBalance, syncPaidOrders, syncSoon } from "@/lib/marketplace/orders";
 import { checkBrandName, db, saveContact, saveFile, saveUpi, submitVerification, type Actor } from "@/lib/marketplace/organisers";
 import { noteStep } from "@/lib/marketplace/leads";
 import { guardSave, unreadCount } from "@/lib/marketplace/reports";
@@ -37,7 +40,7 @@ const PAGES: Record<string, string> = { home: "Home", events: "Events", door: "D
 /** The names the owner reads. The door scanner is left out: it would fill the list on every event night. */
 /** What the listing guard reads: everything the public can see later. */
 const GUARDED = new Set(["start", "event", "settings", "code", "ad", "link"]);
-const DID: Record<string, string> = { start: "Create brand", verify: "Send details", contact: "Change contact", upi: "Change UPI ID", book: "Add own cost or income", event: "Save event", pause: "Pause or resume event", cancel: "Cancel event", guest: "Add guest", link: "Make tracking link", tags: "Save ad pixels", code: "Make discount code", ad: "Order an ad", askMoney: "Request money", terms: "Accept terms", member: "Add team member", settings: "Save settings", guests: "Paste guest list", asks: "Answer guest requests", photos: "Send photos", promoterPaid: "Pay promoter" };
+const DID: Record<string, string> = { start: "Create brand", verify: "Send details", contact: "Change contact", upi: "Change UPI ID", book: "Add own cost or income", event: "Save event", pause: "Pause or resume event", cancel: "Cancel event", guest: "Add guest", link: "Make tracking link", tags: "Save ad pixels", code: "Make discount code", ad: "Order an ad", askMoney: "Request money", terms: "Accept terms", member: "Add team member", settings: "Save settings", guests: "Paste guest list", asks: "Answer guest requests", reserve: "Answer reservations", photos: "Send photos", promoterPaid: "Pay promoter" };
 
 /** ?view=home (default) | door | insights | ads | money | team. Each view needs its own power. &org= for people who work for more than one organiser. */
 export async function GET(request: Request) {
@@ -46,21 +49,21 @@ export async function GET(request: Request) {
   try {
     const q = new URL(request.url).searchParams, view = q.get("view") ?? "home", seats = await seatsOf(s), seat = pickSeat(seats, q.get("org")), host = buyersHost(request.headers.get("x-forwarded-host") || request.headers.get("host"));
     if (seat && seat.role !== "OWNER") await markSeen(seat.orgId, s.user.id);
-    const sync = () => syncPaidOrders().catch((e) => console.error("[market] sync", e instanceof Error ? e.message : e)); // never blocks the page
+    const sync = () => (q.get("fresh") === "1" ? syncPaidOrders() : syncSoon()).catch((e) => console.error("[market] sync", e instanceof Error ? e.message : e)); // never blocks the page
     if (view === "home") {
       const base = { phone: s.user.phone ?? null, categories: EVENT_CATEGORIES, cities: EVENT_CITIES, channels: CHANNELS, seats: seats.map(({ orgId, name, role }) => ({ orgId, name, role })) };
       if (!seat) return ok({ ...base, organiser: null });
       await sync();
       const pool = await db(), may = (p: Power) => seat.powers.includes(p);
-      const [v, events, money, settings, answers] = await Promise.all([
+      const [v, events, money, settings, answers, reach] = await Promise.all([
         pool.query("SELECT status, contact_name, contact_phone, address, social_link, gstin, pan_last4, account_last4, upi_shown, review_note, payouts_paused, COALESCE((SELECT t.version FROM organiser_terms t WHERE t.organization_id = organiser_verifications.organization_id), agreed_terms_version) AS terms FROM organiser_verifications WHERE organization_id = $1", [seat.orgId]),
-        listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null, getSettings(seat.orgId), unreadCount(s.user.id)
+        listOrganiserEvents(seat.orgId), may("money") ? getStatement(seat.orgId) : null, getSettings(seat.orgId), unreadCount(s.user.id), reachBase()
       ]);
       const views = may("insights") ? await getEventViews(events.map((e) => e.slug), host).catch(() => ({} as Awaited<ReturnType<typeof getEventViews>>)) : {};
       const d = v.rows[0] ?? null, details = !d ? null : may("owner") ? d : { status: d.status, payouts_paused: d.payouts_paused };
       // The organiser sees his own ticket money. Our fee is between the buyer and us, and buyers' phone numbers stay with us.
       return ok({ ...base, organiser: { id: seat.orgId, name: seat.name, status: seat.status, role: seat.role, powers: seat.powers, details, ...(d && may("owner") && d.terms !== TERMS_VERSION ? { newTerms: true } : {}) },
-        events: events.map((e) => ({ ...e, money: may("money") || may("events") ? e.money : null, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), ...(money ? { money } : {}), settings, answers });
+        events: events.map((e) => ({ ...e, money: may("money") || may("events") ? e.money : null, views: views[e.slug] ?? { views: 0, visitors: 0, form: 0 } })), ...(money ? { money } : {}), settings, answers, reach });
     }
     if (view === "door") { const x = need(seat, "door"); if (q.get("fresh") === "1") await sync(); return ok(await getDoor(x.orgId, q.get("event") ?? "")); }
     if (view === "insights") {
@@ -73,6 +76,7 @@ export async function GET(request: Request) {
     if (view === "accounts") { const x = need(seat, "money"), r = asRange(q.get("from"), q.get("to")); await sync(); return ok({ ...(await getAccounts(x.orgId, r.from, r.to)), costKinds: COSTS, incomeKinds: INCOMES }); }
     if (view === "settlement") { const x = need(seat, "money"), r = await getSettlement(x.orgId, q.get("id") ?? ""); return r ? ok(r) : fail("Settlement not found.", 404); }
     if (view === "asks") { const x = need(seat, "events"); return ok({ asks: await listAsks(x.orgId, q.get("event") || null) }); }
+    if (view === "reserve") { const x = need(seat, "events"); return ok({ reservations: await listReservations(x.orgId, q.get("event") || null) }); }
     if (view === "codes") { const x = need(seat, "events"); return ok({ codes: await listCodes(x.orgId, q.get("event") ?? "") }); }
     if (view === "ads") { const x = need(seat, "ads"); await sync(); const [sources, tags, ads, b] = await Promise.all([listSources(x.orgId, host), getTags(x.orgId), listAds(x.orgId), organiserBalance(x.orgId)]); return ok({ sources, tags, ads: ads.map(({ organiser: _o, ...a }) => { void _o; return a; }), fromSales: x.powers.includes("money") ? b.sure : 0 }); }
     if (view === "team") { const x = need(seat, "owner"); const [team, history] = await Promise.all([listTeam(x.orgId), teamHistory(x.orgId)]); return ok({ team, history }); }
@@ -108,11 +112,11 @@ export async function POST(request: Request) {
       if (name.length < 3 || name.length > 60) return fail("Please type your brand name.");
       await checkBrandName(name);
       const o = await createOrganization({ name, legalName: name, contactEmail: actor.email ?? `${actor.id}@organiser.nightlifez.com`, citySlug: "bengaluru" }, actor);
-      step.org = o.id; return ok({ ok: true, id: o.id });
+      step.org = o.id; await ring(HOUSE_ORG_ID, "organiser", `👋 New organiser: ${name}`, "Call them today. A call brings them on board fastest.", "/admin#organisers", `org:${o.id}`); return ok({ ok: true, id: o.id });
     }
     const who = async (x: Seat) => ({ ...actor, name: x.role === "OWNER" ? "Owner" : (await listTeam(x.orgId)).find((t) => t.phone === s.user!.phone)?.name ?? "Team" });
     switch (b.action) {
-      case "verify": return ok(await submitVerification(need(seat, "owner").orgId, b.details, actor));
+      case "verify": { const x = need(seat, "owner"), r = await submitVerification(x.orgId, b.details, actor); await ring(HOUSE_ORG_ID, "organiser", `📄 ${x.name} sent the papers`, "Please check them. They cannot sell before you approve them.", "/admin#organisers"); return ok(r); }
       case "contact": await saveContact(need(seat, "owner").orgId, (b.details ?? {}) as Record<string, unknown>, actor); return ok({ ok: true });
       case "upi": await saveUpi(need(seat, "owner").orgId, b.upiId, actor); return ok({ ok: true });
       case "book": await saveEntry(need(seat, "money").orgId, b, actor); return ok({ ok: true });
@@ -120,6 +124,7 @@ export async function POST(request: Request) {
       case "settings": await saveSettings(need(seat, "owner").orgId, b.settings, actor, b.everywhere === true); invalidatePublicCatalog(); return ok({ ok: true });
       case "guests": return ok({ added: await importGuests(need(seat, "events").orgId, event, b.text, actor) });
       case "asks": return ok({ done: await decideAsks(need(seat, "events").orgId, (Array.isArray(b.ids) ? b.ids : []).map(String), b.yes === true, actor) });
+      case "reserve": return ok(await decideReserve(need(seat, "events").orgId, String(b.id ?? ""), b.yes === true, String(b.reason ?? ""), actor));
       case "photos": await savePhotosLink(need(seat, "events").orgId, event, b.link); invalidatePublicCatalog(); return ok({ ok: true });
       case "promoterPaid": await paidPromoter(need(seat, "ads").orgId, String(b.code ?? ""), b.amount, actor); return ok({ ok: true });
       case "event": { const e = (b.event ?? {}) as { publish?: boolean; extras?: { phone?: string } }; if (e.publish && !e.extras?.phone) return fail("Please add a phone number buyers can call. New buyers trust an event more when somebody answers.");

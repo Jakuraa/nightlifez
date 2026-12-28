@@ -13,7 +13,8 @@ import { FilterLine, TimePick, VisitorFilter } from "./filters";
 import { resetClientSession } from "@/lib/clientSession";
 import { CanChange, day, LoginBox, rs } from "@/components/market/ui";
 import { num, pct, Tile } from "./charts";
-import { Card, Grid, ink, useData, Wait } from "./parts";
+import { Bell } from "@/components/bell/Bell";
+import { Card, Grid, ink, Panel, useData, Wait } from "./parts";
 import { Ads, Behaviour, Findings, findings, FunnelCard, rupee, TimeCard, Visitors } from "./views";
 import { OrganiserDesk } from "./leads";
 import { ContactBook, OwnerBooks } from "./accounts";
@@ -21,6 +22,7 @@ import { Customers, Events, Money, Orders, OrgAds, Requests, WhatsApp, type Cont
 import type { Overview } from "./system";
 import { type ReportsData } from "./reports";
 
+const BellSettings = dynamic(() => import("@/components/bell/BellSettings").then((m) => m.BellSettings), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Team = dynamic(() => import("./system").then((m) => m.Team), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Intel = dynamic(() => import("@/components/intel/Intel").then((m) => m.Intel), { loading: () => <Wait state="load" reload={async () => {}} /> });
 const Reports = dynamic(() => import("./reports").then((m) => m.Reports), { loading: () => <Wait state="load" reload={async () => {}} /> });
@@ -45,7 +47,7 @@ const HELP: Record<Tab, string> = {
   organisers: "Check papers, follow every lead after your call, and see where organisers stop.", whatsapp: "The AI, the messages and the bookings waiting for you.", reports: "What guests and organisers tell you, refused listings and page errors.", tech: "Are the servers healthy, how hard do they work, and what do they cost.", team: "Give somebody the admin page or a part of it, or share the numbers with a link.", settings: "Your own login, activity log, support, website and cities.",
 };
 export function AdminApp({ statsKey }: { statsKey?: string }) {
-  const [tab, setTab] = useState<Tab>("home"), [period, setPeriod] = useState<Period>("today"), [more, setMore] = useState(false), [filter, setFilter] = useState<Filter>({}), cut = tab === "behaviour" || tab === "events" ? filterQuery(filter) : "";
+  const [tab, setTab] = useState<Tab>("home"), [period, setPeriod] = useState<Period>("today"), [more, setMore] = useState(false), [tones, setTones] = useState(false), [filter, setFilter] = useState<Filter>({}), cut = tab === "behaviour" || tab === "events" ? filterQuery(filter) : "";
   const ins = useData<Insights & { viewer: Viewer }>(`/api/admin/insights?period=${period}${cut}`, statsKey, 60_000), who = ins.data?.viewer, tabs = who ? TABS.filter((t) => who.tabs.includes(t[0])) : statsKey ? TABS.slice(0, 1) : TABS;
   const go = useCallback((t: string) => { if (location.hash.slice(1) !== t) location.hash = t; setMore(false); window.scrollTo(0, 0); }, []);
   useEffect(() => { const read = () => { const h = location.hash.slice(1) as Tab; setTab(tabs.some((t) => t[0] === h) ? h : "home"); }; read(); addEventListener("hashchange", read); return () => removeEventListener("hashchange", read); }, [tabs.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -67,8 +69,9 @@ export function AdminApp({ statsKey }: { statsKey?: string }) {
     <div className="min-h-screen bg-[#f6f7fb] text-[#111319] lg:pl-56">
       <style dangerouslySetInnerHTML={{ __html: "[data-testid=site-footer]{display:none!important}body>div.flex-1{padding-bottom:0!important}" }} />
       <aside className="fixed inset-y-0 left-0 z-50 hidden w-56 flex-col gap-1 overflow-y-auto bg-[#111319] p-3 lg:flex"><a href="/" className="mb-3 flex items-center gap-2.5 px-2 pt-2 text-white"><img src="/brand/nightlifez-globe.png" alt="" className="size-8 rounded-lg" /><span><b className="block leading-tight">NIGHTLIFEZ</b><span className="text-xs text-white/60">{who?.kind === "investor" ? "Investor view" : who?.kind === "team" ? "Team view" : statsKey ? "Numbers" : who?.kind === "staff" ? (who.write.length ? "Team" : "Read only") : "Super admin"}</span></span></a><nav aria-label="Admin" className="space-y-0.5">{tabs.map((t) => link(t))}</nav>{full ? <button type="button" onClick={() => void out()} className="mt-auto min-h-11 rounded-xl px-3 text-left text-sm font-bold text-white/60 hover:text-white">Log out</button> : null}</aside>
-      <header className="sticky top-0 z-40 border-b border-[#e4e6f0] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 lg:px-6"><h1 className="text-lg font-extrabold tracking-tight">{title}</h1><span className={`text-xs ${ink}`} role="status">{d ? <><b className={d.online ? "text-[#0a7a43]" : ""}>● {num(d.online)} online</b><span className="hidden sm:inline"> · {day(d.updated)}</span></> : ""}</span>{TIMED.includes(tab) ? <div className="flex w-full flex-wrap gap-1.5 sm:ml-auto sm:w-auto"><Row><TimePick value={period} set={setPeriod} /></Row>{tab === "behaviour" || tab === "events" ? <VisitorFilter filter={filter} set={setFilter} options={d?.options} /> : null}</div> : null}</div></header>
+      <header className="sticky top-0 z-40 border-b border-[#e4e6f0] bg-white/95 backdrop-blur"><div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 lg:px-6"><h1 className="text-lg font-extrabold tracking-tight">{title}</h1><span className={`text-xs ${ink}`} role="status">{d ? <><b className={d.online ? "text-[#0a7a43]" : ""}>● {num(d.online)} online</b><span className="hidden sm:inline"> · {day(d.updated)}</span></> : ""}</span>{ready && full && who?.kind !== "investor" ? <span className="ml-auto sm:order-last sm:ml-0"><Bell q="side=team" go={go} news={() => void ins.reload()} settings={() => setTones(true)} /></span> : null}{TIMED.includes(tab) ? <div className="flex w-full flex-wrap gap-1.5 sm:ml-auto sm:w-auto"><Row><TimePick value={period} set={setPeriod} /></Row>{tab === "behaviour" || tab === "events" ? <VisitorFilter filter={filter} set={setFilter} options={d?.options} /> : null}</div> : null}</div></header>
 
+      {tones ? <Panel title="Sound and notifications" close={() => setTones(false)}><CanChange.Provider value={true}><BellSettings side="TEAM" q="side=team" /></CanChange.Provider></Panel> : null}
       <main className="mx-auto max-w-6xl px-3 pb-28 pt-4 sm:px-4 lg:px-6 lg:pb-12">
         {!d ? <Wait state={ins.state} reload={ins.reload} /> : (<CanChange.Provider value={change}><div className={ins.data?.period === period ? "" : "opacity-50"}><p className={`mb-3 px-1 text-sm ${ink}`}>{HELP[tab]}{full && !change && !LOOK.includes(tab) ? <b className="text-[#7a4f00]"> You can only look here.</b> : null}</p>{tab === "behaviour" || tab === "events" ? <div className="mb-3"><FilterLine filter={filter} set={setFilter} /></div> : null}
           {tab === "home" ? <Home d={d} ads={ads.data} c={c} m={m} open={count.data?.open ?? 0} go={(t) => { if (tabs.some((x) => x[0] === t)) go(t); }} statsKey={statsKey} people={who?.kind !== "investor"} reload={async () => { await ctl.reload(); }} /> : null}

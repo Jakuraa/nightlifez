@@ -5,12 +5,13 @@ import { call, Field, Go, inputCls } from "@/components/market/ui";
 import { Card, Pick } from "@/components/admin/parts";
 import type { Settings } from "@/lib/marketplace/settings";
 import type { TabProps } from "./OrganiserApp";
+import { BellSettings } from "@/components/bell/BellSettings";
 import { Account } from "./Account";
 import { Photo } from "./Photo";
 import { CopyButton } from "./Share";
 import { api } from "./types";
 
-type Part = "page" | "new" | "details";
+type Part = "page" | "new" | "bell" | "details";
 /** The public page, what new listings start with, and the account itself. */
 export function SettingsTab(p: TabProps) {
   const { d, o, org, reload } = p, first = d.settings, [part, setPart] = useState<Part>(o.details && o.status !== "REJECTED" && o.status !== "SUSPENDED" ? "page" : "details"), [s, setS] = useState<Settings | null>(first ?? null), [all, setAll] = useState(false), put = (x: Partial<Settings>) => setS((v) => (v ? { ...v, ...x } : v));
@@ -19,8 +20,8 @@ export function SettingsTab(p: TabProps) {
   const tick = (k: "showCount" | "noindex" | "tellSales", name: string, note: string) => s ? <label className="flex items-start gap-3"><input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#1f4fe0]" checked={s[k]} onChange={(e) => put({ [k]: e.target.checked })} /><span><b className="block text-sm">{name}</b><span className="text-xs text-[#5e6473]">{note}</span></span></label> : null;
   return (
     <div className="space-y-4">
-      <Pick<Part> label="Part" value={part} set={setPart} items={[["page", "Public page"], ["new", "New events and messages"], ["details", "My details"]]} />
-      {part === "details" || !s ? <Account {...p} /> : part === "page" ? <>
+      <Pick<Part> label="Part" value={part} set={setPart} items={[["page", "Public page"], ["new", "New events and messages"], ["bell", "Sound and notifications"], ["details", "My details"]]} />
+      {part === "bell" ? <BellSettings side="ORG" q={`org=${encodeURIComponent(org)}`} /> : part === "details" || !s ? <Account {...p} /> : part === "page" ? <>
         <Card title="Your public page" note="All your events on one page, with your story and your number.">
           {o.status === "APPROVED" ? <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl bg-[#f6f7fb] p-3"><span className="min-w-0 flex-1 basis-60 break-all text-sm font-semibold">{url}</span><CopyButton text={url} /><a href={url} target="_blank" rel="noopener" className="inline-flex min-h-11 items-center rounded-full border border-[#d5d8e6] bg-white px-4 text-sm font-bold">See page</a></div> : <p className="mb-5 rounded-2xl bg-[#fff1d6] p-3 text-sm font-semibold text-[#7a4f00]">Your page opens as soon as we approve your account.</p>}
           <div className="grid gap-4 sm:grid-cols-2">

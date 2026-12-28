@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { recordAuditLog } from "../authStore.ts";
 import { publishOrganiserEvents, readExtras } from "./events.ts";
+import { ring } from "./bell.ts";
 import { tellOrganiser } from "./orders.ts";
 import { db, type Actor } from "./organisers.ts";
 
@@ -25,6 +26,7 @@ export async function askToJoin(slug: string, raw: Record<string, unknown>): Pro
   // the same number asks again: the first request stays, so nobody can read another person's answer by typing his number
   const r = await pool.query("INSERT INTO join_requests (id, organization_id, event_id, secret, name, phone, age, gender, instagram, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (event_id, phone) DO NOTHING", [id, e.organization_id, e.id, secret, name, phone, age, gender, instagram, note]);
   if (!r.rowCount) return { error: "This number has asked already. Open this page on the same phone to see the answer." };
+  await ring(String(e.organization_id), "ask", `🙋 ${name} asks to join`, String(e.title), "/organiser/sell#events", `ask:${id}`);
   // one message for the first request that waits, not one for each
   if ((await pool.query("SELECT COUNT(*)::int AS n FROM join_requests WHERE event_id = $1 AND status = 'WAITING'", [e.id])).rows[0].n === 1) await tellOrganiser(String(e.organization_id), `🙋 ${name} asks to join ${e.title}.\n\nSay yes or no in your account, under Events. Only a yes can pay.`);
   return { token: `${id}.${secret}` };

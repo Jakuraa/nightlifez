@@ -45,7 +45,7 @@ test("notifications: signed as the standard asks, only to real push services, go
   const { saveSub, pushTo, publicKey, setPushFetchForTests, pushHost } = mod.push, calls: { url: string; auth: string; body: unknown }[] = []; let status = 201;
   setPushFetchForTests((async (u: string, o: RequestInit) => { calls.push({ url: String(u), auth: (o.headers as Record<string, string>).Authorization!, body: o.body }); return new Response(null, { status }); }) as never);
   await assert.rejects(saveSub(id("g"), "USER", "https://evil.example/x", ""), /cannot get/); assert.equal(pushHost("https://web.push.apple.com/abc"), true); assert.equal(pushHost("https://web.push.apple.com.evil.com/abc"), false);
-  await saveSub(id("g"), "USER", `https://fcm.googleapis.com/fcm/send/${run}`, "Test"); assert.equal(await pushTo("TEAM", [id("g")]), 0); assert.equal(await pushTo("USER", [id("g")]), 1);
+  await saveSub(id("g"), "USER", `https://fcm.googleapis.com/fcm/send/${run}`, "Test"); assert.equal(await pushTo("USER", [id("other")]), 0); assert.equal(await pushTo("USER", [id("g")]), 1);
   const [, t, k] = /^vapid t=([^,]+), k=(.+)$/.exec(calls[0]!.auth)!, [h, b, s] = t!.split("."); assert.equal(k, await publicKey()); assert.equal(calls[0]!.body, undefined);
   const raw = Buffer.from(k!, "base64url"), key = await crypto.webcrypto.subtle.importKey("raw", raw, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]); assert.equal(await crypto.webcrypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(s!, "base64url"), Buffer.from(`${h}.${b}`)), true);
   const c = JSON.parse(Buffer.from(b!, "base64url").toString()); assert.equal(c.aud, "https://fcm.googleapis.com"); assert.ok(c.exp * 1000 - Date.now() < 24 * 36e5);

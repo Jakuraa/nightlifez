@@ -427,4 +427,47 @@ CREATE TABLE IF NOT EXISTS bi_days (
   data JSONB NOT NULL,
   PRIMARY KEY (day, org)
 );
+ALTER TABLE bi_moves ADD COLUMN IF NOT EXISTS due_at TIMESTAMPTZ;
+ALTER TABLE ticket_tiers ADD COLUMN IF NOT EXISTS door_inr INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS market_reservations (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  secret TEXT NOT NULL,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  age INTEGER NOT NULL,
+  people INTEGER NOT NULL CHECK (people BETWEEN 1 AND 20),
+  arrive TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'WAITING' CHECK (status IN ('WAITING','YES','NO','OFF')),
+  reason TEXT NOT NULL DEFAULT '',
+  guest_id TEXT,
+  rings INTEGER NOT NULL DEFAULT 1,
+  rung_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  decided_at TIMESTAMPTZ,
+  decided_by TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_market_reservations_one ON market_reservations (event_id, phone) WHERE status IN ('WAITING','YES');
+CREATE INDEX IF NOT EXISTS idx_market_reservations_org ON market_reservations (organization_id, status, created_at DESC);
+CREATE TABLE IF NOT EXISTS notices (
+  id BIGSERIAL PRIMARY KEY,
+  org TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  ref TEXT UNIQUE,
+  at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_notices_org ON notices (org, id DESC);
+CREATE TABLE IF NOT EXISTS notify_settings (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  side TEXT NOT NULL CHECK (side IN ('ORG','TEAM')),
+  seen BIGINT NOT NULL DEFAULT 0,
+  settings_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  PRIMARY KEY (user_id, side)
+);
 `;

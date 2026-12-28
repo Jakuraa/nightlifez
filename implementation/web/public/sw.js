@@ -85,7 +85,9 @@ self.addEventListener("push", (event) => {
       .catch(() => null)
       .then((j) => {
         const n = (j && j.news) || { title: "NIGHTLIFEZ", body: "There is something new for you.", url: "/", tag: "news" };
-        return self.registration.showNotification(n.title, { body: n.body, tag: n.tag, renotify: true, icon: "/icons/icon-192x192.png", badge: "/icons/icon-192x192.png", data: { url: n.url } });
+        // a page that is open plays its own sound and asks for the news at once
+        self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => all.forEach((c) => c.postMessage({ nlz: "bell" }))).catch(() => undefined);
+        return self.registration.showNotification(n.title, { body: n.body, tag: n.tag, renotify: true, requireInteraction: Boolean(n.hold), ...(n.vibrate === false ? {} : { vibrate: n.hold ? [400, 200, 400, 200, 800] : [200, 100, 200] }), ...(n.answer ? { actions: [{ action: "yes", title: "Confirm" }, { action: "open", title: "Open" }] } : {}), icon: "/icons/icon-192x192.png", badge: "/icons/icon-192x192.png", data: { url: n.url, answer: n.answer || null } });
       })
   );
 });
@@ -93,6 +95,16 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin);
   if (url.origin !== self.location.origin) return;
+  const answer = event.notification.data && event.notification.data.answer;
+  if (event.action === "yes" && answer) {
+    event.waitUntil(
+      fetch("/api/market/organiser?org=" + encodeURIComponent(answer.org), { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reserve", id: answer.id, yes: true }) })
+        .then((r) => r.json().then((j) => (r.ok ? "Confirmed. The guest is on your door list." : j.error || "Please open the app."))).catch(() => "No internet. Please open the app.")
+        .then((body) => self.registration.showNotification("Reservation", { body, tag: "rv-done", icon: "/icons/icon-192x192.png", badge: "/icons/icon-192x192.png", data: { url: url.pathname + url.hash } }))
+        .then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => all.forEach((c) => c.postMessage({ nlz: "bell" }))))
+    );
+    return;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => {
       const open = all.find((c) => new URL(c.url).pathname === url.pathname);
