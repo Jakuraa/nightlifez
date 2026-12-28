@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { failed, gate, noStore } from "@/lib/admin/access";
-import { getCloud, getTech, saveBill, saveKey } from "@/lib/admin/tech";
+import { getCloud, getTech, saveKey } from "@/lib/admin/tech";
 import { checkSharedRateLimit } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>, g = await gate(request, b.action === "key" ? { main: true } : { on: "tech", level: "w" }); if ("response" in g) return g.response;
   if (!(await checkSharedRateLimit(`tech-w:${g.actor.id}`, 12, 60_000))) return failed("Please wait a minute.", 429);
   try {
-    if (b.action === "key") await saveKey(b.key, g.actor); else if (b.action === "fresh") await getCloud(true); else if (["bill", "billOff", "plan"].includes(String(b.action))) await saveBill(b, g.actor); else return failed("Unknown action.");
+    if (b.action === "key") await saveKey(b.key, g.actor); else if (b.action === "fresh") await getCloud(true); else return failed("Unknown action.");
     return NextResponse.json({ ok: true }, { headers: noStore });
   } catch (e) { if (e instanceof Error && !(e as { code?: string }).code) return failed(e); console.error("[tech]", e); return failed("Please try again.", 503); }
 }
