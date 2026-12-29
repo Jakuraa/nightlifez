@@ -119,7 +119,7 @@ async function frontNow(slugs: string[]): Promise<void> {
 }
 /** The autopilot works at these hours, Indian time. */
 export const ROUNDS = [9, 12, 15, 18, 21];
-export const nextRound = (now: number): number => { const d = new Date(now + 330 * 6e4), h = d.getUTCHours(), r = ROUNDS.find((x) => x > h); d.setUTCHours(r ?? ROUNDS[0]! + 24, 0, 0, 0); return d.getTime() - 330 * 6e4; };
+export const nextRound = (now: number): number => { const d = new Date(now + 330 * 6e4), h = d.getUTCHours(), r = ROUNDS.find((x) => x > h); d.setUTCHours(r ?? ROUNDS[0]! + 24, 37, 0, 0); /* the hourly job runs at :37 in India; the page must say the real time */ return d.getTime() - 330 * 6e4; };
 const clock = (t: number) => { const h = new Date(t + 330 * 6e4).getUTCHours(); return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`; };
 /** Writes the new decisions down, does what it may, and closes what is not true any more. */
 async function carryOut(org: string, drafts: Draft[], plan: Plan, past: Move[], now: number, go: boolean): Promise<{ did: number; wait: number }> {
