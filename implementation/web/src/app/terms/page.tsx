@@ -54,7 +54,8 @@ const sections: LegalSection[] = [
     <li>Maya and Kabir are automatic helpers (bots) of NIGHTLIFEZ. They answer with ready-made texts, they are not guests and do not come to events. All other people in Mates are guests like you.</li>
     <li>We do not check who somebody is beyond the phone number, and we are not there when you meet. Meet at the event, watch your drink, and leave when something feels wrong.</li>
     <li>Keep phone numbers, links and payments out of chats and comments. Circles and comments can be read by everybody.</li>
-    <li>Not allowed: insults, pressure, sexual messages, asking for money, selling things, or using a photo of somebody else. We can hide a comment and put a person on hold after reports.</li>
+    <li>Not allowed: offering or asking for company for money, insults, pressure, sexual messages, asking for money, selling things, or using a photo of somebody else. We can hide a comment and put a person on hold after reports.</li>
+    <li><strong>One pays for both:</strong> a ticket from a companion is a gift. It gives no right to anything in return, and the companion keeps it whatever happens later. Tickets are paid only on NIGHTLIFEZ, never to each other. If a ticket is refunded, the money goes to the person who paid, and the pass of the companion ends too. The entry rules of the event count for both.</li>
     <li>“I&apos;m going” is not a ticket. Tickets are bought here under these terms, also when somebody you wanted to meet does not come.</li>
   </ul> },
   { id: "risk", title: "Your safety and your things", body: <p>You come to an event by your own choice. Please take care of your health, your way home and your belongings. Do not drink and drive. The organiser and the place are responsible for safety at the event.</p> },

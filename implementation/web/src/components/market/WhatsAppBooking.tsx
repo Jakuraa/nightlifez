@@ -20,6 +20,8 @@ export function WhatsAppBooking({ item: first, plain, unlock, which = "Which tic
   const [promo, setPromo] = useState<{ code: string; types: TicketType[] } | null>(null), [codeBox, setCodeBox] = useState(false), [code, setCode] = useState(""), [codeErr, setCodeErr] = useState(""), [ans, setAns] = useState<Record<string, string>>({});
   const [tel, setTel] = useState(""), [known, setKnown] = useState(false), [done, setDone] = useState<{ end: string; url: string } | null>(null);
   const [name, setName] = useState(""), [age, setAge] = useState(""), [gender, setGender] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  // a link from a chat says which ticket and how many: a couple ticket, or two passes
+  useEffect(() => { const q = new URLSearchParams(location.search), t = first.types?.find((x) => x.id === q.get("t") && x.left > 0), n = Number(q.get("q")); if (t) setType(t.id); if (!first.fix && Number.isInteger(n) && n > 1 && n <= 10) setQty(n); }, [first]);
   useEffect(() => { try { const m = JSON.parse(localStorage.getItem("nlz") || "{}") as { name?: string; age?: number; g?: string; tel?: string }; if (m.tel) setTel(m.tel); if (m.name) setName(m.name); if (m.age) setAge(String(m.age)); if (m.g) setGender(m.g); } catch { /* no saved details */ } setKnown(Boolean(chatKey())); }, []);
   const page = `/events/${item.slug}`, typed = useRef(new Set<string>());
   const ask4 = (er: string, text: string) => { setErr(text); trouble(`Booking form: ${text}`); track("err", page, er); };

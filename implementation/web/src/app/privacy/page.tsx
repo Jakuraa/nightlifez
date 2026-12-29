@@ -144,11 +144,14 @@ const sections: LegalSection[] = [
         <ul>
           <li><strong>You choose who sees your profile:</strong> everybody in Mates, only women, or only your mates (you both said yes to a chat). They see your first name, gender, age group, city, photo, what you like, your line, how many people like and follow you, and the nights you go to or like, with a mark if you have a ticket.</li>
           <li><strong>More switches in your profile:</strong> who may say hi, the green dot “here now”, your nights, comments on your profile, and the reminder. You can change them at any time.</li>
+          <li><strong>Looking for a companion:</strong> your open plan (the night, whom you look for, who pays) is seen by the people it is for. Whom you want to meet in general is a private setting: it only decides who is shown to whom.</li>
+          <li><strong>Tickets between companions:</strong> when one pays for both, the companion gets the pass with its code. The companion does not see what was paid, a phone number or the payment. The organiser sees both first names at the door.</li>
           <li><strong>Only mates</strong> see your Instagram name. <strong>Nobody</strong> sees your budget: we use it to suggest nights. A no to a hello is never told to anybody.</li>
           <li><strong>Circles</strong> are open group chats. What you write there, and your comments under a night, can be read by everybody, with your first name, also when you hide your profile. Visitors without a login see only the first letter of a name.</li>
           <li><strong>Comments on your profile</strong> are shown to others only after you say yes to each one.</li>
           <li>The organiser of a night sees how many people like it or go, and the comments with first names.</li>
           <li>What you write to Maya or Kabir, our bots, is answered on your own phone and not sent to us or to any AI company. We only count that somebody wrote.</li>
+          <li><strong>Notifications</strong> come only if you switch them on, also without a login. Your browser gives us an address for that phone, and you can switch it off in the browser or in your profile. If you wrote to us on WhatsApp, we may invite you to Mates once. Reply STOP and nothing more comes.</li>
           <li>Lines in circles are deleted after 14 days, chats 90 days after the last message, a photo after 90 days without a visit. If somebody reported a chat, our team can read it, and we keep it for up to 14 days after the report.</li>
           <li>You can delete everything yourself: Mates, your photo at the top, “Leave Mates and delete my data”. If your place is on hold after reports, we keep only that fact.</li>
         </ul>

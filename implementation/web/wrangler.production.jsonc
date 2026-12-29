@@ -29,7 +29,7 @@
   "tail_consumers": [{ "service": "nightlifez-watch" }],
   // Once an hour: copies paid orders, refreshes the event list. Not every 5 minutes: that would keep
   // the database awake all month (about 180 of the 100 free hours). Pages also refresh orders on open.
-  "triggers": { "crons": ["7 * * * *"] },
+  "triggers": { "crons": ["7 * * * *", "*/5 * * * *"] },
   // Next to the database (Neon, Singapore): a page that needs 10 queries saves about 10 round trips.
   "placement": { "region": "aws:ap-southeast-1" },
   // Workers Paid allows up to 5 minutes; keep a tight ceiling so a runaway request fails fast.

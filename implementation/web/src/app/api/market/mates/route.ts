@@ -2,15 +2,16 @@ import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { EVENT_CITY_NAMES } from "@/lib/cityNames";
 import { freePlace, joinWait, waits } from "@/lib/marketplace/waits";
-import { answer, block, chat, follow, forgetMe, going, leave, mine, photoOf, saveLook, savePerson, sayHi, suggestNight, tap, team, write } from "@/lib/mates/mates";
+import { answer, answerPay, block, chat, follow, forgetMe, giveMine, going, leave, mine, photoOf, saveLook, savePerson, sayHi, setPay, suggestNight, tap, team, write } from "@/lib/mates/mates";
 import { addNote, circle, circles, circleSay, fit, heart, joinCircle, joinMine, nights, nightTalk, noteAct, people, pickList, profilePage, tick } from "@/lib/mates/social";
+import { endPlan, invite, joinPlan, plans, savePlan } from "@/lib/mates/plans";
 import { CIRCLE } from "@/lib/mates/words";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 const json = (v: unknown, status = 200) => NextResponse.json(v, { status, headers: { "Cache-Control": "private, no-store" } });
 const fail = (e: unknown) => { if (e instanceof Error && !(e as { code?: string }).code) return json({ error: e.message }, 400); console.error("[mates]", e); return json({ error: "Please try again in a minute." }, 503); };
-const CHAT = /^mc_[0-9a-f]{12}$/, PID = /^mp_[0-9a-f]{16}$/, SLUG = /^[a-z0-9-]{3,120}$/, slug = (v: unknown) => { const s = String(v ?? ""); return SLUG.test(s) ? s : ""; }, town = (v: unknown) => { const s = String(v ?? ""); return s in EVENT_CITY_NAMES ? s : ""; };
+const CHAT = /^mc_[0-9a-f]{12}$/, PID = /^mp_[0-9a-f]{16}$/, PLAN = /^pl_[0-9a-f]{16}$/, SLUG = /^[a-z0-9-]{3,120}$/, slug = (v: unknown) => { const s = String(v ?? ""); return SLUG.test(s) ? s : ""; }, town = (v: unknown) => { const s = String(v ?? ""); return s in EVENT_CITY_NAMES ? s : ""; };
 /** Open chats ask every few seconds and photos come in a bunch. Counting those in the database would cost more than the answer, so each server counts for itself. */
 const near = new Map<string, { n: number; till: number }>();
 function quick(key: string, max: number): boolean { const now = Date.now(), b = near.get(key); if (!b || b.till < now) { if (near.size > 5000) near.clear(); near.set(key, { n: 1, till: now + 60_000 }); return true; } return ++b.n <= max; }
@@ -22,6 +23,7 @@ export async function GET(request: Request) {
     if (p) { const f = on && PID.test(p) && quick(`p:${id}`, 400) ? await photoOf(s, p) : null; return f ? new NextResponse(new Uint8Array(f.bytes), { headers: { "Content-Type": f.type, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" } }) : json({ error: "No photo." }, 404); }
     if (!(await checkSharedRateLimit(`mates-read:${id}`, on ? 150 : 240, 60_000))) return json({ error: "Please wait a minute." }, 429);
     if (q.get("events")) return json({ events: await pickList() }); if (q.get("talk")) return json(await nightTalk(who, slug(q.get("talk")))); if (q.get("nights")) return json(await nights(who, town(q.get("nights")))); if (q.get("circles")) return json({ circles: await circles(who, town(q.get("circles"))) });
+    if (q.get("plans") !== null) return json({ plans: await plans(who, { city: town(q.get("plans")), slug: slug(q.get("e")) }) });
     const r = q.get("circle"); if (r) { const v = CIRCLE.test(r) ? await circle(who, r) : null; return v ? json(v) : json({ error: "This circle is gone." }, 404); }
     if (!on) return json({ error: "Please log in." }, 401); if (q.get("people")) return json({ people: await people(s, { only: String(q.get("people")) }) });
     const pid = q.get("p"); if (pid) { const v = PID.test(pid) ? await profilePage(s, pid) : null; return v ? json(v) : json({ error: "This person is gone." }, 404); }
@@ -44,7 +46,14 @@ export async function POST(request: Request) {
       case "forget": await forgetMe(s); break;
       case "going": await going(s, slug(b.e), b.on !== false, b.note); break;
       case "follow": await follow(s, b.pid, b.on !== false); break;
-      case "heart": await heart(s, kind, ref, b.on !== false); break;
+      case "heart": return json({ ok: true, ...(await heart(s, kind, ref, b.on !== false) ?? {}) });
+      case "plan": if (!(await talk())) return slow(); return json({ id: await savePlan(s, b) });
+      case "planEnd": await endPlan(s, String(b.id ?? "")); break;
+      case "planJoin": if (!(await talk())) return slow(); return PLAN.test(String(b.id)) ? json({ id: await joinPlan(s, String(b.id)) }) : json({ error: "This plan is closed." }, 404);
+      case "invite": if (!(await talk())) return slow(); return PID.test(String(b.pid)) ? json({ id: await invite(s, String(b.pid), slug(b.e), b.pay) }) : json({ error: "This person is gone." }, 404);
+      case "pay": await setPay(s, c, b.pay); break;
+      case "payYes": await answerPay(s, c, b.yes === true); break;
+      case "give": await giveMine(s, c); break;
       case "note": if (!(await talk())) return slow(); await addNote(s, kind, ref, b.text); break;
       case "noteAct": await noteAct(s, Number(b.id) || 0, String(b.act)); break;
       case "join": await joinCircle(s, String(b.r ?? ""), b.on !== false); break;

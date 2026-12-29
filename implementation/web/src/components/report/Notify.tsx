@@ -6,12 +6,12 @@ import { phoneKind } from "@/lib/trouble";
 
 const API = "/api/market/push", bytes = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
 /** Notifications on this phone, also when the app is closed. TEAM: new reports. USER: our answers. */
-export function Notify({ kind, text }: { kind: "TEAM" | "USER"; /** what comes, in one line */ text?: string }) {
+export function Notify({ kind, text, nudge }: { kind: "TEAM" | "USER"; /** what comes, in one line */ text?: string; /** only shown while there is something to switch on */ nudge?: boolean }) {
   const [s, setS] = useState<"wait" | "no" | "iphone" | "blocked" | "off" | "on">("wait"), team = kind === "TEAM";
   useEffect(() => { void (async () => {
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return setS(/iPhone|iPad/.test(navigator.userAgent) ? "iphone" : "no"); if (Notification.permission === "denied") return setS("blocked");
     const r = await navigator.serviceWorker.getRegistration().catch(() => undefined), sub = await r?.pushManager.getSubscription().catch(() => null); setS(sub && Notification.permission === "granted" ? "on" : "off");
-    if (sub && Notification.permission === "granted" && team) void call(API, { kind, endpoint: sub.endpoint, device: phoneKind() }).catch(() => {});
+    if (sub && Notification.permission === "granted") void call(API, { kind, endpoint: sub.endpoint, device: phoneKind() }).catch(() => {});
   })(); }, [kind, team]);
   const on = async () => {
     if ((await Notification.requestPermission()) !== "granted") { setS(Notification.permission === "denied" ? "blocked" : "off"); return ""; }
@@ -19,7 +19,7 @@ export function Notify({ kind, text }: { kind: "TEAM" | "USER"; /** what comes, 
     const was = await r.pushManager.getSubscription(), key = bytes(k.key); if (was) await was.unsubscribe().catch(() => false);
     const sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource }); await call(API, { kind, endpoint: sub.endpoint, device: phoneKind() }); setS("on"); return "";
   };
-  if (s === "wait" || (s === "no" && !team)) return null;
+  if (s === "wait" || (s === "no" && !team) || (nudge && s !== "off")) return null;
   const box = "rounded-2xl bg-[#f6f7fb] p-4 text-sm";
   if (s === "no") return <p className={box}>This browser cannot show notifications. Please open this page in Chrome on your phone.</p>;
   if (s === "iphone") return <p className={box}>For notifications on an iPhone: open this page in Safari, tap Share, then “Add to Home Screen”. Open NIGHTLIFEZ from the Home Screen and come back here.</p>;

@@ -18,7 +18,7 @@ test("production Wrangler config: production runtime, nightlifez.com account, au
   assert.equal(prod.main, "cloudflare/production-worker.ts");
   // Load-bearing: anything else makes the schema bootstrap seed QA/demo data into production.
   assert.equal(prod.vars.NIGHTLIFEZ_ENV, "production");
-  assert.deepEqual(prod.triggers.crons, ["7 * * * *"]); // hourly: every 5 minutes would keep the database awake all month
+  assert.deepEqual(prod.triggers.crons, ["7 * * * *", "*/5 * * * *"]); // the work is hourly; every 5 minutes only one KV note is read, so the database can sleep
   assert.equal(prod.vars.NIGHTLIFEZ_MARKETPLACE_MODE, "true");
   assert.equal(prod.durable_objects.bindings[0].script_name, "nightlifez-wa-ai");
   assert.ok(prod.compatibility_flags.includes("nodejs_compat"));

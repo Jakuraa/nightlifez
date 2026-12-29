@@ -27,6 +27,8 @@ const join = (a: Access | null, b: Access | null): Access | null => {
   return { boss: a.boss || b.boss, main: a.main || b.main, papers: a.papers || b.papers, phones: a.phones || b.phones, can, template: b.template };
 };
 /** Read on every request, so taking a power away works at once. Only a phone number WhatsApp has proven counts. */
+/** A mentor sees every page, also one that was built after he got the access. */
+const grantsOf = (r: { template: unknown; grants_json: unknown }): Grants => (r.template === "readonly" ? templateOf("readonly")!.can : cleanGrants(r.grants_json));
 export async function accessOf(s: AuthSessionView): Promise<Access | null> {
   const u = s.user; if (!u || u.status === "SUSPENDED") return null;
   if (s.roles.includes("platform_super_admin")) return { ...BOSS, main: await isMain(u.id) };
@@ -34,7 +36,7 @@ export async function accessOf(s: AuthSessionView): Promise<Access | null> {
   const r = (await (await db()).query("SELECT * FROM admin_access WHERE phone = $1 AND NOT off AND (until_at IS NULL OR until_at > NOW())", [u.phone])).rows[0]; if (!r) return old;
   if (!r.last_seen_at || Date.now() - new Date(r.last_seen_at).getTime() > 6e5) await (await db()).query("UPDATE admin_access SET last_seen_at = NOW() WHERE id = $1", [r.id]);
   if (r.template === "full") return { ...BOSS, main: false };
-  return join(old, { boss: false, main: false, papers: r.papers, phones: r.phones, can: cleanGrants(r.grants_json), template: String(r.template) });
+  return join(old, { boss: false, main: false, papers: r.papers, phones: r.phones, can: grantsOf(r), template: String(r.template) });
 }
 export const levelOf = (a: Access | null, t: Tab): Level | null => a?.can[t] ?? null;
 
@@ -55,7 +57,7 @@ export async function listPeople(me: string | null): Promise<Person[]> {
     pool.query("SELECT r.id, r.role, r.created_at, u.id AS uid, u.full_name, u.phone, u.email FROM role_assignments r JOIN users u ON u.id = r.user_id WHERE r.role LIKE 'platform_%' OR r.role IN ('support_agent','finance_ops') ORDER BY r.created_at"), mainOwner()]);
   return [
     ...roles.rows.map((r): Person => ({ id: `role:${r.id}`, phone: String(r.phone ?? r.email ?? ""), name: String(r.full_name), template: r.uid === main ? "main" : r.role === "platform_super_admin" ? "full" : String(r.role), can: {}, papers: true, phones: true, until: null, off: false, joined: true, lastSeen: null, addedAt: day(r.created_at)!, me: r.uid === me })),
-    ...rows.rows.map((r): Person => ({ id: String(r.id), phone: String(r.phone), name: String(r.name), template: String(r.template), can: cleanGrants(r.grants_json), papers: r.papers, phones: r.phones, until: day(r.until_at), off: r.off || Boolean(r.until_at && new Date(r.until_at) < new Date()), joined: Boolean(r.uid && r.last_seen_at), lastSeen: day(r.last_seen_at), addedAt: day(r.created_at)!, me: Boolean(me && r.uid === me) }))
+    ...rows.rows.map((r): Person => ({ id: String(r.id), phone: String(r.phone), name: String(r.name), template: String(r.template), can: grantsOf(r as { template: unknown; grants_json: unknown }), papers: r.papers, phones: r.phones, until: day(r.until_at), off: r.off || Boolean(r.until_at && new Date(r.until_at) < new Date()), joined: Boolean(r.uid && r.last_seen_at), lastSeen: day(r.last_seen_at), addedAt: day(r.created_at)!, me: Boolean(me && r.uid === me) }))
   ];
 }
 const phoneOf = (raw: unknown) => { try { return normalizePhoneNumber(String(raw ?? "")); } catch { throw new Error("Please type the 10-digit WhatsApp number."); } };

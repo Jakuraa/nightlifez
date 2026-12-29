@@ -77,10 +77,19 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// The browser changed the address of this phone: tell the server, so notifications go on.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  const old = event.oldSubscription || null;
+  event.waitUntil(
+    Promise.resolve(event.newSubscription || (old && self.registration.pushManager.subscribe(old.options)))
+      .then((s) => s && fetch("/api/market/push", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "USER", endpoint: s.endpoint }) }))
+      .catch(() => undefined)
+  );
+});
 // A knock from our server. The text is not inside: the phone asks for it, so Google and Apple never see it.
 self.addEventListener("push", (event) => {
   event.waitUntil(
-    fetch("/api/market/push?news=1", { credentials: "same-origin", cache: "no-store" })
+    self.registration.pushManager.getSubscription().catch(() => null).then((me) => fetch("/api/market/push?news=1", { credentials: "same-origin", cache: "no-store", headers: me ? { "x-nlz-phone": me.endpoint } : {} }))
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((j) => {

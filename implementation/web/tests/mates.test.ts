@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HELLO, hostFor, noTaste, reply, suggest } from "../src/lib/mates/host.ts";
+import { both, chatWish, payWays, single, ticketFor, type Tix, toBuy, twoOnly } from "../src/lib/mates/pair.ts";
 import { chatProblem, CIRCLE, circleName, cleanInterests, matesHour, type Pick, profileScore, vibeOf } from "../src/lib/mates/words.ts";
 import { cropBox, fitFor, judge, WIDE } from "../src/lib/photo.ts";
 
@@ -30,3 +31,14 @@ test("photos: posters are shown whole, wide photos fill, nothing is stretched, t
   assert.equal(fitFor(1080, 1920), "whole"); assert.equal(fitFor(4000, 1000), "whole"); assert.equal(fitFor(4000, 3000), "crop"); for (const [w, h] of [[1080, 1920], [4000, 1000], [333, 777]] as const) for (const m of [0, 50, 100]) { const b = cropBox(w, h, WIDE, m); assert.ok(Math.abs(b.w / b.h - 1.5) < 1e-9); assert.ok(b.x >= -1e-9 && b.y >= -1e-9 && b.x + b.w <= w + 1e-6 && b.y + b.h <= h + 1e-6); }
   const flat = new Array(900).fill(120), noisy = flat.map((_, i) => (i % 2 ? 40 : 210)); assert.equal(judge(200, 900, noisy, 30, 30).ok, false); assert.match(judge(2000, 1500, flat, 30, 30).say, /blurry/); assert.equal(judge(2000, 1500, noisy, 30, 30).level, "good");
 });
+
+const T = (id: string, name: string, price: number, admits = 1, left = 50, min = 1): Tix => ({ id, name, price, admits, left, min });
+test("tickets for two: stag, ladies, couple, free, sold out", () => {
+  for (const [n, a, w] of [["Couple Entry", 2, "couple"], ["Stag", 1, "Man"], ["Male Stag Entry", 1, "Man"], ["Ladies free", 1, "Woman"], ["Women", 1, "Woman"], ["Female entry", 1, "Woman"], ["Early bird", 1, "any"], ["Couple", 1, "any"], ["Stag / Ladies", 1, "any"], ["Table for two", 2, "any"], ["Mandala Night", 1, "any"]] as const) assert.equal(ticketFor({ name: n, admits: a }), w, n);
+  const plain = [T("t1", "General", 500)], full = [T("s", "Stag", 1500), T("l", "Ladies", 0), T("c", "Couple", 1800, 2)], couples = [T("c", "Couple", 1800, 2)], free = [T("f", "Free RSVP", 0)];
+  assert.deepEqual(both(plain, "Man", "Woman"), { type: "t1", qty: 2, total: 1000 }); assert.deepEqual(payWays(plain), ["ME", "YOU", "OWN"]); assert.deepEqual(payWays(free), ["OWN"]); assert.deepEqual(payWays(couples), ["ME", "YOU"]); assert.ok(twoOnly(couples) && !twoOnly(full) && !twoOnly([]));
+  assert.deepEqual(toBuy(full, "Man", "Woman", false).map((b) => b.type), ["s", "l"], "stag and ladies together cost less than the couple ticket"); assert.deepEqual(toBuy([T("s", "Stag", 1500), T("l", "Ladies", 700), T("c", "Couple", 1800, 2)], "Man", "Woman", false), [{ type: "c", qty: 1, total: 1800 }]);
+  assert.deepEqual(toBuy(full, "Man", "Man", false), [{ type: "s", qty: 2, total: 3000 }], "two men never get a couple ticket"); assert.deepEqual(toBuy(full, "Man", "Woman", true), [{ type: "l", qty: 1, total: 0 }], "he has his own"); assert.deepEqual(toBuy(couples, "Man", "Man", false), []); assert.deepEqual(toBuy(couples, "Man", "Other", false).length, 1); assert.equal(single(couples, "Man"), null);
+  assert.equal(both([T("t1", "General", 500, 1, 1)], "Man", "Woman"), null, "only one place left"); assert.deepEqual(both([T("t2", "Duo", 900, 1, 50, 2)], "Man", "Woman"), { type: "t2", qty: 2, total: 1800 }); assert.equal(twoOnly([T("t2", "Duo", 900, 1, 50, 2)]), true); assert.deepEqual(toBuy([], "Man", "Woman", false), []);
+});
+test("the chat hint: only when somebody really wants to go out", () => { assert.equal(chatWish(["Hi", "How are you?", "I work in IT"], L), null); assert.ok(chatWish(["shall we go out tonight?"], L)); assert.equal(chatWish(["I love rooftop bars"], L)!.picks[0]!.slug, "a"); assert.equal(chatWish(["pool party?"], L)!.picks[0]!.slug, "d"); assert.ok(chatWish(["free this weekend?"], L)!.picks.every((e) => !e.own)); assert.equal(chatWish(["dinner?"], [L[0]!]), null); });

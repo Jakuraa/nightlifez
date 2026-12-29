@@ -1,9 +1,9 @@
 /** What a person may open on the admin page. Shared by the server (which decides) and the page (which only shows). */
-export const TABS = ["home", "intel", "results", "behaviour", "ads", "instagram", "customers", "events", "orders", "money", "accounts", "organisers", "reports", "whatsapp", "tech", "team", "settings"] as const;
+export const TABS = ["home", "intel", "results", "behaviour", "ads", "instagram", "customers", "events", "orders", "money", "accounts", "organisers", "reports", "whatsapp", "reach", "tech", "team", "settings"] as const;
 export type Tab = (typeof TABS)[number];
 export type Level = "r" | "w";
 export type Grants = Partial<Record<Tab, Level>>;
-export const TAB_NAME: Record<Tab, string> = { home: "Home", intel: "Intelligence", results: "Results", behaviour: "Analytics", ads: "Ads", instagram: "Instagram", customers: "Customers", events: "Events", orders: "Orders", money: "Money", accounts: "Accounts", organisers: "Organisers", reports: "Reports", whatsapp: "WhatsApp", tech: "Technical", team: "Team", settings: "Settings" };
+export const TAB_NAME: Record<Tab, string> = { home: "Home", intel: "Intelligence", results: "Results", behaviour: "Analytics", ads: "Ads", instagram: "Instagram", customers: "Customers", events: "Events", orders: "Orders", money: "Money", accounts: "Accounts", organisers: "Organisers", reports: "Reports", whatsapp: "WhatsApp", reach: "Messages", tech: "Technical", team: "Team", settings: "Settings" };
 /** Pages where there is nothing to change: "look" is all there is. */
 export const LOOK_ONLY: Tab[] = ["home", "behaviour", "instagram", "orders"];
 /** Only a super admin gives these with "can change": who gives powers could give himself more. */
@@ -13,7 +13,7 @@ export interface Template { id: string; name: string; what: string; can: Grants;
 const all = (l: Level): Grants => Object.fromEntries(TABS.map((t) => [t, LOOK_ONLY.includes(t) ? "r" : l]));
 export const TEMPLATES: Template[] = [
   { id: "full", name: "Super admin", what: "Everything, like you: money, customers, people and settings.", can: all("w"), papers: true, phones: true },
-  { id: "readonly", name: "Read only", what: "Sees every page. Cannot change, send, pay or delete anything.", can: all("r"), papers: false, phones: false },
+  { id: "readonly", name: "Mentor (sees everything)", what: "Every page you see, only to look. Cannot change, send, pay or delete anything.", can: all("r"), papers: false, phones: false },
   { id: "operations", name: "Operations", what: "Events, organisers, reports and WhatsApp bookings. No money.", can: { home: "r", behaviour: "r", events: "w", orders: "r", customers: "r", organisers: "w", reports: "w", whatsapp: "w" }, papers: false, phones: true },
   { id: "support", name: "Customer support", what: "Answers customers and problem reports. No money.", can: { home: "r", customers: "w", orders: "r", events: "r", reports: "w", whatsapp: "w" }, papers: false, phones: true },
   { id: "finance", name: "Finance", what: "Bank check, settlements, refunds and costs.", can: { home: "r", intel: "r", results: "w", orders: "r", money: "w", accounts: "w", organisers: "r" }, papers: true, phones: false },
