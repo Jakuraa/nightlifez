@@ -9,7 +9,8 @@ const L = [P("a", "Rooftop NYE", 999, "2026-12-31"), P("b", "Masquerade Ball", 1
 test("the bot: right partner, always an answer, always something to do next", () => {
   assert.equal(hostFor("Man"), "maya"); assert.equal(hostFor("Woman"), "kabir"); assert.equal(hostFor(""), null); assert.ok(HELLO("maya", 0));
   for (const x of ["", "hi", "asdfgh", "🙂", "எனக்கு ஒரு பார்ட்டி வேணும்", "மது", "मुझे पार्टी चाहिए", "????", "a".repeat(5000), "null", "<script>"]) { const r = reply(x, L, t, "maya", 3, NOW); assert.ok(r.say.length > 5, x); }
-  for (const [x, want] of [["rooftop under 1000", "a"], ["chennai", "f"], ["today", "c"], ["naalaiku", "e"], ["mask party", "b"], ["pool", "d"], ["budget 300", "e"], ["werewolf", "e"]] as const) assert.ok(reply(x, L, t, "maya", 0, NOW).picks?.some((p) => p.slug === want), x);
+  for (const [x, want] of [["rooftop under 1000", "a"], ["chennai", "f"], ["today", "c"], ["naalaiku", "e"], ["mask party", "b"], ["pool", "d"], ["hsr", "a"], ["budget 300", "e"], ["werewolf", "e"]] as const) assert.ok(reply(x, L, t, "maya", 0, NOW).picks?.some((p) => p.slug === want), x);
+  assert.equal(vibeOf("Tempo Tuesday, Koramangala"), "club"); assert.equal(vibeOf("The Midnight Gala"), "dine"); assert.doesNotMatch(reply("today party", L, t, "maya", 0, NOW).say, /Nothing/);
   assert.equal(reply("under 500", L, t, "maya", 0, NOW).set?.budget, 500);
 });
 test("the bot never says it is a person and never says it comes along", () => {
