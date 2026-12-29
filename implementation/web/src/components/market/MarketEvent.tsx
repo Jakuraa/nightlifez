@@ -82,7 +82,7 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
           </section>
           {meet ? <section className={card}><h2 className="text-lg font-extrabold">How the night goes</h2><ol className="mt-3 space-y-3">{HOW.map(([i, t]) => <li key={t} className="flex items-center gap-3 font-semibold"><span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#f1f5ff] text-xl">{i}</span>{t}</li>)}</ol><p className="mt-3 text-sm text-[#5e6473]">The place is open for you from 6 PM. First bell at 9:15 PM.</p></section> : null}
           <div className="lg:hidden"><div id="book" className="scroll-mt-28">{book}</div></div>
-          {mates ? <MatesSpot slug={event.slug} /> : null}
+          {mates ? <MatesSpot slug={event.slug} title={event.title} /> : null}
           {org ? <div className="lg:hidden">{org}</div> : null}
           {meet && item ? <section className={card}>
             {item.theme && NAMES.includes(item.theme) ? <p className="text-[#3b4050]"><b>You are on the right page 😊</b> {NAMES.filter((n) => n !== item.theme).join(", ").replace(/, ([^,]*)$/, " and $1")} are all this same night, at the same price.</p> : null}

@@ -40,7 +40,7 @@ const PAGES: Record<string, string> = { home: "Home", events: "Events", door: "D
 /** The names the owner reads. The door scanner is left out: it would fill the list on every event night. */
 /** What the listing guard reads: everything the public can see later. */
 const GUARDED = new Set(["start", "event", "settings", "code", "ad", "link"]);
-const DID: Record<string, string> = { start: "Create brand", verify: "Send details", contact: "Change contact", upi: "Change UPI ID", book: "Add own cost or income", event: "Save event", pause: "Pause or resume event", cancel: "Cancel event", guest: "Add guest", link: "Make tracking link", tags: "Save ad pixels", code: "Make discount code", ad: "Order an ad", askMoney: "Request money", terms: "Accept terms", member: "Add team member", settings: "Save settings", guests: "Paste guest list", asks: "Answer guest requests", reserve: "Answer reservations", photos: "Send photos", promoterPaid: "Pay promoter" };
+const DID: Record<string, string> = { start: "Create brand", verify: "Send details", contact: "Change contact", upi: "Change UPI ID", book: "Add own cost or income", event: "Save event", pause: "Pause or resume event", cancel: "Cancel event", talkOff: "Hide a comment", guest: "Add guest", link: "Make tracking link", tags: "Save ad pixels", code: "Make discount code", ad: "Order an ad", askMoney: "Request money", terms: "Accept terms", member: "Add team member", settings: "Save settings", guests: "Paste guest list", asks: "Answer guest requests", reserve: "Answer reservations", photos: "Send photos", promoterPaid: "Pay promoter" };
 
 /** ?view=home (default) | door | insights | ads | money | team. Each view needs its own power. &org= for people who work for more than one organiser. */
 export async function GET(request: Request) {
@@ -77,6 +77,7 @@ export async function GET(request: Request) {
     if (view === "settlement") { const x = need(seat, "money"), r = await getSettlement(x.orgId, q.get("id") ?? ""); return r ? ok(r) : fail("Settlement not found.", 404); }
     if (view === "asks") { const x = need(seat, "events"); return ok({ asks: await listAsks(x.orgId, q.get("event") || null) }); }
     if (view === "reserve") { const x = need(seat, "events"); return ok({ reservations: await listReservations(x.orgId, q.get("event") || null) }); }
+    if (view === "talk") { const x = need(seat, "events"), { orgTalk } = await import("@/lib/mates/social"); return ok({ talk: (await orgTalk(x.orgId, q.get("event") ?? ""))[q.get("event") ?? ""] ?? null }); }
     if (view === "codes") { const x = need(seat, "events"); return ok({ codes: await listCodes(x.orgId, q.get("event") ?? "") }); }
     if (view === "ads") { const x = need(seat, "ads"); await sync(); const [sources, tags, ads, b] = await Promise.all([listSources(x.orgId, host), getTags(x.orgId), listAds(x.orgId), organiserBalance(x.orgId)]); return ok({ sources, tags, ads: ads.map(({ organiser: _o, ...a }) => { void _o; return a; }), fromSales: x.powers.includes("money") ? b.sure : 0 }); }
     if (view === "team") { const x = need(seat, "owner"); const [team, history] = await Promise.all([listTeam(x.orgId), teamHistory(x.orgId)]); return ok({ team, history }); }
@@ -136,6 +137,7 @@ export async function POST(request: Request) {
         if (!r.ok && r.reason === "unknown") { await syncPaidOrders().catch(() => 0); r = await checkIn(x.orgId, event, String(b.code ?? ""), b.people == null ? null : Number(b.people), await who(x)); } // paid a moment ago
         return ok(r); }
       case "undo": { const x = need(seat, "door"); await undoCheckIn(x.orgId, event, String(b.ref ?? ""), await who(x)); return ok({ ok: true }); }
+      case "talkOff": { const { orgHideNote } = await import("@/lib/mates/social"); await orgHideNote(need(seat, "events").orgId, Number(b.id) || 0); return ok({ ok: true }); }
       case "guest": await addGuest(need(seat, "events").orgId, event, b, actor); return ok({ ok: true });
       case "guestOff": await removeGuest(need(seat, "events").orgId, event, String(b.id ?? "")); return ok({ ok: true });
       case "link": return ok(await makeLink(need(seat, "ads").orgId, b, actor));

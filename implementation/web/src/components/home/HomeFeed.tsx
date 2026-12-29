@@ -16,7 +16,6 @@ import { cityEventsHref } from "@/lib/cityRoutes";
 import { hasOwnNight, Nearest, Tonight } from "@/components/home/Tonight";
 import { MARKET, ownOrder } from "@/lib/market";
 import { MatesPair } from "@/components/mates/Teaser";
-import { type Pick, vibeOf } from "@/lib/mates/words";
 
 function categoryHref(key: string, city: string) {
   return cityEventsHref(city, new URLSearchParams({ category: key }));
@@ -64,9 +63,6 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
     e.offers.map((o) => ({ offer: o, eventTitle: e.title, eventSlug: e.slug }))
   );
 
-  // some very different nights, for "Which one would you go to?"
-  const mates: Pick[] = []; if (MARKET) for (const e of events) { if (!e.artworkUrl || /^(speed-meets|speed-strangers|meet-and-mingle|secret-relation|flirt-and)|-pass$/.test(e.slug) || e.online) continue; const vibe = vibeOf(`${e.title} ${e.venueName}`, e.category); if (mates.filter((m) => m.vibe === vibe).length < 2) mates.push({ slug: e.slug, title: e.title, when: e.dateLabel, place: e.venueName, city: e.citySlug, photo: e.artworkUrl, price: getMinTierPrice(e.tiers), day: "", vibe, w: 0, m: 0 }); }
-
   return (
     <div className="min-h-screen pb-14">
       <AppHeader cities={cities} selectedCity={city} />
@@ -75,7 +71,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
 
       <main className="mx-auto max-w-7xl space-y-10 px-3 py-6 sm:px-6">
         {MARKET && events.length > 0 ? <nav aria-label="Find an event" className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">{([["Today", { dateWindow: "today" }], ["Tomorrow", { dateWindow: "tomorrow" }], ["This weekend", { dateWindow: "weekend" }], ["Free", { free: "1" }], ["Under ₹500", { maxPrice: "500" }], ["Clubs", { category: "nightlife" }], ["Parties", { category: "parties" }], ["Meet people", { category: "meetups" }]] as [string, Record<string, string>][]).map(([n, q]) => <Link key={n} prefetch={false} rel="nofollow" href={cityEventsHref(city, new URLSearchParams(q))} className="inline-flex min-h-10 shrink-0 items-center rounded-xl border border-[#d9dce8] bg-white px-4 text-sm font-bold">{n}</Link>)}</nav> : null}
-        {MARKET && mates.length > 1 ? <MatesPair picks={mates} /> : null}
+        {MARKET ? <MatesPair /> : null}
         {/* 1. Featured Hero Carousel */}
         {MARKET && city !== "all" && events.length === 0 ? <Nearest slug={city} name={activeLoc?.name ?? city} /> : null}
         {newYear.length > 0 ? <section><SectionHeader title="New Year's Eve 🎉" subtitle="31 December, book early" actionHref={cityEventsHref(city)} /><div className="flex gap-4 overflow-x-auto pb-2">{newYear.slice(0, 12).map((evt) => <EventCard key={`nye-${evt.id}`} event={evt} compact />)}</div></section> : null}

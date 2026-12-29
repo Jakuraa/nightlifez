@@ -139,15 +139,18 @@ const sections: LegalSection[] = [
     title: "Mates: what others see and what we keep",
     body: (
       <>
-        <p>Mates is optional. When you join, we keep your first name, birth year, gender and city, the nights you say you go to, your chats, whom you follow, and, only if you add them, a small photo and your Instagram name.</p>
+        <p><strong>Your phone number is never shown to other guests.</strong> There is no button to share it, and our chats stop messages that contain a phone number, a link or a payment ID.</p>
+        <p>Mates is optional. When you join, we keep your first name, birth year, gender, city, what you like, your budget, whom you follow, your likes and comments, the nights you say you go to, your chats, and, only if you add them, a small photo, one line about you and your Instagram name.</p>
         <ul>
-          <li><strong>You choose who sees you:</strong> everybody in Mates, only women, or only your mates. These people see your first name, age group, photo, the nights you go to and whether you have a ticket for them.</li>
-          <li><strong>Visitors without a login</strong> see how many people go to a night and the first letter of the names of people who chose “everybody”.</li>
-          <li><strong>The lounge:</strong> your lines are read by everybody who opens it, also when you hide yourself in the lists.</li>
-          <li><strong>Mates</strong> (you both said yes to a chat) also see your Instagram name. Your phone number is never shown to other guests. A no is never told to anybody.</li>
+          <li><strong>You choose who sees your profile:</strong> everybody in Mates, only women, or only your mates (you both said yes to a chat). They see your first name, gender, age group, city, photo, what you like, your line, how many people like and follow you, and the nights you go to or like, with a mark if you have a ticket.</li>
+          <li><strong>More switches in your profile:</strong> who may say hi, the green dot “here now”, your nights, comments on your profile, and the reminder. You can change them at any time.</li>
+          <li><strong>Only mates</strong> see your Instagram name. <strong>Nobody</strong> sees your budget: we use it to suggest nights. A no to a hello is never told to anybody.</li>
+          <li><strong>Circles</strong> are open group chats. What you write there, and your comments under a night, can be read by everybody, with your first name, also when you hide your profile. Visitors without a login see only the first letter of a name.</li>
+          <li><strong>Comments on your profile</strong> are shown to others only after you say yes to each one.</li>
+          <li>The organiser of a night sees how many people like it or go, and the comments with first names.</li>
           <li>What you write to Maya or Kabir, our bots, is answered on your own phone and not sent to us or to any AI company. We only count that somebody wrote.</li>
-          <li>Lounge lines are deleted after two days, chats 90 days after the last message, a photo after 90 days without a visit. If somebody reported a chat, our team can read it, and we keep it for up to 14 days after the report.</li>
-          <li>You can delete everything yourself under Mates, Chats, “Leave Mates and delete my data”. If your place is on hold after reports, we keep only that fact.</li>
+          <li>Lines in circles are deleted after 14 days, chats 90 days after the last message, a photo after 90 days without a visit. If somebody reported a chat, our team can read it, and we keep it for up to 14 days after the report.</li>
+          <li>You can delete everything yourself: Mates, your photo at the top, “Leave Mates and delete my data”. If your place is on hold after reports, we keep only that fact.</li>
         </ul>
       </>
     )

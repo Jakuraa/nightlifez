@@ -70,6 +70,7 @@ function One({ e, all, o, org, ok, reload, go, back, jump, form }: { e: Ev; all:
       {!draft ? <section aria-label="Numbers" className="grid grid-cols-2 gap-3 sm:grid-cols-4">{([["Sold", `${e.sold} of ${e.tickets}`], ["Your money", e.money === null ? "–" : rs(e.money)], ["Visitors", e.views.visitors.toLocaleString("en-IN")], ["Tapped Book", e.views.form.toLocaleString("en-IN")]] as const).map(([k, n]) => <div key={k} className="rounded-2xl border border-[#e4e6f0] bg-white p-4"><p className="text-sm text-[#5e6473]">{k}</p><p className="text-xl font-extrabold tabular-nums">{n}</p></div>)}</section> : null}
       {live ? <ScoreCard e={e} change={() => form(false)} /> : null}
       {x.reserve?.on && !draft ? <Reservations e={e} org={org} reload={reload} live={live} /> : null}
+      {x.crew && !x.online && !x.approve && !draft && ["event", "class"].includes(x.kind) ? <Talk e={e} org={org} /> : null}
       {x.approve && !draft ? <Asks e={e} org={org} reload={reload} live={live} /> : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={kind.id === "event" ? "Tickets" : "Prices"}>
@@ -97,6 +98,11 @@ const button = (e: Ev) => `<a href="${eventUrl(e.slug)}?utm_source=website" targ
 function ScoreCard({ e, change }: { e: Ev; change: () => void }) {
   const s = evScore(e); if (!s.missing.length) return null;
   return <Card title={`Score ${s.score} of 100`} note="A fuller page answers more questions before people ask them." action={<Small run={async () => change()}>Improve</Small>}><div className="h-2 overflow-hidden rounded-full bg-[#eef0f5]"><div className={`h-full rounded-full ${s.score >= 85 ? "bg-[#0a9a52]" : s.score >= 60 ? "bg-[#1f4fe0]" : "bg-[#e59a00]"}`} style={{ width: `${s.score}%` }} /></div><ul className="mt-3 space-y-1.5 text-sm">{s.missing.slice(0, 3).map((m) => <li key={m.key} className="flex gap-2"><b className="w-10 shrink-0 text-[#0a6b3b]">+{m.points}</b><span><b>{m.name}.</b> <span className="text-[#5e6473]">{m.why}</span></span></li>)}</ul></Card>;
+}
+/** Likes and comments from Mates. The organiser may hide a comment, nobody else is asked. */
+function Talk({ e, org }: { e: Ev; org: string }) {
+  const { data, reload } = useData<{ talk: { hearts: number; going: number; notes: { id: number; name: string; text: string; at: string }[] } | null }>(api(org, `view=talk&event=${e.id}`), undefined, 120_000), t = data?.talk; if (!t || !(t.hearts + t.going + t.notes.length)) return null;
+  return <Card title="What guests say" note="From Mates, where guests meet before the event."><p className="font-semibold">❤️ {t.hearts} {t.hearts === 1 ? "like" : "likes"}, {t.going} {t.going === 1 ? "says" : "say"} “I&apos;m going”</p>{t.notes.length ? <ul className="mt-2 max-h-72 divide-y divide-[#eef0f5] overflow-y-auto">{t.notes.map((n) => <li key={n.id} className="flex items-start justify-between gap-3 py-2.5 text-sm"><p className="min-w-0 break-words"><b>{n.name}</b> {n.text}</p><Small run={async () => { if (!window.confirm("Hide this comment for everybody?")) return; await call(api(org), { action: "talkOff", id: n.id }); await reload(); }}>Hide</Small></li>)}</ul> : null}</Card>;
 }
 /** Guests who pay at the venue. A yes puts them on the door list. */
 function Reservations({ e, org, reload, live }: { e: Ev; org: string; reload: () => Promise<void>; live: boolean }) {
