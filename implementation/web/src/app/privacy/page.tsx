@@ -1,3 +1,4 @@
+import { GaOff } from "@/components/GaOff";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalDocument, LEGAL_CONTACT_EMAIL, type LegalSection } from "@/components/legal/LegalDocument";
@@ -209,7 +210,9 @@ const sections: LegalSection[] = [
     title: "Cookies and similar technologies",
     body: (
       <>
-        <p>NIGHTLIFEZ itself uses only what is needed to run the Service and to count visits, without advertising cookies.</p>
+        <p>NIGHTLIFEZ uses what is needed to run the Service and to count visits, without advertising cookies of its own.</p>
+        <p>On our public pages we use Google Analytics to see which pages and steps work and where people stop. Google gets the page, the taps on booking steps, the rough place, the kind of phone and a random number for your browser (cookies <code>_ga</code>, up to 2 years), and for a paid booking its code, event and amount. We never send your name, age or phone number, and we switched off advertising signals and the collecting of contact details. Google Analytics does not run on your account, your tickets or in the organiser and team pages.</p>
+        <GaOff />
         <p>An organiser can add its own Meta pixel or Google tag to its own event pages, to measure its ads. The page then says so. They learn that the page was opened, that a booking was started and that it was sent to WhatsApp, never your name, age or phone number. You can turn them off with one tap on that page.</p>
         <ul>
           <li><code>nlz_session</code> — keeps you signed in (up to 7 days).</li>

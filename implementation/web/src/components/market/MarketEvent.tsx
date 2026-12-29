@@ -7,6 +7,7 @@ import type { ShopItem } from "@/lib/marketplace/bridge";
 import type { PublicExtras } from "@/lib/marketplace/events";
 import { kindOf } from "@/lib/marketplace/kinds";
 import type { Tags } from "@/lib/marketplace/links";
+import { eventLd, ld } from "@/lib/seo";
 import { AskToJoin } from "./AskToJoin";
 import { BookBar } from "./BookBar";
 import { OrganiserTags } from "./OrganiserTags";
@@ -62,8 +63,10 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
             <div className="mt-3 flex flex-wrap gap-2 text-sm font-bold"><a href={`/o/${x.org.slug}`} className="inline-flex min-h-11 items-center rounded-full border border-[#d5d8e6] px-4">{x.org.events > 1 ? `All ${x.org.events} events` : "About the organiser"}</a>{x.org.instagram ? <a href={`https://www.instagram.com/${x.org.instagram}/`} target="_blank" rel="noopener nofollow" className="inline-flex min-h-11 items-center rounded-full border border-[#d5d8e6] px-4">@{x.org.instagram}</a> : null}</div>
             <p className="mt-3 rounded-2xl bg-[#fff8e8] p-3 text-sm text-[#6b4700]"><b>Pay only here.</b> Your pass and your refund come from NIGHTLIFEZ. Money sent to a personal number is not covered.</p></section>
   ) : null, book = item ? (x?.approve ? <AskToJoin item={item} by={event.organizerName} which={which} /> : <div className="space-y-3"><WhatsAppBooking item={item} plain which={which} />{x?.reserve.on && !x.online ? <Reserve slug={item.slug} by={event.organizerName} max={x.reserve.max} note={x.reserve.note} save={x.walkin[0]} /> : null}</div>) : <Over photos={x?.photosLink} />;
+  const facts4 = x?.noindex || x?.unlisted ? null : eventLd(event, { address, city: EVENT_CITY_NAMES[event.citySlug] ?? event.citySlug, price, online: Boolean(x?.online), soldOut: Boolean(item && (item.nights ? item.nights.every((n) => n.left < 1) : item.left !== undefined && item.left < 1)) });
   return (
     <div className="min-h-screen pb-28 lg:pb-14">
+      {facts4 ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld(facts4) }} /> : null}
       <AppHeader cities={cities} selectedCity={event.citySlug} />
       <main className="mx-auto grid max-w-5xl gap-4 px-3 py-3 sm:px-6 lg:grid-cols-[1fr_400px] lg:gap-5 lg:py-4">
         <div className="space-y-4 lg:space-y-5">

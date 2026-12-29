@@ -41,7 +41,7 @@ export async function getTech(days: number) {
     at: new Date().toISOString(), days, watching: Boolean(raw), since: raw ? new Date(raw.start).toISOString() : null, build: (process.env.NLZ_BUILD ?? "").slice(0, 8),
     now: { five: sum5.n, err: sum5.err, cpuShare: Math.round(sum5.cpu / 3000 * 10) / 10, avg: sum5.n ? Math.round(sum5.wall / sum5.n) : 0, mins: last.map((m) => ({ m: m.m * 6e4, n: m.n, err: m.err })) },
     programs, line: list.slice(-Math.max(days, 7)), pages: (raw?.pages ?? []).map((p) => ({ ...p, name: PROGRAM[p.script] ?? p.script, avg: Math.round(p.cpu / Math.max(1, p.n)), wait: Math.round(p.wall / Math.max(1, p.n)) })), errors: (raw?.errs ?? []).map((e) => ({ ...e, name: PROGRAM[e.script] ?? e.script, first: new Date(e.first).toISOString(), last: new Date(e.last).toISOString() })),
-    db: base
+    db: base, /** runs in the busiest hour */ peakHour: Math.max(0, ...[...(raw?.hours ?? []).reduce((m, h) => m.set(h.hour, (m.get(h.hour) ?? 0) + h.n), new Map<number, number>()).values()])
   };
 }
 export type Tech = Awaited<ReturnType<typeof getTech>>;

@@ -1,25 +1,26 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Advisor } from "./Advisor";
 import { Card, Chip, Grid, ink, List, Pick, useData, Wait } from "@/components/admin/parts";
 import { Bars, Columns, num, Tile } from "@/components/admin/charts";
 import { call, day, Field, Go, inputCls, rs } from "@/components/market/ui";
 import type { IntelView, Shown } from "@/lib/intel/engine";
 import type { Pnl, Power } from "@/lib/intel/brain";
 
-type Part = "plan" | "numbers" | "settings";
+type Part = "plan" | "advisor" | "numbers" | "settings";
 type Sub = "money" | "goal" | "market" | "tax" | "log";
-const PARTS: [Part, string][] = [["plan", "Plan"], ["numbers", "Numbers"], ["settings", "Settings"]], SUBS: [Sub, string][] = [["money", "Money"], ["goal", "Goals"], ["market", "Market"], ["tax", "Tax dates"], ["log", "Decisions"]];
+const PARTS: [Part, string][] = [["plan", "Plan"], ["advisor", "Advisor"], ["numbers", "Numbers"], ["settings", "Settings"]], SUBS: [Sub, string][] = [["money", "Money"], ["goal", "Goals"], ["market", "Market"], ["tax", "Tax dates"], ["log", "Decisions"]];
 const date = (d: string) => (/^\d{4}-/.test(d) ? new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : d), signed = (n: number) => `${n < 0 ? "−" : ""}${rs(Math.abs(n))}`, town = (c: string) => c.replace(/-/g, " ").replace(/\b[a-z]/g, (x) => x.toUpperCase());
-interface Props { url: string; post?: string; may: boolean; go: (tab: string) => void }
+interface Props { /** address of the advisor */ advisor: string; /** the part to open, from the address of the page */ part?: string; url: string; post?: string; may: boolean; go: (tab: string) => void }
 
 /** One page that runs the business with you: what it will do and when, what needs a yes, and what came out of it. */
-export function Intel({ url, post, may, go }: Props) {
-  const v = useData<IntelView>(url, undefined, 5 * 60_000), [part, setPart] = useState<Part>("plan"), [sub, setSub] = useState<Sub>("money"), d = v.data; if (!d) return <Wait state={v.state} reload={v.reload} />;
+export function Intel({ url, post, may, go, advisor, part: want }: Props) {
+  const v = useData<IntelView>(url, undefined, 5 * 60_000), [part, setPart] = useState<Part>((PARTS.find(([k]) => k === want)?.[0] ?? "plan") as Part), [sub, setSub] = useState<Sub>("money"), d = v.data; useEffect(() => { const k = PARTS.find(([x]) => x === want)?.[0]; if (k) setPart(k); }, [want]); if (!d) return <Wait state={v.state} reload={v.reload} />;
   const send = async (body: unknown) => { await call(post ?? url, body); await v.reload(); }, p: P = { d, may, send, open: (t) => { if (t === "intel" || t.startsWith("intel:")) { const k = t.slice(6); if (k === "auto") setPart("settings"); else { setPart("numbers"); setSub((k || "goal") as Sub); } } else go(t); window.scrollTo(0, 0); } };
   return <div className="space-y-4">
     <Pick label="Part" value={part} set={setPart} items={PARTS} />
-    {part === "plan" ? <Plan {...p} again={may ? async () => { const r = await fetch(`${url}${url.includes("?") ? "&" : "?"}fresh=1`, { cache: "no-store" }); if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Please try again."); await v.reload(); return "Checked just now."; } : undefined} />
+    {part === "advisor" ? <Advisor url={advisor} open={p.open} /> : part === "plan" ? <Plan {...p} again={may ? async () => { const r = await fetch(`${url}${url.includes("?") ? "&" : "?"}fresh=1`, { cache: "no-store" }); if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Please try again."); await v.reload(); return "Checked just now."; } : undefined} />
       : part === "settings" ? <AutoPart key={JSON.stringify(d.plan)} {...p} />
       : <><Pick label="Which numbers" value={sub} set={setSub} items={SUBS} />{sub === "money" ? <MoneyPart {...p} /> : sub === "goal" ? <GoalPart {...p} /> : sub === "market" ? <MarketPart {...p} /> : sub === "tax" ? <TaxPart {...p} /> : <LogPart {...p} />}</>}
   </div>;

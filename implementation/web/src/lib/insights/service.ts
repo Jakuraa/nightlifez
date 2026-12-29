@@ -1,6 +1,7 @@
 import { getCounter, getOwnerNotes, getShopBridge, type AnyOrder, type Counter, type ShopItem, type Visit } from "../marketplace/bridge.ts";
 import { sourceName, cleanSource } from "./ads.ts";
 import { behaviour, type Behaviour } from "./behaviour.ts";
+import { journey, type Journey } from "./journey.ts";
 import { channelOf, daysOf, type Dim, DIMS, type Filter, phoneParts, type Period } from "./dims.ts";
 
 export { asPeriod, type Period } from "./dims.ts";
@@ -39,6 +40,8 @@ export interface Insights {
   actions: { name: string; people: number; was: number | null }[]; engage: Engage; buying: Buying; pivot: Pivot | null;
   /** channel -> first page -> how far they came */
   flow: { from: string; page: string; end: string; people: number }[];
+  /** every way through the site, page by page */
+  journey: Journey;
   cohort: { day: string; size: number; back: (number | null)[] }[];
 }
 interface Row extends Visit { os: AnyOrder[]; slugs: string[]; step: Steps }
@@ -156,7 +159,7 @@ export async function getInsights(period: Period, host: string | null, now = Dat
     before, loss, behaviour: behaviour(rows, on.length ? [] : days.map((x) => hits[x] ?? {}), (s) => items.get(s)?.name ?? title(s), (s) => items.get(s)?.nights ?? []), quality, groups, audience, formStops, ads: groups.ad, events, categories, cities: count(rows.map((r) => r.ct || "Unknown")).slice(0, 15), phones: count(rows.map((r) => r.dv || "Unknown")),
     dims: Object.fromEntries(DIMS.map((d) => [d, dimGroups(d)])) as Record<Dim, Group[]>, options: Object.fromEntries(DIMS.map((d) => [d, count(everybody.flatMap(cut[d])).slice(0, 60).map((x) => x.name)])) as Record<Dim, string[]>, filter,
     live: days.includes(ist(now).slice(0, 10)) ? liveNow() : null, cohort: cohorts(),
-    actions: DID.map(([name, f]) => ({ name, people: rows.filter(f).length, was: back.length ? oldRows.filter(f).length : null })), engage: { ...engageOf(rows), was: back.length && oldRows.length ? engageOf(oldRows) : null }, buying: buying(), pivot: pivot(), flow: flow(),
+    actions: DID.map(([name, f]) => ({ name, people: rows.filter(f).length, was: back.length ? oldRows.filter(f).length : null })), engage: { ...engageOf(rows), was: back.length && oldRows.length ? engageOf(oldRows) : null }, buying: buying(), pivot: pivot(), flow: flow(), journey: journey(rows.map((r) => ({ ...r, paidN: r.step.paid, sent: r.step.chat > 0 || Boolean(r.w) })), pageName),
     visitors: rows.slice(0, 300).map((r) => { const s = r.slugs.at(-1); return { day: r.d, id: r.v, seconds: r.m ? r.a ?? 0 : null, at: new Date(r.t).toISOString(), from: nameOf(r.s), city: r.ct || "Unknown", phone: r.dv, pages: r.n, page: s ? events.find((e) => e.slug === s)?.name ?? title(s) : "Home or lists", step: said(r), name: r.os.at(-1)?.buyer ?? "" }; }),
     notes: notes.slice(0, 40).map((n) => ({ at: new Date(n.t).toISOString(), text: n.x })), liveEvents: list.filter((x) => !x.test).length
   };

@@ -5,6 +5,8 @@ import { crash, openReport } from "@/lib/trouble";
 
 /** When a page breaks: say so in plain words, tell the team by itself, and offer a way on. */
 export default function PageError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  // after a release a phone may still ask for an old file: open the page once more by itself, at most once a minute
+  useEffect(() => { try { const k = "nlz_again", at = Number(sessionStorage.getItem(k) || 0); if (Date.now() - at > 60_000) { sessionStorage.setItem(k, String(Date.now())); if (/chunk|dynamically imported|module script|failed to fetch|load failed/i.test(`${error.name} ${error.message}`)) location.reload(); else setTimeout(reset, 800); } } catch { /* private window */ } }, [error, reset]);
   useEffect(() => { crash(error.message || "Page broke", `${error.digest ?? ""} ${(error.stack ?? "").split("\n").slice(1, 4).join(" ")}`); }, [error]);
   return (
     <main className="mx-auto grid min-h-[70vh] max-w-lg content-center gap-4 px-5 text-center">

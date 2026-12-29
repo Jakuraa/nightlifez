@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { Ga } from "@/components/Ga";
 import { DemoModeBanner } from "@/components/DemoModeBanner";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { PwaRuntime } from "@/components/PwaRuntime";
@@ -57,6 +58,7 @@ export default function RootLayout({
         <MobileBottomNav />
         <PwaRuntime />
         <VisitTracker />
+        <Ga />
         <ReportHost />
       </body>
     </html>

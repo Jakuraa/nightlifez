@@ -1,11 +1,11 @@
 /** What a person may open on the admin page. Shared by the server (which decides) and the page (which only shows). */
-export const TABS = ["home", "intel", "results", "behaviour", "ads", "instagram", "customers", "events", "orders", "money", "accounts", "organisers", "reports", "whatsapp", "reach", "tech", "team", "settings"] as const;
+export const TABS = ["home", "intel", "god", "results", "behaviour", "ads", "instagram", "customers", "events", "orders", "money", "accounts", "organisers", "reports", "whatsapp", "reach", "tech", "team", "settings"] as const;
 export type Tab = (typeof TABS)[number];
 export type Level = "r" | "w";
 export type Grants = Partial<Record<Tab, Level>>;
-export const TAB_NAME: Record<Tab, string> = { home: "Home", intel: "Intelligence", results: "Results", behaviour: "Analytics", ads: "Ads", instagram: "Instagram", customers: "Customers", events: "Events", orders: "Orders", money: "Money", accounts: "Accounts", organisers: "Organisers", reports: "Reports", whatsapp: "WhatsApp", reach: "Messages", tech: "Technical", team: "Team", settings: "Settings" };
+export const TAB_NAME: Record<Tab, string> = { home: "Home", intel: "Intelligence", god: "God mode", results: "Results", behaviour: "Analytics", ads: "Ads", instagram: "Instagram", customers: "Customers", events: "Events", orders: "Orders", money: "Money", accounts: "Accounts", organisers: "Organisers", reports: "Reports", whatsapp: "WhatsApp", reach: "Messages", tech: "Technical", team: "Team", settings: "Settings" };
 /** Pages where there is nothing to change: "look" is all there is. */
-export const LOOK_ONLY: Tab[] = ["home", "behaviour", "instagram", "orders"];
+export const LOOK_ONLY: Tab[] = ["home", "god", "behaviour", "instagram", "orders"];
 /** Only a super admin gives these with "can change": who gives powers could give himself more. */
 export const BOSS_ONLY: Tab[] = ["team"];
 

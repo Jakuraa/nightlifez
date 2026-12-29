@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { getSessionCookieName } from "@/lib/auth";
 import { Landing } from "@/components/organiser/Landing";
+import { lookScript } from "@/lib/look";
 import { OrganiserApp } from "@/components/organiser/OrganiserApp";
 
 export const dynamic = "force-dynamic";
@@ -11,5 +12,5 @@ export async function generateMetadata(): Promise<Metadata> { const h = await he
 
 /** Visitors from an ad see the offer at once, without waiting for a login check. */
 export default async function SellPage() {
-  return (await cookies()).get(getSessionCookieName()) ? <OrganiserApp /> : <Landing />;
+  return (await cookies()).get(getSessionCookieName()) ? <><script dangerouslySetInnerHTML={{ __html: lookScript("organiser", "system") }} /><OrganiserApp /></> : <Landing />;
 }

@@ -54,7 +54,9 @@ export function useData<T>(url: string | null, key?: string, every?: number): { 
   const reload = useCallback(async () => {
     if (!url) return;
     try {
-      const r = await fetch(url, { cache: "no-store", headers: key ? { "x-stats-key": key } : {} });
+      let r = await fetch(url, { cache: "no-store", headers: key ? { "x-stats-key": key } : {} }).catch(() => null);
+      for (const wait of [700, 2500]) { if (r && r.status < 500) break; await new Promise((ok) => setTimeout(ok, wait)); if (live.current !== url) return; r = await fetch(url, { cache: "no-store", headers: key ? { "x-stats-key": key } : {} }).catch(() => null); } // a short hiccup is never shown to a person
+      if (!r) throw new Error();
       if (live.current !== url) return;
       if (r.status === 401) return setState("login"); if (r.status === 403) return setState("closed"); if (!r.ok) throw new Error();
       const j = (await r.json()) as T; if (live.current !== url) return; setData(j); setState("ok");

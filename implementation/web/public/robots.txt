@@ -1,6 +1,8 @@
 # nightlifez.com: crawl the public catalogue (cached pages); stay out of APIs, transactions,
 # personal pages and portals. admin./partner./demo. hosts answer "Disallow: /" (middleware).
+# AI assistants and search engines are welcome on all public pages. A short text for them: /llms.txt
 User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Disallow: /api/
 Disallow: /checkout/
 Disallow: /bookings

@@ -72,6 +72,9 @@ export async function GET(request: Request) {
       return ok({ ...d, visitors: d.visitors.slice(0, 60).map((r) => ({ ...r, id: "", name: "" })), notes: [], customers });
     }
     if (view === "intel") { const x = need(seat, "insights"); need(seat, "money"); await sync(); const { getView } = await import("@/lib/intel/engine"); return ok(await getView(x.orgId, q.get("fresh") === "1" && x.role === "OWNER")); }
+    if (view === "advisor") {
+      const x = need(seat, "insights"); need(seat, "money"); const { orgAdvisor } = await import("@/lib/intel/advisor"); return ok(await orgAdvisor(x.orgId, host, await linkNames(x.orgId)));
+    }
     if (view === "sales") { const x = need(seat, "insights"), n = Number(q.get("days")); await sync(); return ok(await getSales(x.orgId, q.get("event") || null, [7, 30, 90].includes(n) ? n : 30)); }
     if (view === "accounts") { const x = need(seat, "money"), r = asRange(q.get("from"), q.get("to")); await sync(); return ok({ ...(await getAccounts(x.orgId, r.from, r.to)), costKinds: COSTS, incomeKinds: INCOMES }); }
     if (view === "settlement") { const x = need(seat, "money"), r = await getSettlement(x.orgId, q.get("id") ?? ""); return r ? ok(r) : fail("Settlement not found.", 404); }

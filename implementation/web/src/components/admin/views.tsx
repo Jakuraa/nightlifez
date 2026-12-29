@@ -7,6 +7,8 @@ import type { Story } from "@/lib/insights/story";
 import type { AdsView, AdRow, PayRow, Way } from "@/lib/admin/ads";
 import { day, rs } from "@/components/market/ui";
 import { Bars, C, Funnel, Lines, num, pct, Split, Tile } from "./charts";
+import { Google } from "./google";
+import { JourneyReport } from "./journey";
 import { type Load, BuyingReport, CompareReport, PathReport, Row, AudienceReport, BehaviourReport, ExploreReport, LiveReport, OverviewReport, ReturnReport, SourcesReport } from "./analytics";
 import { Card, Chip, Grid, ink, List, Panel, Pick, useData, Wait } from "./parts";
 
@@ -66,14 +68,15 @@ export function Visitors({ d, statsKey, step = 8, plain }: { d: Insights; statsK
   </>);
 }
 
-type Sub = "money" | "paths" | "compare" | "all" | "live" | "from" | "who" | "how" | "back" | "own" | "pages" | "people" | "speed";
+type Sub = "google" | "money" | "paths" | "compare" | "all" | "live" | "from" | "who" | "how" | "back" | "own" | "pages" | "people" | "speed";
 /** The visitor reports of the super admin. */
-export function Behaviour({ d, statsKey, people = true, filter, set, load }: { load: Load; d: Insights; statsKey?: string; /** may open single visitors */ people?: boolean; filter: Filter; set: (f: Filter) => void }) {
-  const [sub, setSub] = useState<Sub>("all"), b = d.behaviour, props = { d, filter, set, load };
+export function Behaviour({ d, statsKey, people = true, filter, set, load, first, main = false, google = false }: { first?: string; main?: boolean; google?: boolean; load: Load; d: Insights; statsKey?: string; /** may open single visitors */ people?: boolean; filter: Filter; set: (f: Filter) => void }) {
+  const [sub, setSub] = useState<Sub>((first || "all") as Sub), b = d.behaviour, props = { d, filter, set, load };
   return (
     <div className="space-y-4">
-      <Row><Pick<Sub> label="Report" value={sub} set={setSub} items={[["all", "Overview"], ["live", "Right now"], ["from", "Sources"], ["who", "Audience"], ["how", "Behaviour"], ["paths", "Paths"], ["money", "Buying"], ["pages", "Pages"], ["back", "Coming back"], ["compare", "Compare"], ["own", "Explore"], ...(people ? [["people", "Each visitor"] as const] : []), ["speed", "Speed"]]} /></Row>
-      {sub === "all" ? <OverviewReport {...props} /> : sub === "live" ? <LiveReport d={d} /> : sub === "from" ? <SourcesReport {...props} /> : sub === "who" ? <AudienceReport {...props} /> : sub === "how" ? <><BehaviourReport {...props} /><Few n={d.steps.visitors} need={30} what="visitors" /></> : sub === "paths" ? <PathReport {...props} /> : sub === "money" ? <BuyingReport {...props} /> : sub === "compare" ? <CompareReport {...props} /> : sub === "back" ? <ReturnReport d={d} /> : sub === "own" ? <ExploreReport {...props} /> : null}
+      <Row><Pick<Sub> label="Report" value={sub} set={setSub} items={[["all", "Overview"], ["live", "Right now"], ["from", "Sources"], ["who", "Audience"], ["how", "Behaviour"], ["paths", "Paths"], ["money", "Buying"], ["pages", "Pages"], ["back", "Coming back"], ["compare", "Compare"], ["own", "Explore"], ...(people ? [["people", "Each visitor"] as const] : []), ["speed", "Speed"], ...(google ? [["google", "Google"] as const] : [])]} /></Row>
+      {sub === "google" && google ? <Google main={main} /> : null}
+      {sub === "all" ? <OverviewReport {...props} /> : sub === "live" ? <LiveReport d={d} /> : sub === "from" ? <SourcesReport {...props} /> : sub === "who" ? <AudienceReport {...props} /> : sub === "how" ? <><BehaviourReport {...props} /><Few n={d.steps.visitors} need={30} what="visitors" /></> : sub === "paths" ? <><PathReport {...props} /><JourneyReport d={d} /></> : sub === "money" ? <BuyingReport {...props} /> : sub === "compare" ? <CompareReport {...props} /> : sub === "back" ? <ReturnReport d={d} /> : sub === "own" ? <ExploreReport {...props} /> : null}
       {sub === "pages" ? <Grid>
         <Card title="First page" note="Where visitors land, and what happens there." wide><List rows={b.landing} id={(p) => p.path} step={6} empty="No visitors yet." first={2} cols={[{ name: "Page", main: true, get: (p) => p.name }, { name: "Visitors", get: (p) => num(p.visitors), sort: (p) => p.visitors }, { name: "Left at once", get: (p) => share(p.quick), sort: (p) => p.quick ?? 0 }, { name: "Tapped Book", get: (p) => num(p.booked), sort: (p) => p.booked }, { name: "Book rate", get: (p) => pct(p.booked, p.visitors), sort: (p) => p.booked / p.visitors }]} /></Card>
         <Card title="Nights they choose"><Bars rows={b.nights.map((n) => ({ name: `${n.name} · ${n.event}`, value: n.count }))} color={C[3]} empty="Shows without filters, with the next visitor." /></Card>

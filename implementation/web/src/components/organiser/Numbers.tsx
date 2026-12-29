@@ -6,6 +6,7 @@ import { Bars, C, Donut, Heat, Lines, num, pct, Tile } from "@/components/admin/
 import type { Sales } from "@/lib/insights/sales";
 import { Card, Chip, Grid, List, Pick, useData, Wait } from "@/components/admin/parts";
 import { BuyingReport, CompareReport, PathReport, Row, AudienceReport, BehaviourReport, ExploreReport, LiveReport, OverviewReport, ReturnReport, SourcesReport } from "@/components/admin/analytics";
+import { JourneyReport } from "@/components/admin/journey";
 import { FilterLine, TimePick, VisitorFilter } from "@/components/admin/filters";
 import { findings, Findings } from "@/components/admin/views";
 import { type Dim, type Filter, filterQuery, type Period } from "@/lib/insights/dims";
@@ -36,7 +37,7 @@ export function NumbersTab({ d: home, org, go, openId }: TabProps & { openId: st
         {view === "from" ? <SourcesReport {...props} /> : null}
         {view === "who" ? <><div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Tile label="Buyers so far" value={num(d.customers.buyers)} sub="all your events" /><Tile label="Came back for another event" value={num(d.customers.back)} sub={pct(d.customers.back, d.customers.buyers)} /><Tile label="One buyer spends" value={rs(d.customers.each)} /><Tile label="Came to the event" value={pct(d.customers.came, d.customers.sold)} sub={`${num(d.customers.came)} of ${num(d.customers.sold)}, past events`} /></div><AudienceReport {...props} /></> : null}
         {view === "how" ? <BehaviourReport {...props} /> : null}
-        {view === "paths" ? <PathReport {...props} /> : null}
+        {view === "paths" ? <><PathReport {...props} /><JourneyReport d={d} /></> : null}
         {view === "money" ? <BuyingReport {...props} /> : null}
         {view === "compare" ? <CompareReport {...props} /> : null}
         {view === "back" ? <ReturnReport d={d} /> : null}

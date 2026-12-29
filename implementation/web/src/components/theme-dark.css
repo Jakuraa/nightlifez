@@ -1,0 +1,227 @@
+/* Made by scripts/dark-css.mjs. Do not write here by hand. */
+html[data-nlz="dark"]{color-scheme:dark;background:hsl(228 12% 7.5%)}
+html[data-nlz="dark"] body{background-color:hsl(228 12% 7.5%);color:hsl(225 14% 93%)}
+html[data-nlz="dark"] :is(input,select,textarea):not([type="range"]):not([type="checkbox"]):not([type="radio"]){background-color:hsl(228 12% 15%);color:hsl(225 14% 93%);border-color:hsl(228 12% 28%)}
+html[data-nlz="dark"] ::placeholder{color:hsl(225 10% 55%)}
+html[data-nlz="dark"] .nlz-rgb{border-color:transparent}
+html[data-nlz="dark"] .shadow-sm{box-shadow:none}
+html[data-nlz="dark"] .bg-\[\#111319\]{background-color:hsl(226 30% 32%)}
+html[data-nlz="dark"] .bg-\[\#111319\]\/75{background-color:hsl(226 30% 32% / 0.75)}
+html[data-nlz="dark"] .bg-\[\#7ef0b0\]{background-color:hsl(146 45% 24%)}
+html[data-nlz="dark"] .bg-\[\#c4c9d6\]{background-color:hsl(228 10% 27%)}
+html[data-nlz="dark"] .bg-\[\#c9c0ff\]{background-color:hsl(249 45% 24%)}
+html[data-nlz="dark"] .bg-\[\#e3ebff\]{background-color:hsl(223 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#e3f7ec\]{background-color:hsl(147 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#e4e6f0\]{background-color:hsl(228 12% 17%)}
+html[data-nlz="dark"] .bg-\[\#e9ebf4\]{background-color:hsl(228 12% 17%)}
+html[data-nlz="dark"] .bg-\[\#ebf0ff\]{background-color:hsl(225 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#eceef3\]{background-color:hsl(228 12% 17%)}
+html[data-nlz="dark"] .bg-\[\#eef0f5\]{background-color:hsl(228 12% 17%)}
+html[data-nlz="dark"] .bg-\[\#eef3ff\]{background-color:hsl(222 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#f1f2f6\]{background-color:hsl(228 12% 17%)}
+html[data-nlz="dark"] .bg-\[\#f1f2f8\]{background-color:hsl(228 12% 8%)}
+html[data-nlz="dark"] .bg-\[\#f1f5ff\]{background-color:hsl(223 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#f3f2fa\]{background-color:hsl(228 12% 8%)}
+html[data-nlz="dark"] .bg-\[\#f3f3fa\]{background-color:hsl(228 12% 8%)}
+html[data-nlz="dark"] .bg-\[\#f5f8ff\]{background-color:hsl(222 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#f6f7fb\]{background-color:hsl(228 12% 8%)}
+html[data-nlz="dark"] .bg-\[\#f7f8fa\]{background-color:hsl(228 12% 8%)}
+html[data-nlz="dark"] .bg-\[\#faf9fd\]{background-color:hsl(228 12% 8%)}
+html[data-nlz="dark"] .bg-\[\#fafbff\]{background-color:hsl(228 12% 12%)}
+html[data-nlz="dark"] .bg-\[\#ffe6e8\]{background-color:hsl(355 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#fff1d6\]{background-color:hsl(40 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#fff1e6\]{background-color:hsl(26 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#fff3d9\]{background-color:hsl(41 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#fff8e8\]{background-color:hsl(42 42% 17%)}
+html[data-nlz="dark"] .bg-\[\#fff9ec\]{background-color:hsl(41 42% 17%)}
+html[data-nlz="dark"] .bg-white{background-color:hsl(228 12% 12%)}
+html[data-nlz="dark"] .bg-white\/80{background-color:hsl(228 12% 12% / 0.8)}
+html[data-nlz="dark"] .bg-white\/95{background-color:hsl(228 12% 12% / 0.95)}
+html[data-nlz="dark"] .border-\[\#111319\]{border-color:hsl(225 12% 50%)}
+html[data-nlz="dark"] .border-\[\#c9d6ff\]{border-color:hsl(226 40% 28%)}
+html[data-nlz="dark"] .border-\[\#d5d8e6\]{border-color:hsl(228 12% 20%)}
+html[data-nlz="dark"] .border-\[\#d9dce8\]{border-color:hsl(228 12% 20%)}
+html[data-nlz="dark"] .border-\[\#dfd6fe\]{border-color:hsl(253 40% 28%)}
+html[data-nlz="dark"] .border-\[\#e4e6f0\]{border-color:hsl(228 12% 20%)}
+html[data-nlz="dark"] .border-\[\#e5e8ef\]{border-color:hsl(228 12% 20%)}
+html[data-nlz="dark"] .border-\[\#e5e8ef\]\/80{border-color:hsl(228 12% 20% / 0.8)}
+html[data-nlz="dark"] .border-\[\#eef0f5\]{border-color:hsl(228 12% 20%)}
+html[data-nlz="dark"] .border-\[\#eef0f6\]{border-color:hsl(228 12% 20%)}
+html[data-nlz="dark"] .divide-\[\#eef0f5\] > :not(:last-child){border-color:hsl(228 12% 20%)}
+html[data-nlz="dark"] .text-\[\#0a4a2a\]{color:hsl(150 76% 74%)}
+html[data-nlz="dark"] .text-\[\#0a6b3b\]{color:hsl(150 83% 74%)}
+html[data-nlz="dark"] .text-\[\#0a7a43\]{color:hsl(151 85% 74%)}
+html[data-nlz="dark"] .text-\[\#0b0d14\]{color:hsl(225 14% 93%)}
+html[data-nlz="dark"] .text-\[\#0b3d22\]{color:hsl(148 69% 74%)}
+html[data-nlz="dark"] .text-\[\#111319\]{color:hsl(225 14% 93%)}
+html[data-nlz="dark"] .text-\[\#147a41\]{color:hsl(146 72% 74%)}
+html[data-nlz="dark"] .text-\[\#173bb0\]{color:hsl(226 77% 74%)}
+html[data-nlz="dark"] .text-\[\#1f4fe0\]{color:hsl(225 76% 74%)}
+html[data-nlz="dark"] .text-\[\#3b4050\]{color:hsl(225 14% 70%)}
+html[data-nlz="dark"] .text-\[\#4a5060\]{color:hsl(225 14% 70%)}
+html[data-nlz="dark"] .text-\[\#555c6e\]{color:hsl(225 14% 70%)}
+html[data-nlz="dark"] .text-\[\#5c3b00\]{color:hsl(38 90% 74%)}
+html[data-nlz="dark"] .text-\[\#5e6473\]{color:hsl(225 14% 70%)}
+html[data-nlz="dark"] .text-\[\#6b4700\]{color:hsl(40 90% 74%)}
+html[data-nlz="dark"] .text-\[\#7a3a00\]{color:hsl(29 90% 74%)}
+html[data-nlz="dark"] .text-\[\#7a4f00\]{color:hsl(39 90% 74%)}
+html[data-nlz="dark"] .text-\[\#8a5a00\]{color:hsl(39 90% 74%)}
+html[data-nlz="dark"] .text-\[\#8f1a2a\]{color:hsl(352 69% 74%)}
+html[data-nlz="dark"] .text-\[\#a04a00\]{color:hsl(28 90% 74%)}
+html[data-nlz="dark"] .text-\[\#a81f30\]{color:hsl(353 69% 74%)}
+html[data-nlz="dark"] .text-\[\#b42335\]{color:hsl(353 67% 74%)}
+html[data-nlz="dark"] .text-\[\#b91c1c\]{color:hsl(0 74% 74%)}
+html[data-nlz="dark"] .text-\[\#c02636\]{color:hsl(354 67% 74%)}
+html[data-nlz="dark"] .disabled\:bg-\[\#eef0f5\]:disabled{background-color:hsl(228 12% 17%)}
+html[data-nlz="dark"] .disabled\:text-\[\#5e6473\]:disabled{color:hsl(225 14% 70%)}
+html[data-nlz="dark"] .hover\:bg-\[\#e3dbfd\]:hover{background-color:hsl(254 42% 17%)}
+html[data-nlz="dark"] .hover\:bg-\[\#ebf0ff\]:hover{background-color:hsl(225 42% 17%)}
+html[data-nlz="dark"] .hover\:bg-\[\#eeeefa\]:hover{background-color:hsl(228 12% 8%)}
+html[data-nlz="dark"] .hover\:bg-\[\#f6f7fb\]:hover{background-color:hsl(228 12% 8%)}
+html[data-nlz="dark"] .hover\:bg-\[\#f7f7fd\]:hover{background-color:hsl(240 42% 17%)}
+html[data-nlz="dark"] .hover\:bg-\[\#fafbff\]:hover{background-color:hsl(228 12% 12%)}
+html[data-nlz="dark"] .hover\:border-\[\#111319\]:hover{border-color:hsl(225 12% 50%)}
+html[data-nlz="dark"] .hover\:border-\[\#d3cef0\]:hover{border-color:hsl(249 40% 28%)}
+html[data-nlz="dark"] .hover\:text-\[\#111319\]:hover{color:hsl(225 14% 93%)}
+html[data-nlz="dark"] .hover\:text-\[\#1f4fe0\]:hover{color:hsl(225 76% 74%)}
+html[data-nlz="dark"] svg [fill="#0a4a2a"]{fill:hsl(150 76% 74%)}
+html[data-nlz="dark"] svg [fill="#0a6b3b"]{fill:hsl(150 83% 74%)}
+html[data-nlz="dark"] svg [fill="#0a7a43"]{fill:hsl(151 85% 74%)}
+html[data-nlz="dark"] svg [fill="#0a9a52"]{fill:hsl(150 88% 74%)}
+html[data-nlz="dark"] svg [fill="#0b0d14"]{fill:hsl(225 14% 93%)}
+html[data-nlz="dark"] svg [fill="#0b3d22"]{fill:hsl(148 69% 74%)}
+html[data-nlz="dark"] svg [fill="#0b8fa3"]{fill:hsl(188 87% 74%)}
+html[data-nlz="dark"] svg [fill="#0d0a1f"]{fill:hsl(249 51% 74%)}
+html[data-nlz="dark"] svg [fill="#0f9d8a"]{fill:hsl(172 83% 74%)}
+html[data-nlz="dark"] svg [fill="#111319"]{fill:hsl(225 14% 93%)}
+html[data-nlz="dark"] svg [fill="#147a41"]{fill:hsl(146 72% 74%)}
+html[data-nlz="dark"] svg [fill="#157f45"]{fill:hsl(147 72% 74%)}
+html[data-nlz="dark"] svg [fill="#173bb0"]{fill:hsl(226 77% 74%)}
+html[data-nlz="dark"] svg [fill="#17a673"]{fill:hsl(159 76% 74%)}
+html[data-nlz="dark"] svg [fill="#1a9e55"]{fill:hsl(147 72% 74%)}
+html[data-nlz="dark"] svg [fill="#3b4050"]{fill:hsl(225 14% 70%)}
+html[data-nlz="dark"] svg [fill="#4a5060"]{fill:hsl(225 14% 70%)}
+html[data-nlz="dark"] svg [fill="#555c6e"]{fill:hsl(225 14% 70%)}
+html[data-nlz="dark"] svg [fill="#5c3b00"]{fill:hsl(38 90% 74%)}
+html[data-nlz="dark"] svg [fill="#5e6473"]{fill:hsl(225 14% 70%)}
+html[data-nlz="dark"] svg [fill="#6b4700"]{fill:hsl(40 90% 74%)}
+html[data-nlz="dark"] svg [fill="#7a3a00"]{fill:hsl(29 90% 74%)}
+html[data-nlz="dark"] svg [fill="#7a4f00"]{fill:hsl(39 90% 74%)}
+html[data-nlz="dark"] svg [fill="#8a5a00"]{fill:hsl(39 90% 74%)}
+html[data-nlz="dark"] svg [fill="#8a7a12"]{fill:hsl(52 77% 74%)}
+html[data-nlz="dark"] svg [fill="#8f1a2a"]{fill:hsl(352 69% 74%)}
+html[data-nlz="dark"] svg [fill="#a04a00"]{fill:hsl(28 90% 74%)}
+html[data-nlz="dark"] svg [fill="#a81f30"]{fill:hsl(353 69% 74%)}
+html[data-nlz="dark"] svg [fill="#b26a00"]{fill:hsl(36 90% 74%)}
+html[data-nlz="dark"] svg [fill="#b42335"]{fill:hsl(353 67% 74%)}
+html[data-nlz="dark"] svg [fill="#b91c1c"]{fill:hsl(0 74% 74%)}
+html[data-nlz="dark"] svg [fill="#bfd0ff"]{fill:hsl(224 40% 28%)}
+html[data-nlz="dark"] svg [fill="#c4c9d6"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#c9c0ff"]{fill:hsl(249 40% 28%)}
+html[data-nlz="dark"] svg [fill="#c9d6ff"]{fill:hsl(226 40% 28%)}
+html[data-nlz="dark"] svg [fill="#d3cef0"]{fill:hsl(249 40% 28%)}
+html[data-nlz="dark"] svg [fill="#d5d8e6"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#d9dce8"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#dfd6fe"]{fill:hsl(253 40% 28%)}
+html[data-nlz="dark"] svg [fill="#e3dbfd"]{fill:hsl(254 40% 28%)}
+html[data-nlz="dark"] svg [fill="#e3ebff"]{fill:hsl(223 40% 28%)}
+html[data-nlz="dark"] svg [fill="#e3f7ec"]{fill:hsl(147 40% 28%)}
+html[data-nlz="dark"] svg [fill="#e4e6f0"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#e59a00"]{fill:hsl(40 90% 74%)}
+html[data-nlz="dark"] svg [fill="#e5e8ef"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#e9ebf4"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#ebf0ff"]{fill:hsl(225 40% 28%)}
+html[data-nlz="dark"] svg [fill="#eceef3"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#eceef5"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#eeeefa"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#eef0f5"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#eef0f6"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#eef3ff"]{fill:hsl(222 40% 28%)}
+html[data-nlz="dark"] svg [fill="#f1f2f6"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#f1f2f8"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#f1f5ff"]{fill:hsl(223 40% 28%)}
+html[data-nlz="dark"] svg [fill="#f3f2fa"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#f3f3fa"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#f5f8ff"]{fill:hsl(222 40% 28%)}
+html[data-nlz="dark"] svg [fill="#f6f7fb"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#f7f7fd"]{fill:hsl(240 40% 28%)}
+html[data-nlz="dark"] svg [fill="#f7f8fa"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#faf9fd"]{fill:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [fill="#fafbff"]{fill:hsl(228 12% 12%)}
+html[data-nlz="dark"] svg [fill="#ffe6e8"]{fill:hsl(355 40% 28%)}
+html[data-nlz="dark"] svg [fill="#fff1d6"]{fill:hsl(40 40% 28%)}
+html[data-nlz="dark"] svg [fill="#fff1e6"]{fill:hsl(26 40% 28%)}
+html[data-nlz="dark"] svg [fill="#fff3d9"]{fill:hsl(41 40% 28%)}
+html[data-nlz="dark"] svg [fill="#fff8e8"]{fill:hsl(42 40% 28%)}
+html[data-nlz="dark"] svg [fill="#fff9ec"]{fill:hsl(41 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#0a4a2a"]{stroke:hsl(150 76% 74%)}
+html[data-nlz="dark"] svg [stroke="#0a6b3b"]{stroke:hsl(150 83% 74%)}
+html[data-nlz="dark"] svg [stroke="#0a7a43"]{stroke:hsl(151 85% 74%)}
+html[data-nlz="dark"] svg [stroke="#0a9a52"]{stroke:hsl(150 88% 74%)}
+html[data-nlz="dark"] svg [stroke="#0b0d14"]{stroke:hsl(225 14% 93%)}
+html[data-nlz="dark"] svg [stroke="#0b3d22"]{stroke:hsl(148 69% 74%)}
+html[data-nlz="dark"] svg [stroke="#0b8fa3"]{stroke:hsl(188 87% 74%)}
+html[data-nlz="dark"] svg [stroke="#0d0a1f"]{stroke:hsl(249 51% 74%)}
+html[data-nlz="dark"] svg [stroke="#0f9d8a"]{stroke:hsl(172 83% 74%)}
+html[data-nlz="dark"] svg [stroke="#111319"]{stroke:hsl(225 14% 93%)}
+html[data-nlz="dark"] svg [stroke="#147a41"]{stroke:hsl(146 72% 74%)}
+html[data-nlz="dark"] svg [stroke="#157f45"]{stroke:hsl(147 72% 74%)}
+html[data-nlz="dark"] svg [stroke="#173bb0"]{stroke:hsl(226 77% 74%)}
+html[data-nlz="dark"] svg [stroke="#17a673"]{stroke:hsl(159 76% 74%)}
+html[data-nlz="dark"] svg [stroke="#1a9e55"]{stroke:hsl(147 72% 74%)}
+html[data-nlz="dark"] svg [stroke="#3b4050"]{stroke:hsl(225 14% 70%)}
+html[data-nlz="dark"] svg [stroke="#4a5060"]{stroke:hsl(225 14% 70%)}
+html[data-nlz="dark"] svg [stroke="#555c6e"]{stroke:hsl(225 14% 70%)}
+html[data-nlz="dark"] svg [stroke="#5c3b00"]{stroke:hsl(38 90% 74%)}
+html[data-nlz="dark"] svg [stroke="#5e6473"]{stroke:hsl(225 14% 70%)}
+html[data-nlz="dark"] svg [stroke="#6b4700"]{stroke:hsl(40 90% 74%)}
+html[data-nlz="dark"] svg [stroke="#7a3a00"]{stroke:hsl(29 90% 74%)}
+html[data-nlz="dark"] svg [stroke="#7a4f00"]{stroke:hsl(39 90% 74%)}
+html[data-nlz="dark"] svg [stroke="#8a5a00"]{stroke:hsl(39 90% 74%)}
+html[data-nlz="dark"] svg [stroke="#8a7a12"]{stroke:hsl(52 77% 74%)}
+html[data-nlz="dark"] svg [stroke="#8f1a2a"]{stroke:hsl(352 69% 74%)}
+html[data-nlz="dark"] svg [stroke="#a04a00"]{stroke:hsl(28 90% 74%)}
+html[data-nlz="dark"] svg [stroke="#a81f30"]{stroke:hsl(353 69% 74%)}
+html[data-nlz="dark"] svg [stroke="#b26a00"]{stroke:hsl(36 90% 74%)}
+html[data-nlz="dark"] svg [stroke="#b42335"]{stroke:hsl(353 67% 74%)}
+html[data-nlz="dark"] svg [stroke="#b91c1c"]{stroke:hsl(0 74% 74%)}
+html[data-nlz="dark"] svg [stroke="#bfd0ff"]{stroke:hsl(224 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#c4c9d6"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#c9c0ff"]{stroke:hsl(249 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#c9d6ff"]{stroke:hsl(226 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#d3cef0"]{stroke:hsl(249 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#d5d8e6"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#d9dce8"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#dfd6fe"]{stroke:hsl(253 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#e3dbfd"]{stroke:hsl(254 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#e3ebff"]{stroke:hsl(223 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#e3f7ec"]{stroke:hsl(147 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#e4e6f0"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#e59a00"]{stroke:hsl(40 90% 74%)}
+html[data-nlz="dark"] svg [stroke="#e5e8ef"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#e9ebf4"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#ebf0ff"]{stroke:hsl(225 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#eceef3"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#eceef5"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#eeeefa"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#eef0f5"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#eef0f6"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#eef3ff"]{stroke:hsl(222 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#f1f2f6"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#f1f2f8"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#f1f5ff"]{stroke:hsl(223 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#f3f2fa"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#f3f3fa"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#f5f8ff"]{stroke:hsl(222 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#f6f7fb"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#f7f7fd"]{stroke:hsl(240 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#f7f8fa"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#faf9fd"]{stroke:hsl(228 12% 20%)}
+html[data-nlz="dark"] svg [stroke="#fafbff"]{stroke:hsl(228 12% 12%)}
+html[data-nlz="dark"] svg [stroke="#ffe6e8"]{stroke:hsl(355 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#fff"]{stroke:hsl(228 12% 12%)}
+html[data-nlz="dark"] svg [stroke="#fff1d6"]{stroke:hsl(40 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#fff1e6"]{stroke:hsl(26 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#fff3d9"]{stroke:hsl(41 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#fff8e8"]{stroke:hsl(42 40% 28%)}
+html[data-nlz="dark"] svg [stroke="#fff9ec"]{stroke:hsl(41 40% 28%)}
