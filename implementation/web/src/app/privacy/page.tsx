@@ -135,18 +135,19 @@ const sections: LegalSection[] = [
     )
   },
   {
-    id: "crew",
-    title: "Crew: what others see and what we keep",
+    id: "mates",
+    title: "Mates: what others see and what we keep",
     body: (
       <>
-        <p>Crew is optional. When you join, we keep your answers, your first name, birth year and gender, and, only if you add them, a small photo and your Instagram name.</p>
+        <p>Mates is optional. When you join, we keep your first name, birth year, gender and city, the nights you say you go to, your chats, whom you follow, and, only if you add them, a small photo and your Instagram name.</p>
         <ul>
-          <li><strong>Everybody</strong> can see that a seat is taken by somebody of your night type, age group and gender. Your name, photo and number are not shown.</li>
-          <li><strong>People with a ticket in the same crew</strong> see your first name, your photo and your messages, once you have a ticket too.</li>
-          <li><strong>Mates</strong> (you both said yes after a night) also see your Instagram name and the next crew you sit in.</li>
-          <li>Your phone number is never shown to other guests. A no is never told to anybody.</li>
-          <li>Messages and daily answers are deleted two days after the event. If somebody reported the crew, our team can read its messages, and we keep them for up to 14 days after the report. A photo is deleted after 90 days without a visit.</li>
-          <li>You can delete everything yourself under Crew, “Leave Crew and delete my data”. If your place is on hold after reports, we keep only that fact.</li>
+          <li><strong>You choose who sees you:</strong> everybody in Mates, only women, or only your mates. These people see your first name, age group, photo, the nights you go to and whether you have a ticket for them.</li>
+          <li><strong>Visitors without a login</strong> see how many people go to a night and the first letter of the names of people who chose “everybody”.</li>
+          <li><strong>The lounge:</strong> your lines are read by everybody who opens it, also when you hide yourself in the lists.</li>
+          <li><strong>Mates</strong> (you both said yes to a chat) also see your Instagram name. Your phone number is never shown to other guests. A no is never told to anybody.</li>
+          <li>What you write to Maya or Kabir, our bots, is answered on your own phone and not sent to us or to any AI company. We only count that somebody wrote.</li>
+          <li>Lounge lines are deleted after two days, chats 90 days after the last message, a photo after 90 days without a visit. If somebody reported a chat, our team can read it, and we keep it for up to 14 days after the report.</li>
+          <li>You can delete everything yourself under Mates, Chats, “Leave Mates and delete my data”. If your place is on hold after reports, we keep only that fact.</li>
         </ul>
       </>
     )

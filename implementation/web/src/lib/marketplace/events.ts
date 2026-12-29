@@ -66,7 +66,7 @@ export const extrasSchema = z.object({
   approve: z.boolean().default(false),
   /** a place without a payment: the guest pays at the venue, the organiser confirms each one. seats 0 = no limit */
   reserve: z.object({ on: z.boolean().default(false), max: z.number().int().min(1).max(20).default(8), seats: z.number().int().min(0).max(5000).default(0), note: z.string().trim().max(160, "The text for reservations can have 160 letters.").default("") }).default(() => ({ on: false, max: 8, seats: 0, note: "" })),
-  /** guests who come alone may find a crew of four for this event */
+  /** guests may say that they go, and find each other (Mates) */
   crew: z.boolean().default(true),
   noindex: z.boolean().default(false), showCount: z.boolean().default(false),
   /** photos after the event */

@@ -1,5 +1,5 @@
 import type { AuthSessionView } from "@nightlifez/shared";
-import { tell } from "../crew/crew.ts";
+import { tell } from "../mates/mates.ts";
 import { getShopBridge } from "./bridge.ts";
 import { publishOrganiserEvents } from "./events.ts";
 import { markRefundDue } from "./orders.ts";

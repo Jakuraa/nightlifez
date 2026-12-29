@@ -1,6 +1,6 @@
 "use client";
 
-import { CrewDesk } from "./crew";
+import { MatesDesk } from "./mates";
 import { useContext, useState } from "react";
 import type { Report, Status } from "@/lib/marketplace/reports";
 import { CanChange, call, day, Go, inputCls } from "@/components/market/ui";
@@ -37,7 +37,7 @@ export function Reports({ d, state, reload, boss }: { d: ReportsData | null; sta
           {scan?.bad.length ? <ul className="mt-4 divide-y divide-[#eef0f5] text-sm">{scan.bad.map((b, i) => <li key={i} className="py-2"><b className="break-words">{b.title}</b> <Chip tone={b.level === "block" ? "bad" : "wait"}>{b.level === "block" ? "Forbidden" : "Please look"}</Chip><span className={`block ${ink}`}>{b.org}: {b.words}{b.slug ? <> · <a className="font-bold text-[#1f4fe0]" href={`https://nightlifez.com/events/${b.slug}`} target="_blank" rel="noopener">Open</a></> : null}</span></li>)}</ul> : null}
         </Card>
       </div>
-      <CrewDesk can={can} boss={boss} />
+      <MatesDesk can={can} boss={boss} />
       {one ? <OneReport r={one} close={() => setAt(null)} reload={reload} can={can} boss={boss} /> : null}
     </div>
   );

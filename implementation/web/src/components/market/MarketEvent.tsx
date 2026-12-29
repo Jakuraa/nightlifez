@@ -12,7 +12,7 @@ import { BookBar } from "./BookBar";
 import { OrganiserTags } from "./OrganiserTags";
 import { Reserve } from "./Reserve";
 import { VenueBlock } from "./VenueBlock";
-import { CrewSpot } from "@/components/crew/Spot";
+import { MatesSpot } from "@/components/mates/Teaser";
 import { WhatsAppBooking } from "./WhatsAppBooking";
 
 const HOW: [string, string][] = [["💬", "Sit with one person for 5 minutes"], ["🔔", "Your phone rings, a new person"], ["💜", "You both like each other? You both get the number"]];
@@ -42,8 +42,8 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
     ...(phone ? [["Can I pay the organiser directly?", "Please pay only here. A payment outside NIGHTLIFEZ has no pass and no refund."] as [string, string]] : []),
     ...(x ? [["What if I can't come?", x.refundText] as [string, string]] : []), ...(x?.faq.map((f) => [f.q, f.a] as [string, string]) ?? []),
   ];
-  // a crew is for one night at one place, for people who come alone
-  const crew = Boolean(item && !meet && !item.pass && !item.test && !item.theme && (item.nights?.length ?? 0) <= 1 && !x?.online && !x?.approve && x?.crew !== false && (kind.id === "event" || kind.id === "class"));
+  // "who is going" needs one night at one place
+  const mates = Boolean(item && !meet && !item.pass && !item.test && !item.theme && (item.nights?.length ?? 0) <= 1 && !x?.online && !x?.approve && x?.crew !== false && (kind.id === "event" || kind.id === "class"));
   const asks = (
           <section className={card}><h2 className="text-lg font-extrabold">People ask us</h2><div className="mt-2 divide-y divide-[#eef0f5]">{asked.map(([q, a], i) => <details key={q} open={i === 0} className="group py-1"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 font-bold [&::-webkit-details-marker]:hidden">{q}<span aria-hidden className="text-xl text-[#1f4fe0] transition-transform group-open:rotate-45">+</span></summary><p className="pb-3 leading-relaxed text-[#3b4050]">{a}</p></details>)}</div></section>
   ), about = (
@@ -82,7 +82,7 @@ export function MarketEvent({ event, address, item, cities, twins, tags, extras:
           </section>
           {meet ? <section className={card}><h2 className="text-lg font-extrabold">How the night goes</h2><ol className="mt-3 space-y-3">{HOW.map(([i, t]) => <li key={t} className="flex items-center gap-3 font-semibold"><span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#f1f5ff] text-xl">{i}</span>{t}</li>)}</ol><p className="mt-3 text-sm text-[#5e6473]">The place is open for you from 6 PM. First bell at 9:15 PM.</p></section> : null}
           <div className="lg:hidden"><div id="book" className="scroll-mt-28">{book}</div></div>
-          {crew ? <CrewSpot slug={event.slug} /> : null}
+          {mates ? <MatesSpot slug={event.slug} /> : null}
           {org ? <div className="lg:hidden">{org}</div> : null}
           {meet && item ? <section className={card}>
             {item.theme && NAMES.includes(item.theme) ? <p className="text-[#3b4050]"><b>You are on the right page 😊</b> {NAMES.filter((n) => n !== item.theme).join(", ").replace(/, ([^,]*)$/, " and $1")} are all this same night, at the same price.</p> : null}

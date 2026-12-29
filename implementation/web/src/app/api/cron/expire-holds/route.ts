@@ -48,7 +48,7 @@ export async function GET(request: Request) {
         console.info(JSON.stringify({ event: "cron.organiser_leads", leads }));
         await (await import("@/lib/marketplace/reports")).importNotes().catch((e) => console.error("[notes]", e instanceof Error ? e.message : e));
         const intel = await (await import("@/lib/intel/engine")).intelSweep().catch((e) => { console.error("[intel]", e instanceof Error ? e.message : e); return null; }); if (intel) console.info(JSON.stringify({ event: "cron.intel", ...intel }));
-        const crew = await (await import("@/lib/crew/crew")).crewSweep().catch((e) => { console.error("[crew]", e instanceof Error ? e.message : e); return null; }), waits = await (await import("@/lib/marketplace/waits")).tellWaiting().catch((e) => { console.error("[waits]", e instanceof Error ? e.message : e); return null; }); console.info(JSON.stringify({ event: "cron.crew", crew, waits }));
+        const mates = await (await import("@/lib/mates/mates")).mateSweep().catch((e) => { console.error("[mates]", e instanceof Error ? e.message : e); return null; }), waits = await (await import("@/lib/marketplace/waits")).tellWaiting().catch((e) => { console.error("[waits]", e instanceof Error ? e.message : e); return null; }); console.info(JSON.stringify({ event: "cron.mates", mates, waits }));
         if (r.orders) invalidateCounts();
         if (!r.own.changed && !r.orders) return { ...r, pages: 0 };
         invalidatePublicCatalog();

@@ -470,94 +470,91 @@ CREATE TABLE IF NOT EXISTS notify_settings (
   settings_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   PRIMARY KEY (user_id, side)
 );
-CREATE TABLE IF NOT EXISTS crew_people (
+CREATE TABLE IF NOT EXISTS mate_people (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  type TEXT NOT NULL,
-  quiz_json JSONB NOT NULL,
+  pid TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   gender TEXT NOT NULL CHECK (gender IN ('Man','Woman','Other')),
   born_year INTEGER NOT NULL,
+  city TEXT NOT NULL,
+  see TEXT NOT NULL DEFAULT 'ALL' CHECK (see IN ('ALL','WOMEN','MATES')),
   insta TEXT NOT NULL DEFAULT '',
   photo BYTEA,
-  state TEXT NOT NULL DEFAULT 'OK' CHECK (state IN ('OK','PAUSED','GONE')),
+  state TEXT NOT NULL DEFAULT 'OK' CHECK (state IN ('OK','HELD')),
+  remind BOOLEAN NOT NULL DEFAULT FALSE,
+  reminded TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE TABLE IF NOT EXISTS crews (
-  id TEXT PRIMARY KEY,
+CREATE INDEX IF NOT EXISTS idx_mate_people_city ON mate_people (city, seen_at DESC);
+CREATE TABLE IF NOT EXISTS mate_going (
   event_id TEXT NOT NULL,
-  house BOOLEAN NOT NULL DEFAULT FALSE,
-  sole BOOLEAN NOT NULL DEFAULT TRUE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   slug TEXT NOT NULL,
   title TEXT NOT NULL,
-  label TEXT NOT NULL,
-  place TEXT NOT NULL,
-  city TEXT NOT NULL,
-  photo TEXT NOT NULL DEFAULT '',
   starts_at TIMESTAMPTZ NOT NULL,
-  ends_at TIMESTAMPTZ NOT NULL,
-  who TEXT NOT NULL CHECK (who IN ('MIX','WOMEN','MEN')),
-  word TEXT NOT NULL,
-  colour TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (event_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mate_going_user ON mate_going (user_id, starts_at);
+CREATE TABLE IF NOT EXISTS mate_chats (
+  id TEXT PRIMARY KEY,
   made_by TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'OPEN' CHECK (state IN ('OPEN','CLOSED')),
-  told INTEGER NOT NULL DEFAULT 0,
+  is_group BOOLEAN NOT NULL DEFAULT FALSE,
+  event_id TEXT,
+  slug TEXT,
+  title TEXT,
+  label TEXT,
+  place TEXT,
+  photo TEXT,
+  ends_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_crews_event ON crews (event_id, state);
-CREATE INDEX IF NOT EXISTS idx_crews_starts ON crews (starts_at);
-CREATE TABLE IF NOT EXISTS crew_seats (
-  crew_id TEXT NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+CREATE INDEX IF NOT EXISTS idx_mate_chats_by ON mate_chats (made_by, created_at DESC);
+CREATE TABLE IF NOT EXISTS mate_members (
+  chat_id TEXT NOT NULL REFERENCES mate_chats(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  sid TEXT NOT NULL UNIQUE,
-  hold_until TIMESTAMPTZ NOT NULL,
-  left_at TIMESTAMPTZ,
-  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (crew_id, user_id)
+  state TEXT NOT NULL CHECK (state IN ('ASK','IN','OUT','NO')),
+  read_id BIGINT NOT NULL DEFAULT 0,
+  ticket_told TEXT,
+  at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (chat_id, user_id)
 );
-CREATE INDEX IF NOT EXISTS idx_crew_seats_user ON crew_seats (user_id);
-CREATE TABLE IF NOT EXISTS crew_answers (
-  crew_id TEXT NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  day INTEGER NOT NULL,
-  choice INTEGER NOT NULL,
-  PRIMARY KEY (crew_id, user_id, day)
-);
-CREATE TABLE IF NOT EXISTS crew_lines (
+CREATE INDEX IF NOT EXISTS idx_mate_members_user ON mate_members (user_id);
+CREATE TABLE IF NOT EXISTS mate_lines (
   id BIGSERIAL PRIMARY KEY,
-  crew_id TEXT NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+  chat_id TEXT NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   body TEXT NOT NULL,
+  sys BOOLEAN NOT NULL DEFAULT FALSE,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_crew_lines ON crew_lines (crew_id, id DESC);
-CREATE TABLE IF NOT EXISTS crew_votes (
-  crew_id TEXT NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+CREATE INDEX IF NOT EXISTS idx_mate_lines ON mate_lines (chat_id, id DESC);
+CREATE TABLE IF NOT EXISTS mate_votes (
+  round TEXT NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  yes BOOLEAN NOT NULL,
-  PRIMARY KEY (crew_id, user_id, other_id)
-);
-CREATE TABLE IF NOT EXISTS crew_mates (
-  a TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  b TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  crew_id TEXT NOT NULL,
-  met TEXT NOT NULL,
+  choice INTEGER NOT NULL,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (a, b),
-  CHECK (a < b)
+  PRIMARY KEY (round, user_id)
 );
-CREATE INDEX IF NOT EXISTS idx_crew_mates_b ON crew_mates (b);
-CREATE TABLE IF NOT EXISTS crew_blocks (
+CREATE TABLE IF NOT EXISTS mate_follows (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  reported BOOLEAN NOT NULL DEFAULT FALSE,
-  crew_id TEXT,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (user_id, other_id)
 );
-CREATE INDEX IF NOT EXISTS idx_crew_blocks_other ON crew_blocks (other_id);
-CREATE TABLE IF NOT EXISTS crew_news (
+CREATE INDEX IF NOT EXISTS idx_mate_follows_other ON mate_follows (other_id);
+CREATE TABLE IF NOT EXISTS mate_blocks (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reported BOOLEAN NOT NULL DEFAULT FALSE,
+  chat_id TEXT,
+  at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, other_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mate_blocks_other ON mate_blocks (other_id);
+CREATE TABLE IF NOT EXISTS mate_news (
   id BIGSERIAL PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
@@ -565,7 +562,12 @@ CREATE TABLE IF NOT EXISTS crew_news (
   url TEXT NOT NULL,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_crew_news ON crew_news (user_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_mate_news ON mate_news (user_id, id DESC);
+CREATE TABLE IF NOT EXISTS mate_taps (
+  slug TEXT PRIMARY KEY,
+  n INTEGER NOT NULL DEFAULT 0,
+  at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE TABLE IF NOT EXISTS event_waits (
   event_id TEXT NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

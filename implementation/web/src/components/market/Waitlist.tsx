@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Login } from "@/components/organiser/Login";
 import { call, Go } from "./ui";
 
-const API = "/api/market/crew";
+const API = "/api/market/mates";
 /** The event is full: leave your number once, and hear it when somebody gives a place back. */
 export function Waitlist({ slug }: { slug: string }) {
   const [on, setOn] = useState<boolean | null>(null), [login, setLogin] = useState(false), join = async () => { const r = await fetch(`${API}?wait=${slug}`, { cache: "no-store" }).catch(() => null); if (r?.status === 401) { setLogin(true); return; } await call(API, { action: "wait", e: slug }); setOn(true); };

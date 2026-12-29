@@ -18,10 +18,10 @@ const nextConfig: NextConfig = {
   },
   // Other spellings of a city that people type and link to.
   async redirects() {
-    return Object.entries({ bangalore: "bengaluru", blr: "bengaluru", madras: "chennai", cochin: "kochi", ernakulam: "kochi", bombay: "mumbai", calcutta: "kolkata" }).flatMap(([old, now]) => [
+    return [{ source: "/crew", destination: "/mates", permanent: false }, ...Object.entries({ bangalore: "bengaluru", blr: "bengaluru", madras: "chennai", cochin: "kochi", ernakulam: "kochi", bombay: "mumbai", calcutta: "kolkata" }).flatMap(([old, now]) => [
       { source: `/c/${old}`, destination: `/c/${now}`, permanent: true },
       { source: `/c/${old}/:path*`, destination: `/c/${now}/:path*`, permanent: true }
-    ]);
+    ])];
   },
   poweredByHeader: false,
   async headers() {

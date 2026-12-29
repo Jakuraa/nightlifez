@@ -115,9 +115,9 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   border-left: 2px dashed #d5d8e6;
 }
 
-/* Crew: the light that breathes, and cards that come in softly. */
-@keyframes nlz-breathe { 0%, 100% { opacity: 0; } 50% { opacity: 0.32; } }
-.nlz-breathe { animation: nlz-breathe 2.6s ease-in-out infinite; }
+/* Mates: soft entry of a message, and the dots while the bot writes. */
 @keyframes nlz-pop { from { opacity: 0; transform: translateY(10px); } }
 .nlz-pop { animation: nlz-pop 0.28s ease-out; }
-@media (prefers-reduced-motion: reduce) { .nlz-breathe, .nlz-pop { animation: none; } }
+@keyframes nlz-dot { 0%, 60%, 100% { transform: none; opacity: 0.5; } 30% { transform: translateY(-4px); opacity: 1; } }
+.nlz-dot { animation: nlz-dot 1.1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .nlz-pop, .nlz-dot { animation: none; } }
