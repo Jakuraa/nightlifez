@@ -26,7 +26,7 @@ export function Ga() {
     const w = window as W, v = visitor(); if (location.hostname !== "nightlifez.com" || v.me || BOT.test(navigator.userAgent) || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return; try { if (localStorage.getItem(OFF) === "1") return; } catch { return; }
     if (STAFF.test(location.pathname)) return;
     w.dataLayer ??= []; w.gtag ??= function () { w.dataLayer!.push(arguments); }; // eslint-disable-line prefer-rest-params
-    w.gtag("js", new Date()); w.gtag("consent", "default", { ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied", analytics_storage: "granted" }); w.gtag("set", { client_id: v.v, allow_google_signals: false, allow_ad_personalization_signals: false });
+    w.gtag("js", new Date()); w.gtag("consent", "default", { ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied", analytics_storage: "granted" }); w.gtag("set", { allow_google_signals: false, allow_ad_personalization_signals: false });
     const hear = (e: Event) => { const d = (e as CustomEvent<{ e: string; p: string; x?: string }>).detail; if (STAFF.test(d.p)) return; const g = gaEvent(d.e, d.p, d.x); if (g) w.gtag!("event", g[0], { ...g[1], send_to: STREAM }); }; addEventListener("nlz-step", hear);
     const here = gaEvent("view", location.pathname); if (here) w.gtag("event", here[0], { ...here[1], send_to: STREAM });
     let on = false; const start = () => { if (on) return; on = true; for (const n of WAKE) removeEventListener(n, start); clearTimeout(t); const s = document.createElement("script"); s.async = true; s.src = `https://www.googletagmanager.com/gtm.js?id=${GTM}`; document.head.appendChild(s); }, WAKE = ["pointerdown", "scroll", "keydown"] as const;

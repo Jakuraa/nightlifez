@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { noteOrder } from "@/lib/admin/google";
 import { cleanSource } from "@/lib/insights/ads";
 import { getCounter, getShopBridge, requireShopBridge } from "@/lib/marketplace/bridge";
 import { getPublicExtras } from "@/lib/publicCatalog";
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
       const web = getCounter(host);
       await Promise.all([web?.hit("order"), web?.visit({ v: String(b.v), e: "order", code: o.code, s: src })]).catch((e) => console.warn("[order count]", e instanceof Error ? e.message : e));
     }
+    await noteOrder(o.code, request.headers.get("cookie"));
     const text = `Hi NIGHTLIFEZ, book me: ${o.name}, ${o.when.split(",")[0]}, ${o.qty} pass${o.qty > 1 ? "es" : ""}\nName: ${o.buyer}\nAge: ${o.age}\nGender: ${o.gender}\n${o.total ? `Total: ₹${o.total.toLocaleString("en-IN")}` : "Free ticket"}\nOrder: ${o.code}`;
     return NextResponse.json({ code: o.code, url: `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(text)}`, ...(o.sent ? { sent: true, end: o.end } : {}) }, { headers: no });
   } catch (e) {

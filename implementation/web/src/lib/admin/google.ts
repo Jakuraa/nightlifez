@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { recordAuditLog } from "../authStore.ts";
-import { getCounter } from "../marketplace/bridge.ts";
 import { db, type Actor } from "../marketplace/organisers.ts";
 import { openJson, sealJson } from "../marketplace/seal.ts";
 
@@ -8,7 +7,11 @@ import { openJson, sealJson } from "../marketplace/seal.ts";
  * Google Analytics 4 and Google Search Console inside the admin page. Google only lets us look, with a service account that the owner makes.
  * Its key is stored sealed and never shown again. Without a key the page says what to do, and everything else works on.
  */
-export const GA = { property: "571921802", stream: "G-T0NNJN6B8G", tag: "GTM-NGC7TK4K" }, SITE = "nightlifez.com";
+export const GA = { property: "571921802", stream: "G-T0NNJN6B8G", tag: "GTM-NGC7TK4K" }, SITE = "nightlifez.com", CLIENT = /(?:^|;\s*)_ga=GA1\.\d\.(\d{4,12}\.\d{8,12})(?:;|$)/, SESSION = /(?:^|;\s*)_ga_T0NNJN6B8G=GS\d\.\d\.s?(\d{8,12})/;
+/** Remembers which browser made an order, by Google's own random number, so a payment in WhatsApp later belongs to the right visit. A fault here never stops a booking. */
+export async function noteOrder(code: string, cookie: string | null): Promise<void> {
+  const c = CLIENT.exec(cookie ?? "")?.[1]; if (!c) return; try { await (await db()).query("INSERT INTO ga_orders (code, client, session) VALUES ($1,$2,$3) ON CONFLICT (code) DO NOTHING", [code, c, SESSION.exec(cookie ?? "")?.[1] ?? ""]); } catch (e) { console.warn("[google order]", e instanceof Error ? e.message : e); }
+}
 const KEY = "google_key", SECRET = "google_mp", KEPT = "google_view", SENT = "google_sent";
 type Fetcher = (u: string, i?: RequestInit) => Promise<Response>; let web: Fetcher = (u, i) => fetch(u, i); export function setGoogleFetchForTests(f: Fetcher | null): void { web = f ?? ((u, i) => fetch(u, i)); }
 interface Account { client_email: string; private_key: string }
@@ -62,11 +65,11 @@ export async function saveGoogle(raw: unknown, what: "key" | "sales", actor: Act
   let a: Account; try { const j = JSON.parse(v) as Partial<Account>; if (!/^[\w.-]+@[\w.-]+\.iam\.gserviceaccount\.com$/.test(j.client_email ?? "") || !/^-----BEGIN PRIVATE KEY-----/.test(j.private_key ?? "")) throw new Error(); a = { client_email: j.client_email!, private_key: j.private_key! }; } catch { throw new Error("Please paste the whole key file. It starts with { and has client_email in it."); }
   await token(a, "https://www.googleapis.com/auth/analytics.readonly"); await write(slot, sealJson(a, slot)); await pool.query("DELETE FROM market_settings WHERE key = $1", [KEPT]); await log("GOOGLE_KEY_ADDED");
 }
-/** Tells Google Analytics about paid bookings: code, event, amount and the random visitor number. Never a name or a phone number. */
+/** Tells Google Analytics about paid bookings: code, event, amount and Google's own random number of the browser. Never a name or a phone number. */
 export async function tellSales(now = Date.now()): Promise<number> {
   const s = await read([SECRET, SENT]), sealed = s.get(SECRET); if (!sealed) return 0; const from = s.get(SENT) ?? new Date(now - 864e5).toISOString(), pool = await db();
-  const rows = (await pool.query("SELECT o.code, o.qty, o.total_inr, o.paid_at, COALESCE(e.slug,'') AS slug, COALESCE(e.title,'') AS title FROM market_orders o LEFT JOIN events e ON e.id = o.event_id WHERE o.kind = 'TICKET' AND NOT o.is_test AND o.refund_state = 'NONE' AND o.paid_at > $1 AND o.paid_at > NOW() - INTERVAL '70 hours' ORDER BY o.paid_at LIMIT 100", [from])).rows; if (!rows.length) return 0;
-  const days = [0, 1, 2, 3].map((n) => new Date(now + 330 * 6e4 - n * 864e5).toISOString().slice(0, 10)), who = new Map(((await getCounter(SITE)?.visits(days)) ?? []).flatMap((v) => (v.o ?? []).map((c) => [c, v.v] as const))), secret = openJson<string>(sealed, SECRET); let n = 0, last = from;
-  for (const o of rows) { const id = who.get(o.code), value = Number(o.total_inr), r = await web(`https://www.google-analytics.com/mp/collect?measurement_id=${GA.stream}&api_secret=${encodeURIComponent(secret)}`, { method: "POST", body: JSON.stringify({ client_id: id ?? `order.${crypto.createHash("sha256").update(String(o.code)).digest("hex").slice(0, 16)}`, timestamp_micros: new Date(o.paid_at).getTime() * 1000, events: [{ name: "purchase", params: { transaction_id: String(o.code), currency: "INR", value, engagement_time_msec: 1, items: [{ item_id: o.slug, item_name: o.title, quantity: Number(o.qty), price: Math.round(value / Math.max(1, Number(o.qty))) }] } }] }), signal: AbortSignal.timeout(10_000) }).catch(() => null); if (!r?.ok) break; n++; last = new Date(o.paid_at).toISOString(); }
-  if (n) await write(SENT, last); return n;
+  const rows = (await pool.query("SELECT o.code, o.qty, o.total_inr, o.paid_at, COALESCE(e.slug,'') AS slug, COALESCE(e.title,'') AS title, q.client, q.session FROM market_orders o LEFT JOIN events e ON e.id = o.event_id LEFT JOIN ga_orders q ON q.code = o.code WHERE o.kind = 'TICKET' AND NOT o.is_test AND o.refund_state = 'NONE' AND o.paid_at > $1 AND o.paid_at > NOW() - INTERVAL '70 hours' ORDER BY o.paid_at LIMIT 100", [from])).rows; if (!rows.length) return 0;
+  const secret = openJson<string>(sealed, SECRET); let n = 0, last = from;
+  for (const o of rows) { const value = Number(o.total_inr), r = await web(`https://www.google-analytics.com/mp/collect?measurement_id=${GA.stream}&api_secret=${encodeURIComponent(secret)}`, { method: "POST", body: JSON.stringify({ client_id: o.client ?? `order.${crypto.createHash("sha256").update(String(o.code)).digest("hex").slice(0, 16)}`, timestamp_micros: new Date(o.paid_at).getTime() * 1000, events: [{ name: "purchase", params: { transaction_id: String(o.code), currency: "INR", value, engagement_time_msec: 1, ...(o.session ? { session_id: String(o.session) } : {}), items: [{ item_id: o.slug, item_name: o.title, quantity: Number(o.qty), price: Math.round(value / Math.max(1, Number(o.qty))) }] } }] }), signal: AbortSignal.timeout(10_000) }).catch(() => null); if (!r?.ok) break; n++; last = new Date(o.paid_at).toISOString(); }
+  if (n) await write(SENT, last); await pool.query("DELETE FROM ga_orders WHERE at < NOW() - INTERVAL '7 days'"); return n;
 }

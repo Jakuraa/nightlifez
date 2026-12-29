@@ -626,6 +626,7 @@ CREATE TABLE IF NOT EXISTS wa_invites (
   state TEXT NOT NULL,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS ga_orders (code TEXT PRIMARY KEY, client TEXT NOT NULL, session TEXT NOT NULL DEFAULT '', at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 DROP TABLE IF EXISTS crew_people, crew_seats, crew_answers, crew_lines, crew_votes, crew_mates, crew_blocks, crew_news;
 CREATE TABLE IF NOT EXISTS mate_hearts (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
