@@ -39,7 +39,7 @@ export async function castFor(endpoint: string): Promise<{ title: string; body: 
 
 /* ---- the invitation in WhatsApp ---- */
 const SWITCH = "wa_invite";
-export const INVITE = "🎉 New on NIGHTLIFEZ: Mates.\n\nFind a companion for your next party, chat first, and go together. Your number stays private.\n\nReply STOP if you don't want messages.";
+export const INVITE = "🎉 Going out this week? Don't go alone!\n\nMates is new on NIGHTLIFEZ. *Find your companion* for the party: a girl 👩, a boy 👨 or a whole group 👯\n\n💬 Chat first\n🎟️ Pick your night\n🎁 One treats the other, or each pays their own\n\nFree to join, 21+. Your number stays private.\n\nReply STOP if you don't want messages.";
 type Lead = { wa: string; lastAt: number; org?: number };
 /** Only people who wrote to us in the last day, and not in the last two hours: WhatsApp allows an answer for 24 hours. Everybody gets it once, and never after a STOP. */
 async function invitees(now = Date.now()): Promise<string[]> { const l = (await callBot<Lead[]>("__leads", "leads").catch(() => [])).filter((x) => /^\d{10,15}$/.test(x.wa) && !x.org && now - x.lastAt * 1000 < 23 * 36e5 && now - x.lastAt * 1000 > 2 * 36e5).map((x) => x.wa); if (!l.length) return []; return (await (await db()).query("SELECT x FROM unnest($1::text[]) x WHERE NOT EXISTS (SELECT 1 FROM wa_invites i WHERE i.phone = x) AND NOT EXISTS (SELECT 1 FROM users u JOIN mate_people p ON p.user_id = u.id WHERE u.phone = '+' || x) AND NOT EXISTS (SELECT 1 FROM wa_contacts c WHERE c.phone = x AND c.category <> 'GUEST')", [l])).rows.map((r) => String(r.x)); }
