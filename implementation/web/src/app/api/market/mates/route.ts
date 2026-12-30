@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { EVENT_CITY_NAMES } from "@/lib/cityNames";
 import { freePlace, joinWait, waits } from "@/lib/marketplace/waits";
-import { answer, answerPay, block, chat, follow, forgetMe, giveMine, going, leave, mine, photoOf, saveLook, savePerson, sayHi, setPay, suggestNight, tap, team, write } from "@/lib/mates/mates";
+import { answer, block, chat, follow, forgetMe, going, leave, mine, photoOf, saveLook, savePerson, sayHi, suggestNight, tap, team, write } from "@/lib/mates/mates";
 import { addNote, circle, circles, circleSay, fit, heart, joinCircle, joinMine, nights, nightTalk, noteAct, people, pickList, profilePage, tick } from "@/lib/mates/social";
 import { endPlan, invite, joinPlan, plans, savePlan } from "@/lib/mates/plans";
+import { sendSeat } from "@/lib/mates/seats";
 import { CIRCLE } from "@/lib/mates/words";
 import { checkSharedRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
 
@@ -51,9 +52,7 @@ export async function POST(request: Request) {
       case "planEnd": await endPlan(s, String(b.id ?? "")); break;
       case "planJoin": if (!(await talk())) return slow(); return PLAN.test(String(b.id)) ? json({ id: await joinPlan(s, String(b.id)) }) : json({ error: "This plan is closed." }, 404);
       case "invite": if (!(await talk())) return slow(); return PID.test(String(b.pid)) ? json({ id: await invite(s, String(b.pid), slug(b.e), b.pay) }) : json({ error: "This person is gone." }, 404);
-      case "pay": await setPay(s, c, b.pay); break;
-      case "payYes": await answerPay(s, c, b.yes === true); break;
-      case "give": await giveMine(s, c); break;
+      case "send": if (!PID.test(String(b.pid))) return json({ error: "This person is gone." }, 404); await sendSeat(s, c, String(b.pid)); break;
       case "note": if (!(await talk())) return slow(); await addNote(s, kind, ref, b.text); break;
       case "noteAct": await noteAct(s, Number(b.id) || 0, String(b.act)); break;
       case "join": await joinCircle(s, String(b.r ?? ""), b.on !== false); break;

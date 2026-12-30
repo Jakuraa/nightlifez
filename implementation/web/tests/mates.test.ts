@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HELLO, hostFor, noTaste, reply, suggest } from "../src/lib/mates/host.ts";
-import { both, chatWish, payWays, single, ticketFor, type Tix, toBuy, twoOnly } from "../src/lib/mates/pair.ts";
+import { forAll, both, chatWish, payWays, single, ticketFor, type Tix, toBuy, twoOnly } from "../src/lib/mates/pair.ts";
 import { chatProblem, CIRCLE, circleName, cleanInterests, matesHour, type Pick, profileScore, vibeOf } from "../src/lib/mates/words.ts";
 import { cropBox, fitFor, judge, WIDE } from "../src/lib/photo.ts";
 
@@ -42,3 +42,7 @@ test("tickets for two: stag, ladies, couple, free, sold out", () => {
   assert.equal(both([T("t1", "General", 500, 1, 1)], "Man", "Woman"), null, "only one place left"); assert.deepEqual(both([T("t2", "Duo", 900, 1, 50, 2)], "Man", "Woman"), { type: "t2", qty: 2, total: 1800 }); assert.equal(twoOnly([T("t2", "Duo", 900, 1, 50, 2)]), true); assert.deepEqual(toBuy([], "Man", "Woman", false), []);
 });
 test("the chat hint: only when somebody really wants to go out", () => { assert.equal(chatWish(["Hi", "How are you?", "I work in IT"], L), null); assert.ok(chatWish(["shall we go out tonight?"], L)); assert.equal(chatWish(["I love rooftop bars"], L)!.picks[0]!.slug, "a"); assert.equal(chatWish(["pool party?"], L)!.picks[0]!.slug, "d"); assert.ok(chatWish(["free this weekend?"], L)!.picks.every((e) => !e.own)); assert.equal(chatWish(["dinner?"], [L[0]!]), null); });
+test("one order for a whole group: the same ticket for all, or one table, never a stag ticket", () => {
+  const t = (id: string, name: string, price: number, admits = 1, left = 9, min = 1) => ({ id, name, price, admits, left, min });
+  assert.deepEqual(forAll([t("a", "General", 500), t("b", "Stag", 100)], 4), { type: "a", qty: 4, total: 2000 }); assert.deepEqual(forAll([t("a", "General", 500), t("v", "VIP table", 1500, 5)], 4), { type: "v", qty: 1, total: 1500 }); assert.equal(forAll([t("a", "General", 500, 1, 3)], 4), null);
+});

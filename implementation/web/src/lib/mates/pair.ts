@@ -12,6 +12,8 @@ const open = (l: Tix[]) => l.filter((t) => t.left >= Math.max(1, t.min)), cheap 
 export const single = (l: Tix[], g: string): Buy | null => cheap(open(l).filter((t) => t.admits === 1 && t.min <= 1 && (ticketFor(t) === "any" || ticketFor(t) === g)).map((t) => ({ type: t.id, qty: 1, total: t.price })));
 /** One order for two: a couple ticket, or the same ticket twice. */
 export const both = (l: Tix[], a: string, b: string): Buy | null => cheap(open(l).flatMap((t): Buy[] => { const k = ticketFor(t); if (k === "couple" ? !mixed(a, b) : k !== "any" && !(a === k && b === k)) return []; return t.admits === 2 && t.min <= 1 ? [{ type: t.id, qty: 1, total: t.price }] : t.admits === 1 && t.min <= 2 && t.left >= 2 ? [{ type: t.id, qty: 2, total: t.price * 2 }] : []; }));
+/** One order for a whole group: a ticket for anybody, n times, or one table. */
+export const forAll = (l: Tix[], n: number): Buy | null => cheap(open(l).filter((t) => ticketFor(t) === "any").flatMap((t): Buy[] => (t.admits === 1 && t.min <= n && t.left >= n ? [{ type: t.id, qty: n, total: t.price * n }] : t.admits >= n && t.min <= 1 ? [{ type: t.id, qty: 1, total: t.price }] : [])));
 /** No ticket for one person alone, only for two. */
 export const twoOnly = (l: Tix[]): boolean => { const o = open(l); return o.length > 0 && !o.some((t) => t.admits === 1 && t.min <= 1); };
 /** Who may pay at this night. Free nights need no answer; a night for couples has one ticket, so one of the two pays. */
