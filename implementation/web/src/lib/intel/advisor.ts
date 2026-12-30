@@ -1,4 +1,5 @@
 import { getAds } from "../admin/ads.ts";
+import { getNeon } from "../admin/neon.ts";
 import { getCloud, getTech } from "../admin/tech.ts";
 import { getInsights, type Insights } from "../insights/service.ts";
 import { ring } from "../marketplace/bell.ts";
@@ -32,7 +33,7 @@ export async function techNow(now = Date.now()): Promise<TechNow> {
   const [t, deep, cloud] = await Promise.all([getTech(7), dbDeep(), soft("cloud", getCloud(), { connected: false })]), today = dayOf(now), full = t.line.filter((x) => x.day < today && x.n > 0), sum = (l: typeof t.line, k: "n" | "err" | "cpu") => l.reduce((a, x) => a + x[k], 0);
   if (t.db.ok) await soft("day", (await db()).query("INSERT INTO bi_days (day, org, data) VALUES ($1::date,'tech',$2) ON CONFLICT (day, org) DO UPDATE SET data = $2", [today, JSON.stringify({ mb: t.db.mb, runs: sum(t.line.slice(-1), "n"), errors: sum(t.line.slice(-1), "err"), cpu: sum(t.line.slice(-1), "cpu") } satisfies Seen)]), null);
   const slow = [...t.programs].filter((p) => p.n >= 20).sort((a, b) => b.avg - a.avg)[0], load = full.length ? { runs: Math.round(sum(full, "n") / full.length), cpuMs: Math.round(sum(full, "cpu") / full.length), days: full.length, peakHour: t.peakHour } : null, cost = "data" in cloud ? cloud.data?.cost : undefined;
-  return { tech: { days: 7, runs: sum(t.line, "n"), errors: sum(t.line, "err"), cpuMs: sum(t.line, "cpu"), peakHour: t.peakHour, slowest: slow ? { name: slow.name, ms: slow.avg, n: slow.n } : null, db: { ok: t.db.ok, ms: t.db.ms, mb: t.db.mb, open: t.db.open, max: t.db.max, hit: t.db.hit }, deep: t.db.ok ? deep : null, history: await soft("history", history(), []), watching: t.watching }, load, rooms: load ? room(load) : [], safe: load ? safeTimes(load) : null, bill: { usd: cost?.price ?? null, end: cost?.periodEnd ?? null }, line: t.line };
+  return { tech: { days: 7, runs: sum(t.line, "n"), errors: sum(t.line, "err"), cpuMs: sum(t.line, "cpu"), peakHour: t.peakHour, slowest: slow ? { name: slow.name, ms: slow.avg, n: slow.n } : null, db: { ok: t.db.ok, ms: t.db.ms, mb: t.db.mb, open: t.db.open, max: t.db.max, hit: t.db.hit }, deep: t.db.ok ? deep : null, history: await soft("history", history(), []), watching: t.watching, neon: await soft("neon", getNeon().then((n) => n.say.filter((s) => s.bad).map((s) => s.text)), []) }, load, rooms: load ? room(load) : [], safe: load ? safeTimes(load) : null, bill: { usd: cost?.price ?? null, end: cost?.periodEnd ?? null }, line: t.line };
 }
 
 /** Of every ₹100 of income: what the servers take. The dollar price is an assumption and is shown as one. */

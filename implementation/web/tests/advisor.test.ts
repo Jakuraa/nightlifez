@@ -32,8 +32,8 @@ test("a real fall becomes an alert with proof, a guess and a way to measure it",
   for (const x of a) for (const k of ["title", "seen", "matters", "source", "period", "guess", "todo", "ifNot", "impact", "build", "monthly", "sure", "risk", "measure", "undo", "tab"] as const) assert.ok(x[k], `${x.id} has no ${k}`);
 });
 test("servers: errors, a full database and growth are seen", () => {
-  const db = { ok: true, ms: 3, mb: 440, open: 80, max: 100, hit: 99 }, t = { days: 7, runs: 10000, errors: 300, cpuMs: 1, peakHour: 100, slowest: null, db, deep: { waiting: 0, idleTx: 0, dead: [], scans: [], doubles: [], broken: [{ what: "X", n: 2 }], rolledBack: null, slow: null, indexes: [] }, history: [1, 2, 3, 4, 5].map((d) => ({ day: `2026-12-0${d}`, mb: 420 + d * 4, runs: 1, errors: 0 })), watching: true };
-  const ids = advise({ ...base, tech: t }).map((a) => a.id); for (const id of ["errors", "db-full", "db-grow", "data"]) assert.ok(ids.includes(id), id); assert.deepEqual(advise({ ...base, tech: { ...t, db: { ...db, ok: false } } }).map((a) => a.id).sort(), ["db-down", "errors"]);
+  const db = { ok: true, ms: 3, mb: 440, open: 80, max: 100, hit: 99 }, t = { days: 7, runs: 10000, errors: 300, cpuMs: 1, peakHour: 100, slowest: null, db, deep: { waiting: 0, idleTx: 0, dead: [], scans: [], doubles: [], broken: [{ what: "X", n: 2 }], rolledBack: null, slow: null, indexes: [] }, history: [1, 2, 3, 4, 5].map((d) => ({ day: `2026-12-0${d}`, mb: 420 + d * 4, runs: 1, errors: 0 })), watching: true, neon: ["The storage is 86% full."] };
+  const ids = advise({ ...base, tech: t }).map((a) => a.id); for (const id of ["errors", "db-full", "db-neon-0", "data"]) assert.ok(ids.includes(id), id); assert.deepEqual(advise({ ...base, tech: { ...t, db: { ...db, ok: false } } }).map((a) => a.id).sort(), ["db-down", "errors"]);
 });
 test("capacity follows Cloudflare's price list and knows the limit", () => {
   const l = { runs: 1e6, cpuMs: 2e6, days: 5, peakHour: 9000 }, r = room(l); assert.equal(r[0]!.runs, 30e6); assert.equal(r[0]!.usd, 5 + 20 * 0.3 + 30 * 0.02); assert.equal(r[0]!.stops, true); assert.equal(safeTimes(l), 1);

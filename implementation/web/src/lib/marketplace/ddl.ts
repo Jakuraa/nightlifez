@@ -675,4 +675,8 @@ CREATE TABLE IF NOT EXISTS event_waits (
   PRIMARY KEY (event_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_event_waits_open ON event_waits (event_id) WHERE told_at IS NULL;
+CREATE TABLE IF NOT EXISTS db_awake (
+  start TIMESTAMPTZ PRIMARY KEY,
+  seen TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
