@@ -1,7 +1,6 @@
-const CACHE_NAME = "nightlifez-shell-v2";
+const CACHE_NAME = "nightlifez-shell-v3";
 const STATIC_ASSETS = [
   "/offline",
-  "/manifest.webmanifest",
   "/brand/nightlifez-globe.png",
   "/brand/nightlifez-header.png",
   "/icons/icon-192x192.png",
@@ -51,8 +50,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/brand/") ||
     url.pathname.startsWith("/icons/") ||
     url.pathname.startsWith("/art/") ||
-    url.pathname === "/favicon.ico" ||
-    url.pathname === "/manifest.webmanifest"
+    url.pathname === "/favicon.ico"
   ) {
     event.respondWith(
       caches.match(req).then((cached) => {

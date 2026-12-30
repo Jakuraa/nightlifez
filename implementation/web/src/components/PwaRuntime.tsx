@@ -2,132 +2,56 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
-
-import type {} from "./InstallApp";
+import { STEPS, chromeLink, isApp, markInstalled, toOneApp, useInstall } from "./InstallApp";
 import { lastRole } from "@/lib/roleSwitch";
 
-const DISMISS_KEY = "nlz_pwa_install_dismissed_v1";
+const SMALL = "nlz_install_small"; // this visit only: the next visit shows the big window again
+/** Never over a payment, the door scanner or the super admin. */
+const QUIET = /^\/(admin|staff|offline)|\/(book|checkout|pay|payment)(\/|$)/;
 
 export function PwaRuntime() {
-  const inside = /^\/(organiser|admin)/.test(usePathname() ?? ""); // these pages have their own install card
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [dismissed, setDismissed] = useState(true);
-  const [isIosHint, setIsIosHint] = useState(false);
+  const path = usePathname() ?? "/", { can, run } = useInstall();
+  const [ready, setReady] = useState(false), [big, setBig] = useState(false), [host, setHost] = useState("");
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
     // the installed app opens on the side that was used last
-    if (new URLSearchParams(location.search).get("app") === "1") { if (lastRole() === "organiser") { location.replace("/organiser/sell"); return; } history.replaceState(history.state, "", location.pathname + location.hash); }
-
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-
-    const alreadyStandalone =
-      window.matchMedia?.("(display-mode: standalone)").matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
-    if (alreadyStandalone) return;
-
-    let no = false;
-    try {
-      no = localStorage.getItem(DISMISS_KEY) === "1";
-    } catch {
-      // ignore storage errors
-    }
-
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      window.nlzInstall = e as BeforeInstallPromptEvent;
-      window.dispatchEvent(new Event("nlz-install"));
-      if (no) return;
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-      setDismissed(false);
-    };
-
-    window.addEventListener("beforeinstallprompt", onBeforeInstall);
-
-    const ua = window.navigator.userAgent;
-    const isIos = /iPhone|iPad|iPod/i.test(ua) && !/CriOS|FxiOS/i.test(ua);
-    if (isIos && !no) {
-      setIsIosHint(true);
-      setDismissed(false);
-    }
-
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
-    };
+    const q = new URLSearchParams(location.search);
+    if (q.get("app") === "1") { if (lastRole() === "organiser") { location.replace("/organiser/sell"); return; } history.replaceState(history.state, "", location.pathname + location.hash); }
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    setHost(location.hostname);
+    if (isApp()) { markInstalled(); return; }
+    // installed earlier from Chrome: the browser can tell us
+    (navigator as Navigator & { getInstalledRelatedApps?: () => Promise<unknown[]> }).getInstalledRelatedApps?.().then((l) => { if (l.length) markInstalled(); }).catch(() => undefined);
+    const inside = /Instagram|FBAN|FBAV|FB_IAB|; wv\)/i.test(navigator.userAgent), guest = !/^\/organiser/.test(location.pathname) && !location.hostname.startsWith("partner.");
+    let small = false; try { small = sessionStorage.getItem(SMALL) === "1"; } catch { /* private window */ }
+    const t = setTimeout(() => { setReady(true); if (q.get("install") === "1" || (guest && !small && !inside)) setBig(true); }, q.get("install") === "1" ? 300 : 1500);
+    return () => clearTimeout(t);
   }, []);
 
-  if (inside || dismissed || (!deferredPrompt && !isIosHint)) {
-    return null;
-  }
+  if (!ready || !can || host.startsWith("admin.") || QUIET.test(path)) return null;
+  const partner = host.startsWith("partner.");
+  const shrink = () => { setBig(false); try { sessionStorage.setItem(SMALL, "1"); } catch { /* private window */ } };
+  const go = () => { if (partner) void toOneApp(); else if (can === "tap") void run(); else setBig(true); };
+  const main = "flex min-h-13 w-full items-center justify-center rounded-full nlz-rgb px-5 text-base font-extrabold text-white";
 
-  function dismiss() {
-    setDismissed(true);
-    try {
-      localStorage.setItem(DISMISS_KEY, "1");
-    } catch {
-      // ignore
-    }
-  }
-
-  async function installApp() {
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const choice = await deferredPrompt.userChoice.catch(() => ({ outcome: "dismissed" as const }));
-    if (choice.outcome === "accepted") {
-      setDeferredPrompt(null);
-      setDismissed(true);
-    }
-  }
-
-  return (
-    <div
-      data-testid="pwa-install-banner"
-      className="fixed bottom-20 left-3 right-3 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[#e5e8ef] bg-white/95 p-3 shadow-lg backdrop-blur-md md:bottom-4"
-    >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <img
-          src="/icons/icon-192x192.png"
-          alt="nightlifez app icon"
-          width={36}
-          height={36}
-          className="h-9 w-9 shrink-0 rounded-xl"
-        />
-        <div className="min-w-0">
-          <div className="truncate text-xs font-extrabold text-[#111319]">install nightlifez</div>
-          <div className="truncate text-[11px] text-[#555c6e]">
-            {deferredPrompt
-              ? "Fast tickets, RSVPs & instant pass wallet"
-              : "Tap Share → Add to Home Screen"}
-          </div>
+  if (big) return (
+    <div data-testid="install-window" role="dialog" aria-modal="true" aria-label="Install the NIGHTLIFEZ app" className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
+      <div className="w-full max-w-md rounded-t-3xl bg-white p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-center text-[#111319] sm:rounded-3xl">
+        <img src="/icons/icon-192x192.png" alt="" className="mx-auto size-20 rounded-3xl shadow-lg" />
+        <h2 className="mt-4 text-2xl font-extrabold">Install the NIGHTLIFEZ app</h2>
+        <p className="mt-1 text-[#5e6473]">Your tickets, chats and events in one place.</p>
+        <p data-testid="install-steps" className="mt-4 rounded-2xl bg-[#f1f3f9] p-4 text-base font-semibold">{STEPS[can]}</p>
+        <div className="mt-4 space-y-1">
+          {can === "tap" ? <button type="button" onClick={() => void run()} className={main}>Install now</button> : can === "chrome" ? <a href={chromeLink()} className={main}>Install with Chrome</a> : null}
+          <button type="button" onClick={shrink} className="min-h-11 w-full text-sm font-bold text-[#5e6473]">Continue in browser</button>
+          {can === "tap" ? null : <button type="button" onClick={markInstalled} className="min-h-11 w-full text-sm font-bold text-[#5e6473]">I have installed it</button>}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        {deferredPrompt ? (
-          <button
-            type="button"
-            onClick={() => void installApp()}
-            className="rounded-full nlz-rgb px-3.5 py-1.5 text-xs font-bold text-white"
-          >
-            Install
-          </button>
-        ) : null}
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label="Dismiss install prompt"
-          className="rounded-full border border-[#e5e8ef] px-2.5 py-1.5 text-xs font-bold text-[#555c6e]"
-        >
-          ✕
-        </button>
-      </div>
     </div>
+  );
+  return (
+    <button type="button" data-testid="install-button" onClick={go} className={`fixed right-3 z-[35] flex min-h-12 items-center gap-2 rounded-full border border-white/20 bg-[#111319] py-1.5 pl-1.5 pr-4 text-sm font-extrabold text-white shadow-xl md:bottom-4 ${/^\/events\/[^/]+/.test(path) ? "bottom-[calc(10rem+env(safe-area-inset-bottom))]" : "bottom-[calc(5rem+env(safe-area-inset-bottom))]"}`}>
+      <img src="/icons/icon-192x192.png" alt="" className="size-9 rounded-full" />Install app
+    </button>
   );
 }

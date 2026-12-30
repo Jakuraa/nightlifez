@@ -24,6 +24,7 @@ export const metadata: Metadata = {
   description:
     "Discover and book live events, free RSVPs, exclusive access clubs, trips and creator drops on nightlifez.",
   manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "NIGHTLIFEZ", statusBarStyle: "default" },
   icons: {
     icon: [
       { url: "/favicon.ico" },
@@ -43,6 +44,9 @@ export const metadata: Metadata = {
   }
 };
 
+/** Browsers offer the app install before the page is ready. This keeps the offer, so the Install button always works. */
+const KEEP_INSTALL = `addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.nlzInstall=e;try{localStorage.removeItem("nlz_app_installed")}catch(x){}dispatchEvent(new Event("nlz-install"))});addEventListener("appinstalled",function(){window.nlzInstall=null;try{localStorage.setItem("nlz_app_installed","1")}catch(x){}dispatchEvent(new Event("nlz-install"))})`;
+
 export default function RootLayout({
   children
 }: Readonly<{
@@ -52,6 +56,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="flex min-h-screen flex-col bg-[#f7f8fa] text-[#111319] antialiased selection:bg-[#ebf0ff] selection:text-[#1f4fe0]">
+        <script dangerouslySetInnerHTML={{ __html: KEEP_INSTALL }} />
         <DemoModeBanner serverDemoMode={demoActive} />
         <div className="flex-1 pb-16 md:pb-0">{children}</div>
         <SiteFooter />

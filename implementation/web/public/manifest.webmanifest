@@ -1,6 +1,6 @@
 {
-  "name": "nightlifez",
-  "short_name": "nightlifez",
+  "name": "NIGHTLIFEZ",
+  "short_name": "NIGHTLIFEZ",
   "description": "Find events, keep your tickets, and run your own events.",
   "start_url": "/?app=1",
   "scope": "/",
@@ -69,6 +69,12 @@
           "sizes": "192x192"
         }
       ]
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://nightlifez.com/manifest.webmanifest"
     }
   ]
 }
