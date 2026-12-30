@@ -3,18 +3,36 @@ import { findLocationBySlug } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 import { ArtistCard } from "@/components/DiscoveryCards";
 import { EventGrid, EventsBrowser } from "@/components/events/EventsBrowser";
+import { extractLocalityFromAddress } from "@/lib/eventFilters";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
-import { listArtists } from "@/lib/repository";
+import { listArtists, listVenues } from "@/lib/repository";
 
 /**
  * The events list for one city ("all" = every city), rendered by the cached /events and
- * /c/[city]/events pages. It holds every listed event; category, date, price, distance and sort
- * are applied in the browser (EventsBrowser), so the HTML is the same for every visitor.
+ * /c/[city]/events pages. It holds every listed event; category, locality, date, price,
+ * distance and sort are applied in the browser (EventsBrowser), so the HTML is the same for
+ * every visitor.
  */
 export async function EventsListing({ city }: { city: string }) {
-  const [{ cities, events }, artists] = await Promise.all([getPublicCitiesAndEvents({ city }, { ttl: "city" }), listArtists(city)]);
+  const [{ cities, events }, artists, venues] = await Promise.all([
+    getPublicCitiesAndEvents({ city }, { ttl: "city" }),
+    listArtists(city),
+    listVenues(city)
+  ]);
   const activeLoc = city === "all" ? null : cities.find((c) => c.slug === city) ?? findLocationBySlug(city);
   const parentLoc = activeLoc?.parentSlug ? findLocationBySlug(activeLoc.parentSlug) : null;
+
+  const cityNameBySlug = new Map(cities.map((c) => [c.slug, c.name]));
+  const venueLocalityBySlug = new Map<string, string>();
+  for (const venue of venues) {
+    const label = extractLocalityFromAddress(venue.address, cityNameBySlug.get(venue.citySlug));
+    if (label) venueLocalityBySlug.set(venue.slug, label);
+  }
+  const eventLocalities: Record<string, string> = {};
+  for (const evt of events) {
+    const label = venueLocalityBySlug.get(evt.venueSlug);
+    if (label) eventLocalities[evt.id] = label;
+  }
 
   return (
     <div className="min-h-screen pb-14">
@@ -45,7 +63,7 @@ export async function EventsListing({ city }: { city: string }) {
 
         {/* Before hydration (and for crawlers) the full, unfiltered list is in the HTML. */}
         <Suspense fallback={<EventGrid events={events} />}>
-          <EventsBrowser events={events} />
+          <EventsBrowser events={events} eventLocalities={eventLocalities} />
         </Suspense>
       </main>
     </div>
