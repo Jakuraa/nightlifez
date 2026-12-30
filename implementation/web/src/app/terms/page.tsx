@@ -20,15 +20,20 @@ const sections: LegalSection[] = [
     <li>Give your real name, age, gender and WhatsApp number. They are needed for your pass and for entry.</li>
     <li>A booking is complete only when we confirm it and send your pass on WhatsApp. Until then your place can go to somebody else.</li>
     <li>Early prices, ticket phases and codes end at the time or number shown. An early price is kept for a short time while you pay.</li>
+    <li>A booking you did not pay ends by itself, at the latest when the event starts. Nothing is charged for it.</li>
+    <li>Your tickets and your guest profile are at nightlifez.com/bookings, after you log in with the same WhatsApp number. With one number you can be a guest and an organiser.</li>
+    <li>An automatic assistant answers in our WhatsApp chat, and our team reads it too. If an answer there differs from the event page, the event page counts.</li>
     <li>Free tickets: one booking for one WhatsApp number. Please cancel by message if you can&apos;t come, so somebody else can.</li>
     <li>If a price or a detail is clearly a mistake, we can cancel the booking and pay back the full amount.</li></ul> },
   { id: "payment", title: "Price and payment", body: <ul>
     <li>The price you see is the full price. For events of other organisers it includes their ticket price and our booking fee of 10% with GST.</li>
     <li>You pay by UPI in our WhatsApp chat. Pay only the exact amount, only to the UPI ID shown in our chat.</li>
     <li>We never ask for your UPI PIN, a one-time password or a card number. Nobody from NIGHTLIFEZ will ask you to pay to another account.</li>
+    <li>An organiser&apos;s phone number on the page is for questions. Money you send to an organiser directly is not a NIGHTLIFEZ booking: there is no pass and no refund from us.</li>
+    <li>For some tickets you pay a part now and the rest at the venue. The page shows both amounts. Our booking fee is counted on the part you pay now.</li>
     <li>We compare every payment with our bank. A false, changed or reused payment proof makes the pass invalid, and we can report it to the police.</li></ul> },
   { id: "pass", title: "Your pass and entry", body: <ul>
-    <li>Your pass is personal. Its QR code works once for each person on it. Do not post it in public.</li>
+    <li>Your pass is personal. Its QR code works once for each person on it, or once a day for a membership or an event over some days. Do not post it in public.</li>
     <li>You may not sell a pass for more than you paid, and not copy or change it.</li>
     <li>The place and the organiser decide about entry under their house rules, for example for dress, drunkenness, behaviour, safety or a full house. If you break a rule shown on the event page or the law, there is no refund.</li>
     <li>If you followed all shown rules and were still refused, write to us the same night. We check it with the organiser. If you are right, you get your money back.</li></ul> },
@@ -44,6 +49,15 @@ const sections: LegalSection[] = [
       <li>We share your number with another guest only if you both chose each other.</li>
       <li>Meet new people in public places first and take care of yourself. We do not check the past of guests.</li></ul>
     <p>Who breaks these rules must leave without a refund and can be blocked.</p></> },
+  { id: "mates", title: "Mates: meeting other guests", body: <ul>
+    <li>Mates is for people from 21 up. You use your own number and tell the truth about your name, age and gender.</li>
+    <li>Maya and Kabir are automatic helpers (bots) of NIGHTLIFEZ. They answer with ready-made texts, they are not guests and do not come to events. All other people in Mates are guests like you.</li>
+    <li>We do not check who somebody is beyond the phone number, and we are not there when you meet. Meet at the event, watch your drink, and leave when something feels wrong.</li>
+    <li>Keep phone numbers, links and payments out of chats and comments. Circles and comments can be read by everybody.</li>
+    <li>Not allowed: offering or asking for company for money, insults, pressure, sexual messages, asking for money, selling things, or using a photo of somebody else. We can hide a comment and put a person on hold after reports.</li>
+    <li><strong>One pays for both:</strong> a ticket from a companion is a gift. It gives no right to anything in return, and the companion keeps it whatever happens later. Tickets are paid only on NIGHTLIFEZ, never to each other. If a ticket is refunded, the money goes to the person who paid, and the pass of the companion ends too. The entry rules of the event count for both.</li>
+    <li>“I&apos;m going” is not a ticket. Tickets are bought here under these terms, also when somebody you wanted to meet does not come.</li>
+  </ul> },
   { id: "risk", title: "Your safety and your things", body: <p>You come to an event by your own choice. Please take care of your health, your way home and your belongings. Do not drink and drive. The organiser and the place are responsible for safety at the event.</p> },
   { id: "photos", title: "Photos at events", body: <p>Organisers often take photos and videos. If you don&apos;t want to be in them, tell the team at the door or write to us, and we ask the organiser to remove them.</p> },
   { id: "misuse", title: "What is not allowed", body: <p>Fake bookings, fake payments, false complaints to get money, copying our site, automatic reading of our pages, attacks on our systems, or using our name or pictures without permission. We can cancel such bookings, block the person and claim our real damage.</p> },
@@ -63,5 +77,5 @@ const sections: LegalSection[] = [
   { id: "contact", title: "Contact", body: <p>NIGHTLIFEZ, corporate office: {COMPANY.office}. Email <Mail />, WhatsApp {COMPANY.whatsapp}.</p> }
 ];
 export default function TermsPage() {
-  return <LegalDocument testId="terms-of-service" title="nightlifez Terms for buyers" effectiveDate="27 December 2026" intro={<Short items={["We are the platform. The organiser named on the page runs the event.", "21+ with a valid ID. Your pass comes on WhatsApp after you pay.", "Event cancelled? You get the full amount back.", "Respect everybody. No means no.", "A problem? Write to us. We confirm it within 48 hours."]} />} sections={sections} />;
+  return <LegalDocument testId="terms-of-service" title="nightlifez Terms for buyers" effectiveDate="28 December 2026" intro={<Short items={["We are the platform. The organiser named on the page runs the event.", "21+ with a valid ID. Your pass comes on WhatsApp after you pay.", "Event cancelled? You get the full amount back.", "Respect everybody. No means no.", "A problem? Write to us. We confirm it within 48 hours."]} />} sections={sections} />;
 }

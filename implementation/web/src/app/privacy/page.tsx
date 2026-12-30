@@ -1,8 +1,9 @@
+import { GaOff } from "@/components/GaOff";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalDocument, LEGAL_CONTACT_EMAIL, type LegalSection } from "@/components/legal/LegalDocument";
 
-const PRIVACY_EFFECTIVE_DATE = "27 December 2026";
+const PRIVACY_EFFECTIVE_DATE = "29 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | nightlifez",
@@ -45,10 +46,23 @@ const sections: LegalSection[] = [
           categories.
         </p>
         <p>
+          <strong>Your guest profile.</strong> When you log in with your WhatsApp number we show the tickets bought with
+          that number: coming, past and refunded. You can add your name, age, gender and city. We keep the year you were
+          born, not the date, and use these details to fill in your next booking. Your phone keeps a copy of your
+          tickets so that they open without internet at the door. Logging out removes that copy.
+        </p>
+        <p>
           <strong>Bookings, RSVPs and tickets.</strong> Events you RSVP to, join a waitlist for or book; ticket tier,
           quantity and amounts; attendee names, email addresses and phone numbers you enter for each ticket; answers to
           any booking questions set by the organiser; ticket codes and QR tokens; check-in time and the staff account and
           device identifier that scanned the ticket.
+        </p>
+        <p>
+          <strong>Reports and faults.</strong> When you report a problem we keep your words, your photo of the screen if you
+          add one, the page, your phone type and, when you are logged in, your number, so that we can answer. When a page
+          breaks we get the error text, the page and the phone type, without your name. If you switch on notifications we
+          keep the address your browser gives us for them until you switch them off. What organisers write is checked for
+          forbidden offers before it is saved, and refused texts are kept for our team.
         </p>
         <p>
           <strong>Payment references.</strong> You pay by UPI inside our WhatsApp chat. We never see your UPI PIN or your
@@ -57,7 +71,7 @@ const sections: LegalSection[] = [
         </p>
         <p>
           <strong>Organisers, venues and staff.</strong> Organisation name and legal name, contact email, address, the
-          organiser&apos;s PAN, ID photo and bank account (stored encrypted), names, phone numbers and roles of team members and invitations, and records of actions taken
+          organiser&apos;s PAN, ID photo, bank account and UPI ID (stored encrypted), pages opened and actions in the organiser account, names, phone numbers and roles of team members and invitations, the phone number and Instagram name the organiser chooses to show in public on his pages, and records of actions taken
           in the partner and admin consoles (audit logs).
         </p>
         <p>
@@ -122,6 +136,30 @@ const sections: LegalSection[] = [
     )
   },
   {
+    id: "mates",
+    title: "Mates: what others see and what we keep",
+    body: (
+      <>
+        <p><strong>Your phone number is never shown to other guests.</strong> There is no button to share it, and our chats stop messages that contain a phone number, a link or a payment ID.</p>
+        <p>Mates is optional. When you join, we keep your first name, birth year, gender, city, what you like, your budget, whom you follow, your likes and comments, the nights you say you go to, your chats, and, only if you add them, a small photo, one line about you and your Instagram name.</p>
+        <ul>
+          <li><strong>You choose who sees your profile:</strong> everybody in Mates, only women, or only your mates (you both said yes to a chat). They see your first name, gender, age group, city, photo, what you like, your line, how many people like and follow you, and the nights you go to or like, with a mark if you have a ticket.</li>
+          <li><strong>More switches in your profile:</strong> who may say hi, the green dot “here now”, your nights, comments on your profile, and the reminder. You can change them at any time.</li>
+          <li><strong>Looking for a companion:</strong> your open plan (the night, whom you look for, who pays) is seen by the people it is for. Whom you want to meet in general is a private setting: it only decides who is shown to whom.</li>
+          <li><strong>Tickets between companions:</strong> when one pays for both, the companion gets the pass with its code. The companion does not see what was paid, a phone number or the payment. The organiser sees both first names at the door.</li>
+          <li><strong>Only mates</strong> see your Instagram name. <strong>Nobody</strong> sees your budget: we use it to suggest nights. A no to a hello is never told to anybody.</li>
+          <li><strong>Circles</strong> are open group chats. What you write there, and your comments under a night, can be read by everybody, with your first name, also when you hide your profile. Visitors without a login see only the first letter of a name.</li>
+          <li><strong>Comments on your profile</strong> are shown to others only after you say yes to each one.</li>
+          <li>The organiser of a night sees how many people like it or go, and the comments with first names.</li>
+          <li>What you write to Maya or Kabir, our bots, is answered on your own phone and not sent to us or to any AI company. We only count that somebody wrote.</li>
+          <li><strong>Notifications</strong> come only if you switch them on, also without a login. Your browser gives us an address for that phone, and you can switch it off in the browser or in your profile. If you wrote to us on WhatsApp, we may invite you to Mates once. Reply STOP and nothing more comes.</li>
+          <li>Lines in circles are deleted after 14 days, chats 90 days after the last message, a photo after 90 days without a visit. If somebody reported a chat, our team can read it, and we keep it for up to 14 days after the report.</li>
+          <li>You can delete everything yourself: Mates, your photo at the top, “Leave Mates and delete my data”. If your place is on hold after reports, we keep only that fact.</li>
+        </ul>
+      </>
+    )
+  },
+  {
     id: "whatsapp",
     title: "WhatsApp transactional and marketing communications",
     body: (
@@ -140,7 +178,7 @@ const sections: LegalSection[] = [
       <>
         <p>
           <strong>Organisers</strong> of events you RSVP to or book see your name, ticket type, order code and check-in
-          status, your answers to the organiser&apos;s own booking questions, and age and gender as group numbers. They do not get your phone number from us. <strong>Promoters</strong> see
+          status, your answers to the organiser&apos;s own booking questions, and age and gender as group numbers. If you ask to join an event where the organiser approves every guest, he sees the name, age, gender, Instagram name and note you typed. They do not get your phone number from us; if you call an organiser, he sees your number like in any call. <strong>Promoters</strong> see
           aggregated attribution and commission data, not your contact details.
         </p>
         <p>We use the following service providers (Data Processors) to run the Service:</p>
@@ -172,7 +210,9 @@ const sections: LegalSection[] = [
     title: "Cookies and similar technologies",
     body: (
       <>
-        <p>NIGHTLIFEZ itself uses only what is needed to run the Service and to count visits, without advertising cookies.</p>
+        <p>NIGHTLIFEZ uses what is needed to run the Service and to count visits, without advertising cookies of its own.</p>
+        <p>On our public pages we use Google Analytics to see which pages and steps work and where people stop. Google gets the page, the taps on booking steps, the rough place, the kind of phone and a random number for your browser (cookies <code>_ga</code>, up to 2 years), and for a paid booking its code, event and amount. We never send your name, age or phone number, and we switched off advertising signals and the collecting of contact details. Google Analytics does not run on your account, your tickets or in the organiser and team pages.</p>
+        <GaOff />
         <p>An organiser can add its own Meta pixel or Google tag to its own event pages, to measure its ads. The page then says so. They learn that the page was opened, that a booking was started and that it was sent to WhatsApp, never your name, age or phone number. You can turn them off with one tap on that page.</p>
         <ul>
           <li><code>nlz_session</code> — keeps you signed in (up to 7 days).</li>

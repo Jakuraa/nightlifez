@@ -77,7 +77,7 @@ export function PassPicker({ plan, payReady }: { plan: Omit<MembershipPlan, "pri
   return (
     <ScreenCard testId="pass-picker">
       <div>
-        <p className="text-xs font-bold uppercase tracking-wide text-[#5b3df5]">{plan.category ?? "Exclusive Access"}</p>
+        <p className="text-xs font-bold uppercase tracking-wide text-[#1f4fe0]">{plan.category ?? "Exclusive Access"}</p>
         <h1 className="text-xl font-extrabold text-[#111319]">{plan.name}</h1>
         {plan.organizationName ? <p className="text-xs text-[#5e6473]">{plan.organizationName}</p> : null}
       </div>

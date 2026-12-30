@@ -33,7 +33,7 @@ test("marketplace on PostgreSQL", { skip: !URL_ ? "Set TEST_DATABASE_URL" : fals
   let paid: PaidOrder[] = [], shown: ShopEvent[] = [], k = 0;
   setShopBridgeForTests({ list: async () => [], place: async () => ({ error: "x" }), paidSince: async () => paid, publish: async (i) => { shown = i; }, publishCodes: async () => {}, code: async () => ({ error: "x" }), placeAd: async () => ({ error: "x" }), orders: async () => [], redeemCode: async () => null, redeemLogin: async () => null });
   const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(500)]);
-  const day = 864e5, details = (idDocumentId: string) => ({ contactName: "Ravi Kumar", contactPhone: "+91 98123 45678", address: "12, 5th Cross, Indiranagar 560038", pan: "ABCDE1234F", gstin: "", bankHolder: "Ravi", bankAccount: "12345678901", bankAccountAgain: "12345678901", ifsc: "FDRL0001234", idDocumentId, agree: true });
+  const day = 864e5, details = (idDocumentId: string) => ({ contactName: "Ravi Kumar", contactPhone: "+91 98123 45678", address: "12, 5th Cross, Indiranagar 560038", pan: "ABCDE1234F", gstin: "", bankHolder: "Ravi", bankAccount: "12345678901", bankAccountAgain: "12345678901", ifsc: "FDRL0001234", noUpi: true, idDocumentId, agree: true });
   const istDay = (d: number) => new Date(d + 330 * 6e4).toISOString().slice(0, 10);
   const starts = new Date(Date.now() + 10 * day).toISOString().slice(0, 16), ends = new Date(Date.now() + 10 * day + 36e5).toISOString().slice(0, 16);
   try {

@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
 import { recordAuditLog } from "@/lib/authStore";
-import { allow, failed, noStore } from "@/lib/admin/access";
+import { failed, gate, noStore } from "@/lib/admin/access";
 import { callBot } from "@/lib/marketplace/bridge";
 
 export const dynamic = "force-dynamic";
 export interface ShareLink { id: string; key: string; name: string; kind: "investor" | "team"; made: number; until: number | null; last: number; opens: number; off: boolean }
 /** Private links for investors and the team. Only somebody who may give powers can make, see or close them. */
 export async function GET(request: Request) {
-  const a = await allow(request, "platform:roles:manage"); if ("response" in a) return a.response;
-  try { return NextResponse.json({ links: await callBot<ShareLink[]>("__share", "links") }, { headers: noStore }); } catch (e) { console.error("[share]", e); return failed("The links could not be read. Please try again.", 503); }
+  const a = await gate(request, { on: "team" }); if ("response" in a) return a.response;
+  try { const links = await callBot<ShareLink[]>("__share", "links"); return NextResponse.json({ links: a.access.can.team === "w" ? links : links.map((l) => ({ ...l, key: "" })) }, { headers: noStore }); } catch (e) { console.error("[share]", e); return failed("The links could not be read. Please try again.", 503); }
 }
 export async function POST(request: Request) {
-  const a = await allow(request, "platform:roles:manage"); if ("response" in a) return a.response;
+  const a = await gate(request, { on: "team", level: "w" }); if ("response" in a) return a.response;
   try {
     const b = (await request.json()) as Record<string, string>, note = (action: string, name: string) => recordAuditLog({ actorUserId: a.actor.id, actorEmail: a.actor.email, actorRole: a.actor.role, action, targetType: "private_link", targetId: name });
     if (b.action === "new") {

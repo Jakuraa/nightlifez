@@ -86,6 +86,17 @@ function cloudflareRequestScope(): { ctx: object; env: Record<string, unknown> }
   }
 }
 
+/**
+ * How long the database is awake decides what Neon costs. Every program part notes it at most every
+ * 3 minutes, and only when it opens a connection anyway, so the note itself never wakes the database.
+ */
+let noted = 0;
+export function noteAwake(client: { query(sql: string): Promise<unknown> }): void {
+  if (Date.now() - noted < 180_000) return;
+  noted = Date.now();
+  void client.query("INSERT INTO db_awake (start, seen) VALUES (pg_postmaster_start_time(), NOW()) ON CONFLICT (start) DO UPDATE SET seen = NOW()").catch(() => {});
+}
+
 function hyperdriveConnectionString(env: Record<string, unknown>): string | null {
   const binding = env.HYPERDRIVE as { connectionString?: unknown } | undefined;
   return typeof binding?.connectionString === "string" && binding.connectionString ? binding.connectionString : null;
@@ -110,6 +121,7 @@ function requestScopedPool(scope: { ctx: object; env: Record<string, unknown> },
   );
   // The runtime closes this request's sockets when it ends; never let that crash the isolate.
   pool.on("error", () => {});
+  pool.on("connect", noteAwake);
   requestScopedPools.set(scope.ctx, pool);
   return pool;
 }

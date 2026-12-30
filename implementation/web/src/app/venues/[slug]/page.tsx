@@ -31,7 +31,7 @@ export default async function VenueGuidePage({
 
       <main className="mx-auto max-w-5xl space-y-6 px-3 py-6 sm:px-6">
         <section className="rounded-3xl border border-[#e4e6f0] bg-white p-6 sm:p-8">
-          <p className="text-xs font-bold uppercase tracking-widest text-[#5b3df5]">
+          <p className="text-xs font-bold uppercase tracking-widest text-[#1f4fe0]">
             {venue.headline}
           </p>
           <h1 className="mt-2 text-2xl font-extrabold text-[#111319] sm:text-3xl">

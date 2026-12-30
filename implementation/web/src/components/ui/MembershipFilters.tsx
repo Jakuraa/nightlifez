@@ -46,8 +46,8 @@ export function MembershipFilters({
             onClick={() => onChange(t.key)}
             className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
               selected
-                ? "border-[#5b3df5] bg-[#5b3df5] text-white"
-                : "border-[#e5e3f1] bg-white text-[#555c6e] hover:border-[#5b3df5] hover:text-[#111319]"
+                ? "border-[#1f4fe0] nlz-rgb text-white"
+                : "border-[#e5e8ef] bg-white text-[#555c6e] hover:border-[#1f4fe0] hover:text-[#111319]"
             }`}
           >
             <span>{t.label}</span>

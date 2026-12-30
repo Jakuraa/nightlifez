@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatInr, getMinTierPrice, getTierAvailability, type PulseEvent } from "@nightlifez/shared";
 
 import { MARKET } from "@/lib/market";
+import { categoryOf } from "@/lib/marketplace/kinds";
 
 interface EventCardProps {
   event: PulseEvent;
@@ -16,7 +17,7 @@ export function EventCard({ event, compact = false }: EventCardProps) {
   return (
     <Link
       href={`/events/${event.slug}`}
-      className={`group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#5b3df5] hover:shadow-lg ${
+      className={`group flex flex-col overflow-hidden rounded-2xl border border-[#e4e6f0] bg-white transition hover:-translate-y-0.5 hover:border-[#1f4fe0] hover:shadow-lg ${
         compact ? "w-[260px] shrink-0 sm:w-[290px]" : "w-full"
       }`}
     >
@@ -29,9 +30,9 @@ export function EventCard({ event, compact = false }: EventCardProps) {
         />
         <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3">
           <span className="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur">
-            {event.category}
+            {(MARKET ? categoryOf(event.tag)?.label : null) ?? event.category}
           </span>
-          {MARKET ? event.id.startsWith("nlz-") ? <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">{event.organizerName === "NIGHTLIFEZ" ? "NIGHTLIFEZ Original" : "NIGHTLIFEZ Pick"}</span> : null : <span className="rounded-full bg-[#5b3df5] px-2.5 py-1 text-[10px] font-bold uppercase text-white">
+          {MARKET ? event.id.startsWith("nlz-") ? <span className="rounded-full nlz-rgb px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">{event.organizerName === "NIGHTLIFEZ" ? "NIGHTLIFEZ Original" : "NIGHTLIFEZ Pick"}</span> : null : <span className="rounded-full nlz-rgb px-2.5 py-1 text-[10px] font-bold uppercase text-white">
             {event.activePhase.replace("_", " ")}
           </span>}
         </div>
@@ -44,25 +45,25 @@ export function EventCard({ event, compact = false }: EventCardProps) {
 
       <div className="flex flex-1 flex-col justify-between gap-2.5 p-4">
         <div className="space-y-1">
-          <p className="text-xs font-bold text-[#5b3df5]">{event.dateLabel}</p>
-          <h3 className="line-clamp-2 text-base font-extrabold leading-snug text-[#111319] group-hover:text-[#5b3df5]">
+          <p className="text-xs font-bold text-[#1f4fe0]">{event.dateLabel}</p>
+          <h3 className="line-clamp-2 text-base font-extrabold leading-snug text-[#111319] group-hover:text-[#1f4fe0]">
             {event.title}
           </h3>
           <p className="truncate text-xs text-[#5e6473]">
-            {event.venueName}
+            {event.online ? "Online" : event.venueName}
             {event.distanceKm ? ` · ${event.distanceKm} km` : ""}
           </p>
         </div>
 
         <div className="space-y-2 pt-1">
           {topOffer ? (
-            <div className="truncate rounded-lg bg-[#efeafe] px-2.5 py-1 text-[11px] font-bold text-[#5b3df5]">
+            <div className="truncate rounded-lg bg-[#ebf0ff] px-2.5 py-1 text-[11px] font-bold text-[#1f4fe0]">
               {topOffer.title} · {topOffer.code}
             </div>
           ) : null}
           <div className="flex items-center justify-between border-t border-[#e4e6f0] pt-2.5 text-sm">
             <span className="font-extrabold text-[#111319]">{MARKET && !event.tiers.length ? "See tickets" : MARKET && minPrice === 0 ? "Free" : formatInr(minPrice)}{MARKET ? "" : " onwards"}</span>
-            <span className="text-xs font-bold text-[#5b3df5]">Book →</span>
+            <span className="text-xs font-bold text-[#1f4fe0]">Book →</span>
           </div>
         </div>
       </div>

@@ -219,12 +219,12 @@ export function PreferredCitySelector({
           aria-haspopup="dialog"
           aria-expanded={open}
           data-testid={`${testIdPrefix}-trigger`}
-          className="flex min-h-11 w-full flex-1 items-center justify-between gap-2 rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-left text-sm text-[#111319] transition hover:border-[#5b3df5] focus:border-[#5b3df5] focus:outline-none"
+          className="flex min-h-11 w-full flex-1 items-center justify-between gap-2 rounded-xl border border-[#e4e6f0] bg-white px-3 py-2 text-left text-sm text-[#111319] transition hover:border-[#1f4fe0] focus:border-[#1f4fe0] focus:outline-none"
         >
           <span className="truncate font-medium" data-testid={`${testIdPrefix}-value`}>
             {displayLabel}
           </span>
-          <span className="shrink-0 text-xs font-bold text-[#5b3df5]">Change</span>
+          <span className="shrink-0 text-xs font-bold text-[#1f4fe0]">Change</span>
         </button>
 
         <button
@@ -232,7 +232,7 @@ export function PreferredCitySelector({
           onClick={handleRequestGps}
           disabled={locating}
           data-testid={`${testIdPrefix}-gps-btn`}
-          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#e4e6f0] bg-[#f7f6fc] px-3.5 text-xs font-bold text-[#5b3df5] transition hover:border-[#5b3df5] hover:bg-[#efeafe] disabled:opacity-60"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#e4e6f0] bg-[#f7f8fa] px-3.5 text-xs font-bold text-[#1f4fe0] transition hover:border-[#1f4fe0] hover:bg-[#ebf0ff] disabled:opacity-60"
         >
           <span aria-hidden="true">◎</span>
           <span>{locating ? "Locating…" : "Use my current location"}</span>
@@ -253,7 +253,7 @@ export function PreferredCitySelector({
                 type="button"
                 data-testid={`${testIdPrefix}-gps-confirm`}
                 onClick={() => selectManualCity(gpsCandidate)}
-                className="rounded-full bg-[#5b3df5] px-3 py-1 text-xs font-bold text-white hover:bg-[#4629d9]"
+                className="rounded-full nlz-rgb px-3 py-1 text-xs font-bold text-white hover:bg-[#173bb0]"
               >
                 Use {gpsCandidate.name}
               </button>
@@ -318,13 +318,13 @@ export function PreferredCitySelector({
                   placeholder="Type a city or state (e.g. Coimbatore, Kerala, Pune)..."
                   aria-label="Search city or state"
                   data-testid={`${testIdPrefix}-search`}
-                  className="min-h-11 flex-1 rounded-xl border border-[#e4e6f0] bg-[#f7f6fc] px-3.5 text-sm text-[#111319] placeholder:text-[#555c6e] outline-none focus:border-[#5b3df5] focus:bg-white"
+                  className="min-h-11 flex-1 rounded-xl border border-[#e4e6f0] bg-[#f7f8fa] px-3.5 text-sm text-[#111319] placeholder:text-[#555c6e] outline-none focus:border-[#1f4fe0] focus:bg-white"
                 />
                 <button
                   type="button"
                   onClick={handleRequestGps}
                   disabled={locating}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#5b3df5] bg-[#efeafe] px-3.5 text-xs font-bold text-[#5b3df5] hover:bg-[#e3dbfd] disabled:opacity-60"
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#1f4fe0] bg-[#ebf0ff] px-3.5 text-xs font-bold text-[#1f4fe0] hover:bg-[#e3dbfd] disabled:opacity-60"
                 >
                   <span aria-hidden="true">◎</span>
                   <span>{locating ? "Locating…" : "Use my current location"}</span>
@@ -332,13 +332,13 @@ export function PreferredCitySelector({
               </div>
 
               {geoMessage ? (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f7f6fc] px-3 py-2 text-xs">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f7f8fa] px-3 py-2 text-xs">
                   <span className="text-[#111319]">{geoMessage}</span>
                   {gpsCandidate ? (
                     <button
                       type="button"
                       onClick={() => selectManualCity(gpsCandidate)}
-                      className="rounded-full bg-[#5b3df5] px-3 py-1 text-xs font-bold text-white"
+                      className="rounded-full nlz-rgb px-3 py-1 text-xs font-bold text-white"
                     >
                       Use {formatCityState(gpsCandidate)}
                     </button>
@@ -353,7 +353,7 @@ export function PreferredCitySelector({
                   onClick={() => setActiveLetter("")}
                   className={`min-h-7 shrink-0 rounded-full px-2.5 text-[11px] font-bold ${
                     activeLetter === ""
-                      ? "bg-[#5b3df5] text-white"
+                      ? "nlz-rgb text-white"
                       : "bg-[#f3f2fa] text-[#555c6e] hover:text-[#111319]"
                   }`}
                 >
@@ -370,9 +370,9 @@ export function PreferredCitySelector({
                       onClick={() => setActiveLetter(ltr)}
                       className={`min-h-7 min-w-7 shrink-0 rounded-full px-1.5 text-[11px] font-bold ${
                         active
-                          ? "bg-[#5b3df5] text-white"
+                          ? "nlz-rgb text-white"
                           : has
-                          ? "bg-[#f3f2fa] text-[#111319] hover:bg-[#efeafe] hover:text-[#5b3df5]"
+                          ? "bg-[#f3f2fa] text-[#111319] hover:bg-[#ebf0ff] hover:text-[#1f4fe0]"
                           : "text-[#cbd0e0]"
                       }`}
                     >
@@ -391,7 +391,7 @@ export function PreferredCitySelector({
                     type="button"
                     data-testid={`${testIdPrefix}-clear`}
                     onClick={() => selectManualCity(null)}
-                    className="text-xs font-bold text-[#5b3df5] hover:underline"
+                    className="text-xs font-bold text-[#1f4fe0] hover:underline"
                   >
                     Clear selection (All Cities — Pan-India)
                   </button>
@@ -413,7 +413,7 @@ export function PreferredCitySelector({
                         key={rc.slug}
                         type="button"
                         onClick={() => selectManualCity(rc)}
-                        className="min-h-8 rounded-full border border-[#e4e6f0] bg-[#f7f6fc] px-3 text-xs font-semibold text-[#111319] hover:border-[#5b3df5]"
+                        className="min-h-8 rounded-full border border-[#e4e6f0] bg-[#f7f8fa] px-3 text-xs font-semibold text-[#111319] hover:border-[#1f4fe0]"
                       >
                         {formatCityState(rc)}
                       </button>
@@ -445,10 +445,10 @@ export function PreferredCitySelector({
                           onClick={() => selectManualCity(c)}
                           className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition ${
                             selected
-                              ? "border-[#5b3df5] bg-[#efeafe] font-bold text-[#5b3df5]"
+                              ? "border-[#1f4fe0] bg-[#ebf0ff] font-bold text-[#1f4fe0]"
                               : highlighted
-                              ? "border-[#5b3df5] bg-[#f7f6fc] text-[#111319]"
-                              : "border-[#e4e6f0] bg-white text-[#111319] hover:border-[#5b3df5]"
+                              ? "border-[#1f4fe0] bg-[#f7f8fa] text-[#111319]"
+                              : "border-[#e4e6f0] bg-white text-[#111319] hover:border-[#1f4fe0]"
                           }`}
                         >
                           <span className="truncate">

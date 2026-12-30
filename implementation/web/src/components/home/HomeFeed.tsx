@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { DISCOVERY_CATEGORIES, findLocationBySlug, formatInr } from "@nightlifez/shared";
+import { DISCOVERY_CATEGORIES, findLocationBySlug, formatInr, getMinTierPrice } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 import {
   ArtistCard,
@@ -15,6 +15,7 @@ import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { cityEventsHref } from "@/lib/cityRoutes";
 import { hasOwnNight, Nearest, Tonight } from "@/components/home/Tonight";
 import { MARKET, ownOrder } from "@/lib/market";
+import { MatesPair } from "@/components/mates/Teaser";
 
 function categoryHref(key: string, city: string) {
   return cityEventsHref(city, new URLSearchParams({ category: key }));
@@ -69,6 +70,8 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
       {own ? <Tonight city={city} /> : null}
 
       <main className="mx-auto max-w-7xl space-y-10 px-3 py-6 sm:px-6">
+        {MARKET && events.length > 0 ? <nav aria-label="Find an event" className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">{([["Today", { dateWindow: "today" }], ["Tomorrow", { dateWindow: "tomorrow" }], ["This weekend", { dateWindow: "weekend" }], ["Free", { free: "1" }], ["Under ₹500", { maxPrice: "500" }], ["Clubs", { category: "nightlife" }], ["Parties", { category: "parties" }], ["Meet people", { category: "meetups" }]] as [string, Record<string, string>][]).map(([n, q]) => <Link key={n} prefetch={false} rel="nofollow" href={cityEventsHref(city, new URLSearchParams(q))} className="inline-flex min-h-10 shrink-0 items-center rounded-xl border border-[#d9dce8] bg-white px-4 text-sm font-bold">{n}</Link>)}</nav> : null}
+        {MARKET ? <MatesPair /> : null}
         {/* 1. Featured Hero Carousel */}
         {MARKET && city !== "all" && events.length === 0 ? <Nearest slug={city} name={activeLoc?.name ?? city} /> : null}
         {newYear.length > 0 ? <section><SectionHeader title="New Year's Eve 🎉" subtitle="31 December, book early" actionHref={cityEventsHref(city)} /><div className="flex gap-4 overflow-x-auto pb-2">{newYear.slice(0, 12).map((evt) => <EventCard key={`nye-${evt.id}`} event={evt} compact />)}</div></section> : null}
@@ -156,7 +159,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
               <Link
                 key={cat.key}
                 href={categoryHref(cat.key, city)}
-                className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#e4e6f0] bg-white p-3.5 text-center transition hover:-translate-y-0.5 hover:border-[#5b3df5] hover:shadow-sm"
+                className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#e4e6f0] bg-white p-3.5 text-center transition hover:-translate-y-0.5 hover:border-[#1f4fe0] hover:shadow-sm"
               >
                 <span
                   className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-extrabold text-white"
@@ -196,11 +199,11 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
                 <Link
                   key={offer.id}
                   href={`/events/${eventSlug}`}
-                  className="flex flex-col justify-between rounded-2xl border border-[#e4e6f0] bg-white p-4 transition hover:border-[#5b3df5]"
+                  className="flex flex-col justify-between rounded-2xl border border-[#e4e6f0] bg-white p-4 transition hover:border-[#1f4fe0]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-full bg-[#efeafe] px-2.5 py-0.5 text-[11px] font-extrabold text-[#5b3df5]">
+                      <span className="rounded-full bg-[#ebf0ff] px-2.5 py-0.5 text-[11px] font-extrabold text-[#1f4fe0]">
                         CODE: {offer.code}
                       </span>
                       <span className="text-[11px] font-medium text-[#5e6473]">
@@ -210,7 +213,7 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
                     <h3 className="mt-2.5 text-sm font-extrabold text-[#111319]">{offer.title}</h3>
                     <p className="mt-1 text-xs text-[#5e6473]">{offer.description}</p>
                   </div>
-                  <div className="mt-3 border-t border-[#e4e6f0] pt-2 text-[11px] font-semibold text-[#5b3df5]">
+                  <div className="mt-3 border-t border-[#e4e6f0] pt-2 text-[11px] font-semibold text-[#1f4fe0]">
                     {eventTitle} →
                   </div>
                 </Link>

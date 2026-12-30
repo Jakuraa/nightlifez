@@ -140,7 +140,7 @@ export function OrganiserPaymentsPanel({ org, onUpdated }: OrganiserPaymentsPane
             <button
               type="submit"
               disabled={saving}
-              className="rounded-xl bg-[#5b3df5] px-5 py-2.5 text-xs font-extrabold text-white disabled:opacity-60"
+              className="rounded-xl nlz-rgb px-5 py-2.5 text-xs font-extrabold text-white disabled:opacity-60"
             >
               {saving ? "Saving..." : "Save Payment Settings"}
             </button>

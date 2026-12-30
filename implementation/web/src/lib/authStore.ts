@@ -10,6 +10,7 @@ import {
   type RoleAssignmentRecord,
   type UserAccount
 } from "@nightlifez/shared";
+import { isMarketplaceMode } from "./marketplace/config.ts";
 import {
   extractRolesFromAssignments,
   extractSessionTokenFromRequest,
@@ -419,6 +420,11 @@ export async function updateUserProfile(userId: string, rawInput: unknown): Prom
       : undefined;
 
   const pool = getPool();
+  // On the marketplace the phone number IS the login: it changes only with a code from WhatsApp, never by typing it into a profile.
+  if (isMarketplaceMode() && pool && normalizedPhone !== undefined) {
+    const now = (await pool.query("SELECT phone FROM users WHERE id = $1", [userId])).rows[0];
+    if (now && (now.phone ?? null) !== normalizedPhone) throw new Error("To use another number, please log in with that number on WhatsApp.");
+  }
   if (!pool) {
     const store = getMemoryStore();
     const found = store.users.find((u) => u.id === userId);

@@ -37,11 +37,22 @@ export async function GET(request: Request) {
   });
   const market = isMarketplaceMode()
     ? await (async () => {
-        const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue, tidyPastEvents }, { invalidatePublicCatalog, warmPublicCatalog }] = await Promise.all([
+        const [{ syncPaidOrders }, { publishOrganiserEvents }, { syncHouseCatalogue, tidyPastEvents }, { invalidateCounts, invalidatePublicCatalog, warmPublicCatalog }] = await Promise.all([
           import("@/lib/marketplace/orders"), import("@/lib/marketplace/events"), import("@/lib/marketplace/house"), import("@/lib/publicCatalog")]);
         const { readAds, runAds } = await import("@/lib/marketplace/adrun");
         const ads = await (async () => ({ started: await runAds(), read: await readAds() }))().catch((e) => { console.error("[ads] sweep", e instanceof Error ? e.message : e); return null; });
         const r = { ads, orders: await syncPaidOrders(), organiserEvents: await publishOrganiserEvents(), own: await syncHouseCatalogue(), contacts: await (await import("@/lib/marketplace/contacts")).syncContacts().catch((e) => { console.error("[contacts]", e instanceof Error ? e.message : e); return null; }), tidy: await tidyPastEvents().catch((e) => { console.error("[tidy]", e instanceof Error ? e.message : e); return null; }) };
+        const goals = await (await import("@/lib/marketplace/events")).checkGoals((await import("@/lib/marketplace/orders")).tellOrganiser).catch((e) => { console.error("[goals]", e instanceof Error ? e.message : e); return null; });
+        if (goals) console.info(JSON.stringify({ event: "cron.goals", goals }));
+        const leads = await (await import("@/lib/marketplace/leads")).leadSweep().catch((e) => { console.error("[leads]", e instanceof Error ? e.message : e); return null; }); // after the contacts, so new numbers go along
+        console.info(JSON.stringify({ event: "cron.organiser_leads", leads }));
+        await (await import("@/lib/marketplace/reports")).importNotes().catch((e) => console.error("[notes]", e instanceof Error ? e.message : e));
+        const intel = await (await import("@/lib/intel/engine")).intelSweep().catch((e) => { console.error("[intel]", e instanceof Error ? e.message : e); return null; }); if (intel) console.info(JSON.stringify({ event: "cron.intel", ...intel }));
+        const advisor = intel?.owner ? await (await import("@/lib/intel/advisor")).advisorSweep().catch((e) => { console.error("[advisor]", e instanceof Error ? e.message : e); return null; }) : null, google = await (await import("@/lib/admin/google")).tellSales().catch((e) => { console.error("[google]", e instanceof Error ? e.message : e); return 0; }); if (advisor || google) console.info(JSON.stringify({ event: "cron.advisor", advisor, google }));
+        const clean = await (await import("@/lib/admin/neon")).cleanSweep().catch((e) => { console.error("[neon]", e instanceof Error ? e.message : e); return null; }); if (clean) console.info(JSON.stringify({ event: "cron.clean", ...clean }));
+        const casts = await (async () => { const c = await import("@/lib/marketplace/casts"); return { invites: await c.inviteSweep(), sent: await c.runCasts() }; })().catch((e) => { console.error("[casts]", e instanceof Error ? e.message : e); return null; }); console.info(JSON.stringify({ event: "cron.casts", casts }));
+        const mates = await (await import("@/lib/mates/mates")).mateSweep().catch((e) => { console.error("[mates]", e instanceof Error ? e.message : e); return null; }), waits = await (await import("@/lib/marketplace/waits")).tellWaiting().catch((e) => { console.error("[waits]", e instanceof Error ? e.message : e); return null; }); console.info(JSON.stringify({ event: "cron.mates", mates, waits }));
+        if (r.orders) invalidateCounts();
         if (!r.own.changed && !r.orders) return { ...r, pages: 0 };
         invalidatePublicCatalog();
         return { ...r, pages: await warmPublicCatalog().catch(() => -1) };

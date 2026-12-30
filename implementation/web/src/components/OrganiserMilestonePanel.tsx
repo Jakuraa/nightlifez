@@ -141,7 +141,7 @@ export function OrganiserStorefrontPanel({ org, onSaved }: StorefrontFormProps) 
         <div className="sm:col-span-2">
           <button
             type="submit"
-            className="rounded-xl bg-[#5b3df5] px-5 py-2.5 text-xs font-extrabold text-white"
+            className="rounded-xl nlz-rgb px-5 py-2.5 text-xs font-extrabold text-white"
           >
             Save Storefront Settings
           </button>
@@ -226,7 +226,7 @@ export function OrganiserApprovalsPanel({
                     {b.eventTitle} · {b.referenceCode} · {formatInr(b.totalInr)}
                   </span>
                 </div>
-                <span className="rounded-full bg-white px-2.5 py-0.5 font-extrabold text-[#5b3df5]">
+                <span className="rounded-full bg-white px-2.5 py-0.5 font-extrabold text-[#1f4fe0]">
                   {b.status}
                 </span>
               </div>
@@ -473,7 +473,7 @@ export function OrganiserGuestListPanel({
               <option value="COMPLIMENTARY">Complimentary (₹0)</option>
             </select>
           </div>
-          <button type="submit" className="w-full rounded-xl bg-[#5b3df5] py-2.5 text-xs font-extrabold text-white">
+          <button type="submit" className="w-full rounded-xl nlz-rgb py-2.5 text-xs font-extrabold text-white">
             Issue Guest Pass
           </button>
         </form>
@@ -485,7 +485,7 @@ export function OrganiserGuestListPanel({
               <button
                 type="button"
                 onClick={() => setCsvText(buildCsvGuestTemplate(eventQuestions))}
-                className="rounded-lg border border-[#e4e6f0] px-2.5 py-1 text-[11px] font-bold text-[#5b3df5]"
+                className="rounded-lg border border-[#e4e6f0] px-2.5 py-1 text-[11px] font-bold text-[#1f4fe0]"
               >
                 Load Template
               </button>
@@ -566,7 +566,7 @@ export function OrganiserGuestListPanel({
                 <div>
                   <span className="font-mono font-bold text-[#111322]">{r.passCode}</span> ·{" "}
                   <span>{r.phone}</span> · {r.guestCount} guest(s) ·{" "}
-                  <span className="font-bold text-[#5b3df5]">{r.status}</span>
+                  <span className="font-bold text-[#1f4fe0]">{r.status}</span>
                 </div>
                 {r.status === "CONFIRMED" || r.status === "WAITLISTED" ? (
                   <button
@@ -678,10 +678,10 @@ export function OrganiserQuestionBuilder({
       <div className="flex items-center justify-between">
         <span className="font-extrabold text-[#111319]">Booking Questions ({questions.length})</span>
         <div className="flex gap-2">
-          <button type="button" onClick={addQuestion} className="rounded-lg bg-white px-2.5 py-1 font-bold text-[#5b3df5]">
+          <button type="button" onClick={addQuestion} className="rounded-lg bg-white px-2.5 py-1 font-bold text-[#1f4fe0]">
             + Add Question
           </button>
-          <button type="button" onClick={() => void saveQuestions()} className="rounded-lg bg-[#5b3df5] px-2.5 py-1 font-bold text-white">
+          <button type="button" onClick={() => void saveQuestions()} className="rounded-lg nlz-rgb px-2.5 py-1 font-bold text-white">
             Save Questions
           </button>
         </div>

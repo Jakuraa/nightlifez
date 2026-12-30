@@ -169,7 +169,7 @@ export function EventRsvpPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <span className="inline-flex rounded-full bg-[#EFEAFE] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#5B3DF5]">
+          <span className="inline-flex rounded-full bg-[#ebf0ff] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#1f4fe0]">
             Free RSVP Guestlist
           </span>
           <h3 className="mt-1.5 text-base font-extrabold text-[#111322]">RSVP / Going</h3>
@@ -204,7 +204,7 @@ export function EventRsvpPanel({
       ) : null}
 
       {activeRsvp && activeRsvp.status !== "CANCELLED" ? (
-        <div className="mt-4 space-y-3 rounded-xl border border-[#e4e6f0] bg-[#f7f6fc] p-4" data-testid="active-rsvp-card">
+        <div className="mt-4 space-y-3 rounded-xl border border-[#e4e6f0] bg-[#f7f8fa] p-4" data-testid="active-rsvp-card">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-600">
               Ref <span className="font-mono text-slate-900">{activeRsvp.referenceCode}</span>
@@ -300,7 +300,7 @@ export function EventRsvpPanel({
                 void submitRsvp();
               }}
               data-testid="submit-rsvp-btn"
-              className="w-full rounded-xl bg-[#5B3DF5] py-3 text-sm font-bold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
+              className="w-full rounded-xl nlz-rgb py-3 text-sm font-bold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
             >
               {busy
                 ? "Confirming..."

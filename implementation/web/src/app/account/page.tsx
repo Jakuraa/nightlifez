@@ -18,7 +18,7 @@ import {
 } from "@nightlifez/shared";
 import { AdminHeader } from "@/components/AdminHeader";
 import { AppHeader } from "@/components/AppHeader";
-import { MarketLogin } from "@/components/market/MyPass";
+import { MyPlace } from "@/components/market/Me";
 import { MARKET } from "@/lib/market";
 import { PartnerHeader } from "@/components/PartnerHeader";
 import { PreferredCitySelector } from "@/components/PreferredCitySelector";
@@ -27,7 +27,8 @@ import { resetClientSession } from "@/lib/clientSession";
 
 type AuthStep = "phone" | "otp" | "onboarding";
 
-export default function AccountPage() {
+export default function Page() { return MARKET ? <MyPlace part="profile" /> : <AccountPage />; }
+function AccountPage() {
   const router = useRouter();
   const [session, setSession] = useState<AuthSessionView>({
     user: null,
@@ -450,7 +451,7 @@ export default function AccountPage() {
               <div className="flex flex-col gap-2">
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-[#5b3df5] px-6 py-3 text-sm font-bold text-white hover:bg-[#4328d6]"
+                  className="w-full rounded-xl nlz-rgb px-6 py-3 text-sm font-bold text-white hover:bg-[#173bb0]"
                 >
                   Finish &amp; Continue
                 </button>
@@ -465,12 +466,10 @@ export default function AccountPage() {
               </div>
             </form>
           </section>
-        ) : !session.user && MARKET ? (
-          <MarketLogin />
         ) : !session.user ? (
           <div className="space-y-6">
             <section className="mx-auto max-w-md rounded-3xl border border-[#e4e6f0] bg-white p-6 shadow-sm">
-              <span className="inline-block rounded-full bg-[#efeafe] px-3 py-1 text-[11px] font-bold text-[#5b3df5]">
+              <span className="inline-block rounded-full bg-[#ebf0ff] px-3 py-1 text-[11px] font-bold text-[#1f4fe0]">
                 nightlifez Unified Login
               </span>
               <h1 className="mt-2 text-2xl font-extrabold text-[#111319]">
@@ -510,7 +509,7 @@ export default function AccountPage() {
                         value={phoneInput}
                         onChange={(e) => setPhoneInput(e.target.value)}
                         placeholder="98765 00001"
-                        className="min-w-0 flex-1 rounded-xl border border-[#e4e6f0] px-3.5 py-2.5 text-sm font-semibold text-[#111319] focus:border-[#5b3df5] focus:outline-none"
+                        className="min-w-0 flex-1 rounded-xl border border-[#e4e6f0] px-3.5 py-2.5 text-sm font-semibold text-[#111319] focus:border-[#1f4fe0] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -524,18 +523,18 @@ export default function AccountPage() {
                   <button
                     type="submit"
                     disabled={submittingOtp || phoneInput.trim().length < 6}
-                    className="w-full rounded-xl bg-[#5b3df5] px-6 py-3 text-sm font-bold text-white hover:bg-[#4328d6] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="w-full rounded-xl nlz-rgb px-6 py-3 text-sm font-bold text-white hover:bg-[#173bb0] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {submittingOtp ? "Sending OTP..." : "Continue"}
                   </button>
 
                   <p className="text-center text-[11px] leading-relaxed text-[#5e6473]">
                     By continuing, you agree to nightlifez&apos;s{" "}
-                    <Link href="/terms" className="font-semibold text-[#5b3df5] underline">
+                    <Link href="/terms" className="font-semibold text-[#1f4fe0] underline">
                       Terms of Service
                     </Link>{" "}
                     and{" "}
-                    <Link href="/privacy" className="font-semibold text-[#5b3df5] underline">
+                    <Link href="/privacy" className="font-semibold text-[#1f4fe0] underline">
                       Privacy Policy
                     </Link>
                     .
@@ -554,16 +553,16 @@ export default function AccountPage() {
                         setAuthError(null);
                         setNotice(null);
                       }}
-                      className="font-bold text-[#5b3df5] hover:underline"
+                      className="font-bold text-[#1f4fe0] hover:underline"
                     >
                       Change phone number
                     </button>
                   </div>
 
                   {challenge?.previewSyntheticOtp ? (
-                    <div className="flex items-center justify-between rounded-xl border border-[#ddd6fe] bg-[#f5f3ff] px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between rounded-xl border border-[#c7d6ff] bg-[#f5f8ff] px-3 py-2 text-xs">
                       <div>
-                        <span className="font-bold text-[#5b3df5]">Preview QA Synthetic OTP: </span>
+                        <span className="font-bold text-[#1f4fe0]">Preview QA Synthetic OTP: </span>
                         <code data-testid="preview-synthetic-otp" className="font-mono font-extrabold text-[#111319]">
                           {challenge.previewSyntheticOtp}
                         </code>
@@ -571,7 +570,7 @@ export default function AccountPage() {
                       <button
                         type="button"
                         onClick={() => setOtpCode(challenge.previewSyntheticOtp ?? "")}
-                        className="rounded-lg bg-[#5b3df5] px-2.5 py-1 text-[11px] font-bold text-white"
+                        className="rounded-lg nlz-rgb px-2.5 py-1 text-[11px] font-bold text-white"
                       >
                         Fill OTP
                       </button>
@@ -593,7 +592,7 @@ export default function AccountPage() {
                       value={otpCode}
                       onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                       placeholder="••••••"
-                      className="mt-1.5 w-full rounded-xl border border-[#e4e6f0] px-4 py-3 text-center font-mono text-xl font-extrabold tracking-[0.4em] text-[#111319] focus:border-[#5b3df5] focus:outline-none"
+                      className="mt-1.5 w-full rounded-xl border border-[#e4e6f0] px-4 py-3 text-center font-mono text-xl font-extrabold tracking-[0.4em] text-[#111319] focus:border-[#1f4fe0] focus:outline-none"
                     />
                   </div>
 
@@ -611,7 +610,7 @@ export default function AccountPage() {
                   <button
                     type="submit"
                     disabled={submittingOtp || otpCode.length !== 6}
-                    className="w-full rounded-xl bg-[#5b3df5] px-6 py-3 text-sm font-bold text-white hover:bg-[#4328d6] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="w-full rounded-xl nlz-rgb px-6 py-3 text-sm font-bold text-white hover:bg-[#173bb0] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {submittingOtp ? "Verifying..." : "Verify & Continue"}
                   </button>
@@ -622,7 +621,7 @@ export default function AccountPage() {
                       type="button"
                       disabled={resendCountdown > 0 || submittingOtp}
                       onClick={() => void handleResendOtp()}
-                      className="font-bold text-[#5b3df5] disabled:text-[#9ca3af]"
+                      className="font-bold text-[#1f4fe0] disabled:text-[#9ca3af]"
                     >
                       {resendCountdown > 0 ? `Resend OTP in ${resendCountdown}s` : "Resend OTP"}
                     </button>
@@ -657,13 +656,13 @@ export default function AccountPage() {
                     >
                       <div>
                         <div className="font-extrabold text-[#111319]">{qa.fullName}</div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[#5b3df5]">{qa.phone}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[#1f4fe0]">{qa.phone}</div>
                         <div className="text-[11px] text-[#5e6473]">{qa.email}</div>
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {qa.roles.map((r) => (
                             <span
                               key={r.id}
-                              className="rounded-full bg-[#efeafe] px-2 py-0.5 text-[10px] font-bold text-[#5b3df5]"
+                              className="rounded-full bg-[#ebf0ff] px-2 py-0.5 text-[10px] font-bold text-[#1f4fe0]"
                             >
                               {r.role}
                               {r.organizationId ? ` · ${r.organizationId.replace("org-", "")}` : ""}
@@ -679,7 +678,7 @@ export default function AccountPage() {
                           setPhoneInput(localDigits);
                           void handleRequestOtp(undefined, localDigits, "+91");
                         }}
-                        className="mt-3 rounded-xl border border-[#5b3df5] bg-white px-3 py-1.5 text-[11px] font-bold text-[#5b3df5] hover:bg-[#efeafe]"
+                        className="mt-3 rounded-xl border border-[#1f4fe0] bg-white px-3 py-1.5 text-[11px] font-bold text-[#1f4fe0] hover:bg-[#ebf0ff]"
                       >
                         Use Phone &amp; Send OTP
                       </button>
@@ -698,7 +697,7 @@ export default function AccountPage() {
                     {session.roles.map((role) => (
                       <span
                         key={role}
-                        className="rounded-full bg-[#efeafe] px-2.5 py-0.5 text-[11px] font-bold text-[#5b3df5]"
+                        className="rounded-full bg-[#ebf0ff] px-2.5 py-0.5 text-[11px] font-bold text-[#1f4fe0]"
                       >
                         {role}
                       </span>
@@ -780,7 +779,7 @@ export default function AccountPage() {
                         disabled={Boolean(openingWorkspaceKey)}
                         data-testid={`open-workspace-${ws.key}`}
                         onClick={() => void openWorkspacePath(ws.key, href)}
-                        className="flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-[#e4e6f0] bg-white px-3.5 py-2.5 text-left transition hover:border-[#5b3df5] disabled:opacity-60"
+                        className="flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-[#e4e6f0] bg-white px-3.5 py-2.5 text-left transition hover:border-[#1f4fe0] disabled:opacity-60"
                       >
                         <div className="min-w-0">
                           <div className="truncate text-xs font-extrabold text-[#111319]">{ws.label}</div>
@@ -790,7 +789,7 @@ export default function AccountPage() {
                             {ws.venueSlug ? ` · ${ws.venueSlug}` : ""}
                           </div>
                         </div>
-                        <span className="shrink-0 text-xs font-bold text-[#5b3df5]">
+                        <span className="shrink-0 text-xs font-bold text-[#1f4fe0]">
                           {isOpening ? "Opening…" : "Open →"}
                         </span>
                       </button>
@@ -842,7 +841,7 @@ export default function AccountPage() {
                           onClick={() => toggleCategory(cat.key)}
                           className={`rounded-full border px-3 py-1 text-xs font-bold ${
                             active
-                              ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
+                              ? "border-[#1f4fe0] bg-[#ebf0ff] text-[#1f4fe0]"
                               : "border-[#e4e6f0] bg-[#f6f7fb] text-[#5e6473]"
                           }`}
                         >
@@ -855,7 +854,7 @@ export default function AccountPage() {
 
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#5b3df5] px-5 py-2.5 text-sm font-bold text-white"
+                  className="rounded-xl nlz-rgb px-5 py-2.5 text-sm font-bold text-white"
                 >
                   Save Profile &amp; Preferences
                 </button>
@@ -866,12 +865,12 @@ export default function AccountPage() {
             <section className="grid gap-3 sm:grid-cols-2">
               <Link prefetch={false}
                 href={`/bookings${session.user.email ? `?email=${encodeURIComponent(session.user.email)}` : ""}`}
-                className="rounded-2xl border border-[#e4e6f0] bg-white p-4 hover:border-[#5b3df5]"
+                className="rounded-2xl border border-[#e4e6f0] bg-white p-4 hover:border-[#1f4fe0]"
               >
                 <div className="text-sm font-extrabold text-[#111319]">Ticket Wallet →</div>
                 <p className="mt-1 text-xs text-[#5e6473]">QR passes, cancellations &amp; refunds</p>
               </Link>
-              <Link prefetch={false} href="/search" className="rounded-2xl border border-[#e4e6f0] bg-white p-4 hover:border-[#5b3df5]">
+              <Link prefetch={false} href="/search" className="rounded-2xl border border-[#e4e6f0] bg-white p-4 hover:border-[#1f4fe0]">
                 <div className="text-sm font-extrabold text-[#111319]">Discover Events &amp; Dining →</div>
                 <p className="mt-1 text-xs text-[#5e6473]">Browse live events, venues, and offers</p>
               </Link>
@@ -950,7 +949,7 @@ export default function AccountPage() {
 
               <section data-testid="account-legal-links" className="rounded-3xl border border-[#e4e6f0] bg-white p-5">
                 <h2 className="text-lg font-extrabold text-[#111319]">Privacy &amp; your data</h2>
-                <nav aria-label="Account legal links" className="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-[#5b3df5]">
+                <nav aria-label="Account legal links" className="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-[#1f4fe0]">
                   <Link href="/privacy" className="underline">Privacy Policy</Link>
                   <Link href="/terms" className="underline">Terms of Service</Link>
                   <Link href="/data-deletion" className="underline">Delete my data</Link>

@@ -79,7 +79,7 @@ export function CityPickerHero({ popular }: { popular: City[] }) {
             onClick={useGps}
             disabled={locating}
             data-testid="city-picker-gps"
-            className="min-h-[40px] rounded-full border border-[#5b3df5] bg-[#efeafe] px-4 text-xs font-bold text-[#5b3df5] disabled:opacity-60"
+            className="min-h-[40px] rounded-full border border-[#1f4fe0] bg-[#ebf0ff] px-4 text-xs font-bold text-[#1f4fe0] disabled:opacity-60"
           >
             {locating ? "Locating…" : "Use my location"}
           </button>
@@ -87,7 +87,7 @@ export function CityPickerHero({ popular }: { popular: City[] }) {
             type="button"
             onClick={() => setModalOpen(true)}
             data-testid="city-picker-search"
-            className="min-h-[40px] rounded-full border border-[#e4e6f0] bg-white px-4 text-xs font-bold text-[#111319] hover:border-[#5b3df5]"
+            className="min-h-[40px] rounded-full border border-[#e4e6f0] bg-white px-4 text-xs font-bold text-[#111319] hover:border-[#1f4fe0]"
           >
             Search all cities
           </button>
@@ -109,7 +109,7 @@ export function CityPickerHero({ popular }: { popular: City[] }) {
                 choose(c.slug);
               }}
               data-city={c.slug}
-              className="inline-flex min-h-[40px] items-center rounded-full border border-[#e4e6f0] bg-[#f6f7fb] px-4 text-xs font-bold text-[#111319] transition hover:border-[#5b3df5]"
+              className="inline-flex min-h-[40px] items-center rounded-full border border-[#e4e6f0] bg-[#f6f7fb] px-4 text-xs font-bold text-[#111319] transition hover:border-[#1f4fe0]"
             >
               {c.name}
             </a>

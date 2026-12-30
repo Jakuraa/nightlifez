@@ -1,10 +1,10 @@
 import { cleanSource } from "@/lib/insights/ads";
+import { phoneOf } from "@/lib/insights/dims";
 import { cloudflarePlace } from "@/lib/insights/place";
 import { getCounter, type Step } from "@/lib/marketplace/bridge";
 
 export const dynamic = "force-dynamic";
 const ROBOT = /bot|crawl|spider|facebookexternal|meta-external|headless|preview/i;
-const phoneOf = (u: string) => (/iphone|ipad/i.test(u) ? "iPhone" : /android/i.test(u) ? "Android" : "Computer") + (/instagram/i.test(u) ? ", Instagram" : /fban|fbav/i.test(u) ? ", Facebook" : /whatsapp/i.test(u) ? ", WhatsApp" : "");
 const whole = (x: unknown, max: number) => Math.min(max, Math.max(0, Math.round(Number(x) || 0)));
 const KINDS = new Set(["view", "tap", "form", "field", "err", "night", "qty", "wa", "back"]);
 const pageOf = (p: unknown) => (/^\/[a-z0-9/-]{0,120}$/.test(String(p ?? "")) ? String(p) : "/").replace(/\/book$/, "").slice(0, 80);

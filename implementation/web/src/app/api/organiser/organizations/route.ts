@@ -1,3 +1,4 @@
+import { isMarketplaceMode } from "@/lib/marketplace/config";
 import { NextResponse } from "next/server";
 import { getSessionFromRequest } from "@/lib/authStore";
 import { createOrganization } from "@/lib/operationsStore";
@@ -7,6 +8,8 @@ export async function POST(request: Request) {
   if (!session.user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
+  // the marketplace makes brands only on the organiser page, where the listing check reads the name first
+  if (isMarketplaceMode() && !session.roles.includes("platform_super_admin")) return NextResponse.json({ error: "Please use the organiser page for this." }, { status: 403 });
   try {
     const body = await request.json();
     const org = await createOrganization(body, {

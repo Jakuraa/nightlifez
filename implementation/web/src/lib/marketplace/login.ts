@@ -34,6 +34,8 @@ async function openSession(wa: string): Promise<{ token: string; admin: boolean;
   return tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["login:" + phone]);
     let u = (await c.query("SELECT * FROM users WHERE phone = $1", [phone])).rows[0];
+    // somebody typed this number into his own account and never proved it. The real owner of the number must not land in that stranger's account
+    if (u && !u.phone_verified_at && !(await c.query("SELECT 1 FROM role_assignments WHERE user_id = $1 AND role = 'platform_super_admin'", [u.id])).rowCount && (u.password_hash || u.email || (await c.query("SELECT 1 FROM sessions WHERE user_id = $1 LIMIT 1", [u.id])).rowCount)) { await c.query("UPDATE users SET phone = NULL WHERE id = $1", [u.id]); u = undefined; }
     if (!u) {
       u = (await c.query("INSERT INTO users (id, full_name, phone, phone_verified_at, status) VALUES ($1,'NIGHTLIFEZ Member',$2,NOW(),'ACTIVE') RETURNING *", [`usr_${crypto.randomUUID().slice(0, 12)}`, phone])).rows[0];
       await c.query("INSERT INTO role_assignments (id, user_id, role) VALUES ($1,$2,'attendee')", [`ra_${crypto.randomUUID().slice(0, 10)}`, u.id]);
@@ -42,7 +44,7 @@ async function openSession(wa: string): Promise<{ token: string; admin: boolean;
       await c.query("UPDATE users SET phone_verified_at = NOW() WHERE id = $1", [u.id]);
     }
     await reconcileInitialPlatformAdmin(c, { id: String(u.id), email: u.email ?? null, fullName: String(u.full_name), phone, phoneVerifiedAt: new Date().toISOString(), preferredCitySlug: "bengaluru", favoriteCategories: [], status: "ACTIVE", createdAt: new Date(u.created_at).toISOString() } as Parameters<typeof reconcileInitialPlatformAdmin>[1]);
-    const admin = (await c.query("SELECT 1 FROM role_assignments WHERE user_id = $1 AND role LIKE 'platform_%' LIMIT 1", [u.id])).rowCount! > 0;
+    const admin = (await c.query("SELECT 1 FROM role_assignments WHERE user_id = $1 AND (role LIKE 'platform_%' OR role IN ('support_agent','finance_ops')) UNION SELECT 1 FROM admin_access WHERE phone = $2 AND NOT off AND (until_at IS NULL OR until_at > NOW()) LIMIT 1", [u.id, phone])).rowCount! > 0;
     const token = `ses_${crypto.randomBytes(32).toString("hex")}`;
     await c.query("INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,NOW() + $4::int * INTERVAL '1 day')", [`s_${crypto.randomUUID()}`, u.id, hashSessionToken(token), admin ? 7 : 30]);
     return { token, admin, phone };

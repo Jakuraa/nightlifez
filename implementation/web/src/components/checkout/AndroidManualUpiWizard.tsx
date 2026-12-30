@@ -97,7 +97,7 @@ export function AndroidManualUpiWizard({
       {/* 5-step progress indicator */}
       <div className="rounded-2xl border border-[#e4e6f0] bg-[#f9f9fd] p-3" data-testid={tid("stepper")}>
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-extrabold text-[#5b3df5]" data-testid="wizard-step-label">
+          <span className="font-extrabold text-[#1f4fe0]" data-testid="wizard-step-label">
             Step {step} of 5 · {currentMeta.title}
           </span>
           <span className="font-mono text-[11px] font-bold text-[#5e6473]">Manual UPI</span>
@@ -114,7 +114,7 @@ export function AndroidManualUpiWizard({
                 data-step-state={active ? "active" : done ? "done" : "pending"}
                 className={`min-w-0 rounded-xl border px-1 py-1.5 text-center transition-colors ${
                   active
-                    ? "border-[#5b3df5] bg-[#efeafe] text-[#4328d6]"
+                    ? "border-[#1f4fe0] bg-[#ebf0ff] text-[#173bb0]"
                     : done
                     ? "border-emerald-300 bg-emerald-50 text-emerald-900"
                     : "border-[#e4e6f0] bg-white text-[#5e6473]"
@@ -159,7 +159,7 @@ export function AndroidManualUpiWizard({
             {holdSlot ? <div className="mt-2">{holdSlot}</div> : null}
           </div>
 
-          <div className="space-y-3 rounded-2xl border border-[#5b3df5]/30 bg-[#f9f9fd] p-4">
+          <div className="space-y-3 rounded-2xl border border-[#1f4fe0]/30 bg-[#f9f9fd] p-4">
             <div>
               <p className="text-xs font-semibold text-[#5e6473]">Organiser UPI ID (server-verified)</p>
               <p
@@ -171,7 +171,7 @@ export function AndroidManualUpiWizard({
             </div>
 
             <SecondaryButton
-              className="min-h-12 w-full border-[#5b3df5] bg-white text-base font-extrabold text-[#4328d6] hover:bg-[#efeafe]"
+              className="min-h-12 w-full border-[#1f4fe0] bg-white text-base font-extrabold text-[#173bb0] hover:bg-[#ebf0ff]"
               onClick={() => void handleCopy("upi", upiId)}
               data-testid="wizard-copy-upi-btn"
             >
@@ -274,7 +274,7 @@ export function AndroidManualUpiWizard({
       {/* Step 3 — Copy and enter the exact amount */}
       {step === 3 ? (
         <div className="space-y-4" data-testid="wizard-panel-3">
-          <div className="space-y-3 rounded-2xl border border-[#5b3df5]/30 bg-[#f9f9fd] p-4 text-center">
+          <div className="space-y-3 rounded-2xl border border-[#1f4fe0]/30 bg-[#f9f9fd] p-4 text-center">
             <p className="text-xs font-semibold uppercase tracking-wide text-[#5e6473]">
               Exact server-calculated amount
             </p>
@@ -287,7 +287,7 @@ export function AndroidManualUpiWizard({
             </p>
 
             <SecondaryButton
-              className="min-h-12 w-full border-[#5b3df5] bg-white text-base font-extrabold text-[#4328d6] hover:bg-[#efeafe]"
+              className="min-h-12 w-full border-[#1f4fe0] bg-white text-base font-extrabold text-[#173bb0] hover:bg-[#ebf0ff]"
               onClick={() => void handleCopy("amount", amountCopyText)}
               data-testid="wizard-copy-amount-btn"
             >
@@ -385,7 +385,7 @@ export function AndroidManualUpiWizard({
           {qrPayload ? (
             <details className="rounded-2xl border border-[#e4e6f0] bg-[#f9f9fd] p-3" data-testid="wizard-qr-alternative">
               <summary
-                className="flex min-h-11 cursor-pointer items-center text-xs font-bold text-[#5b3df5]"
+                className="flex min-h-11 cursor-pointer items-center text-xs font-bold text-[#1f4fe0]"
                 data-testid="pay-qr-toggle"
               >
                 Paying from another phone? Show QR
@@ -407,7 +407,7 @@ export function AndroidManualUpiWizard({
       {step === 5 ? (
         <div className="space-y-4" data-testid="wizard-panel-5">
           <div
-            className="rounded-2xl border border-[#5b3df5]/30 bg-[#efeafe] p-3.5 text-xs text-[#311b92]"
+            className="rounded-2xl border border-[#1f4fe0]/30 bg-[#ebf0ff] p-3.5 text-xs text-[#311b92]"
             data-testid="wizard-return-instruction"
           >
             <p className="font-extrabold">Return to NIGHTLIFEZ &amp; submit your payment reference</p>

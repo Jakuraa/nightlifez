@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server";
-import { assertAuthorized } from "@/lib/auth";
-import { getSessionFromRequest } from "@/lib/authStore";
+import { gate } from "@/lib/admin/access";
 import { getOperationalSnapshot } from "@/lib/opsService";
 import { getWhatsAppOperationalChecks } from "@/lib/waCommerce/opsChecks";
 
 export async function GET(request: Request) {
-  const session = await getSessionFromRequest(request);
-  const auth = assertAuthorized(session, "platform:kpi:read");
-  if (!auth.ok) return auth.response;
+  const g = await gate(request, { on: ["tech", "settings"], or: "platform:kpi:read" });
+  if ("response" in g) return g.response;
 
   const snapshot = await getOperationalSnapshot();
   // WhatsApp checkout / PDF pass delivery checks, platform-wide. A failure here must not hide the snapshot.

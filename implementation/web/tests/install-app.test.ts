@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const src = readFileSync(new URL("../src/components/InstallApp.tsx", import.meta.url), "utf8");
+const body = src.slice(src.indexOf("export function howFor"), src.indexOf("export const STEPS")).replace("export function howFor(ua: string, offered: boolean, touch = 0): How", "function howFor(ua, offered, touch = 0)");
+const howFor = new Function(`${body}; return howFor;`)() as (ua: string, offered: boolean, touch?: number) => string | null;
+const A = "Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko)", I = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+test("every phone browser gets a way to install", () => {
+  const c = (ua: string, o = false, t = 0) => howFor(ua, o, t);
+  assert.equal(c(`${A} Chrome/143.0 Mobile Safari/537.36`, true), "tap");
+  assert.equal(c(`${A} Chrome/143.0 Mobile Safari/537.36`), "menu");
+  assert.equal(c(`${A} SamsungBrowser/27.0 Chrome/125.0 Mobile Safari/537.36`), "samsung");
+  assert.equal(c("Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0"), "firefox");
+  assert.equal(c(`${A} Version/4.0 Chrome/143.0 Mobile Safari/537.36 Instagram 360.0`), "chrome");
+  assert.equal(c(`${A} Chrome/112.0 Mobile Safari/537.36 XiaoMi/MiuiBrowser/14.1`), "chrome");
+  assert.equal(c(`${I} Version/18.1 Mobile/15E148 Safari/604.1`), "iphone");
+  assert.equal(c(`${I} Mobile/15E148 Instagram 360.0`), "safari");
+  assert.equal(c("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.1 Safari/605.1.15", false, 5), "iphone");
+  assert.equal(c("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/133.0"), null);
+});

@@ -1,0 +1,23 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Panel } from "@/components/ui/Panel";
+import { track } from "@/lib/insights/track";
+import type { ChatView } from "@/lib/mates/mates";
+import { dark, problem, rupee, soft } from "./bits";
+import { Way } from "./Start";
+
+const blue = "inline-flex min-h-11 items-center justify-center rounded-full bg-[#1f4fe0] px-4 text-sm font-bold text-white disabled:opacity-50";
+/** In every chat, on top: how far you are, and the one thing to do next. */
+export function Next({ v, act, choose }: { v: ChatView; act: (b: Record<string, unknown>) => Promise<void>; choose: () => void }) {
+  const [busy, setBusy] = useState(""), [err, setErr] = useState(""), [pass, setPass] = useState(false), e = v.event && !v.event.over ? v.event : null, s = e ? v.seats : null, open = (s?.people ?? []).filter((p) => !p.has), all = Boolean(s?.have && !open.length), one = v.group ? null : v.people[0]?.name ?? "", send = (pid: string) => () => { if (busy) return; setBusy(pid); setErr(""); act({ action: "send", pid }).then(() => track("tap", "/mates", "Ticket sent")).catch((x) => setErr(problem(x))).finally(() => setBusy("")); };
+  return <div className="space-y-2 border-b border-[#e4e6f0] bg-white px-3 py-2.5"><Way n={!e ? 1 : all ? 3 : 2} of={["Chat", "Event", "Tickets"]} />
+    {e ? <div className="flex items-center gap-3">{e.photo ? <img src={e.photo} alt="" className="size-12 rounded-xl object-cover" /> : null}<a href={`/events/${e.slug}`} className="min-w-0 flex-1"><b className="block truncate text-sm">{e.title}</b><span className="block truncate text-xs text-[#5e6473]">{e.when}, {e.place}</span></a>{v.state === "IN" && !v.waiting && !s?.have && !s?.people.some((p) => p.has) ? <button type="button" className="min-h-11 shrink-0 text-sm font-bold text-[#1f4fe0]" onClick={choose}>Change</button> : null}</div> : v.state === "IN" && !v.waiting ? <button type="button" className={`${blue} w-full`} onClick={choose}>Choose an event</button> : null}
+    {s ? all ? <div className="flex items-center justify-between gap-2"><b className="text-sm text-[#0a6b3b]">{v.group ? "Everybody has a ticket" : "You both have a ticket"}</b><Mine s={s} show={() => setPass(true)} /></div>
+      : <>{s.spare > 0 && open.length ? <ul className="space-y-1.5">{open.map((p) => <li key={p.pid} className="flex items-center justify-between gap-2"><span className="min-w-0 truncate text-sm font-bold">{p.name} has no ticket yet</span><button type="button" disabled={Boolean(busy)} className={blue} onClick={send(p.pid)}>{busy === p.pid ? "…" : "Send ticket"}</button></li>)}</ul> : null}
+        {s.say ? <p className="text-sm font-bold">{s.say}</p> : null}{s.have ? <div className="flex items-center justify-between gap-2"><span className="text-sm text-[#5e6473]">{s.spare ? `${s.spare} to send` : one ? `${one} has no ticket yet` : `${open.length} without a ticket`}</span><Mine s={s} show={() => setPass(true)} /></div> : null}
+        {s.buys.length ? <div className="flex gap-2">{s.buys.slice(0, 2).map((b, i) => <a key={b.label} href={b.url} onClick={() => track("tap", "/mates", "Ticket from chat")} className={`${i ? soft : blue} min-w-0 flex-1 !px-3 text-center`}>{b.label}{b.total ? ` ${rupee(b.total)}` : ""}</a>)}</div> : null}</> : null}
+    {err ? <p role="alert" className="text-sm font-semibold text-[#c02636]">{err}</p> : null}{pass && s?.gift ? <Pass code={s.gift.code} from={s.gift.from} close={() => setPass(false)} /> : null}</div>;
+}
+const Mine = ({ s, show }: { s: NonNullable<ChatView["seats"]>; show: () => void }) => (s.gift ? <button type="button" className={dark} onClick={show}>My ticket</button> : <a href="/bookings" className={dark}>My ticket</a>);
+function Pass({ code, from, close }: { code: string; from: string; close: () => void }) { const [qr, setQr] = useState(""); useEffect(() => { let on = true; void import("qrcode").then((q) => q.toDataURL(code, { width: 720, margin: 1, errorCorrectionLevel: "M" })).then((s) => { if (on) setQr(s); }).catch(() => {}); return () => { on = false; }; }, [code]); return <Panel title="My ticket" close={close}><div className="rounded-3xl bg-[#f6f7fb] p-5 text-center">{qr ? <img src={qr} alt="Your entry code" className="mx-auto w-56 rounded-2xl bg-white p-2" /> : <div className="mx-auto size-56 animate-pulse rounded-2xl bg-white" />}<p className="mt-3 text-2xl font-extrabold tracking-[.12em]">{code}</p><p className="mt-1 text-sm text-[#5e6473]">A gift from {from}. You owe nothing for it. Show it at the door with your ID.</p><a href="/bookings" className={`${soft} mt-3`}>All my tickets</a></div></Panel>; }

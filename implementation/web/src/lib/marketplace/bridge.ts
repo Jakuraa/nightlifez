@@ -64,7 +64,7 @@ export function setShopBridgeForTests(b: ShopBridge | null): void { testBridge =
 
 interface Env {
   CHAT?: { idFromName(n: string): unknown; get(id: unknown): ShopBridge & Counter & Notes };
-  BOT?: { put(k: string, v: string): Promise<void> };
+  BOT?: { put(k: string, v: string): Promise<void>; get(k: string): Promise<string | null> };
 }
 function cloudflareEnv(): Env | null {
   const store = (globalThis as unknown as Record<symbol, { env?: Env } | undefined>)[Symbol.for("__cloudflare-context__")];
@@ -111,6 +111,10 @@ function objectOf(name: string): (Counter & Notes) | null {
   const call = async <T>(m: string, ...a: unknown[]): Promise<T> => (await fetch(`${url}/object`, { method: "POST", body: JSON.stringify({ name, m, a }) })).json() as Promise<T>;
   return { hit: (k) => call("hit", k), visit: (o) => call("visit", o), steps: (o) => call("steps", o), story: (d, v) => call("story", d, v), visits: (d) => call("visits", d), hits: () => call("hits"), notes: () => call("notes") };
 }
+const devKv = new Map<string, string>();
+/** Small notes that must be read without the database. On a developer's computer they live in memory. */
+export async function kvGet(k: string): Promise<string> { const e = cloudflareEnv(); return e ? (await e.BOT!.get(k)) ?? "" : devKv.get(k) ?? ""; }
+export async function kvPut(k: string, v: string): Promise<void> { const e = cloudflareEnv(); if (e) await e.BOT!.put(k, v); else devKv.set(k, v); }
 /** One call to an object of the assistant: "__leads", "__asks", "__shop", "__log", "__ads" or a customer's number. Server only. */
 export async function callBot<T>(name: string, method: string, ...args: unknown[]): Promise<T> {
   const env = cloudflareEnv();

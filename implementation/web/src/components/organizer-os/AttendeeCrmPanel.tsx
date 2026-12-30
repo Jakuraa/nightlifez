@@ -76,7 +76,7 @@ export function AttendeeCrmPanel({
               onClick={() => setSelectedSegment(seg.key)}
               className={`rounded-full px-3 py-1 text-xs font-bold ${
                 selectedSegment === seg.key
-                  ? "bg-[#5b3df5] text-white"
+                  ? "nlz-rgb text-white"
                   : "border border-[#e4e6f0] bg-[#f6f7fb] text-[#5e6473]"
               }`}
             >
@@ -107,7 +107,7 @@ export function AttendeeCrmPanel({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-[#111319]">{p.paidBookings} orders · {p.attendedTickets}/{p.totalTickets} attended</span>
-                    <span className="font-bold text-[#5b3df5]">LTV {formatInr(p.lifetimeSpendInr)}</span>
+                    <span className="font-bold text-[#1f4fe0]">LTV {formatInr(p.lifetimeSpendInr)}</span>
                     <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#5e6473]">
                       Mktg: {p.marketingConsent}
                     </span>

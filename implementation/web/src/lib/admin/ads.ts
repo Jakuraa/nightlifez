@@ -1,5 +1,6 @@
 import { callBot, getShopBridge, type AnyOrder } from "../marketplace/bridge.ts";
 import { cleanSource, sourceName } from "../insights/ads.ts";
+import { daysOf } from "../insights/dims.ts";
 import { getInsights, type Group, type Period } from "../insights/service.ts";
 
 interface Num { spend: number; shown: number; reach: number; clicks: number; freq: number; landed: number; chats: number }
@@ -12,8 +13,8 @@ export interface PayRow { id: string; name: string; status: string; spend: numbe
 export interface Way { key: "web" | "pay"; name: string; spend: number; clicks: number; reached: number; opened: number; paid: number; sales: number }
 export interface AdsView { pay: PayRow[]; ways: Way[]; connected: boolean; error: string; updated: string | null; total: { spend: number; shown: number; reach: number; clicks: number; visitors: number; booked: number; filled: number; paid: number; sales: number }; ads: AdRow[]; days: { day: string; spend: number; clicks: number }[]; who: { name: string; spend: number; clicks: number; shown: number }[]; where: { name: string; spend: number; clicks: number; shown: number }[]; places: { name: string; spend: number; clicks: number; shown: number }[]; hours: { name: string; spend: number; clicks: number }[]; plans: Plan[]; purse: { spent: number; cap: number; ok: boolean } | null }
 
-const ist = (t: number) => new Date(t + 330 * 6e4).toISOString().slice(0, 10), DAY = 864e5;
-export const range = (p: Period, now = Date.now()): [string, string] => (p === "today" ? [ist(now), ist(now)] : p === "yesterday" ? [ist(now - DAY), ist(now - DAY)] : [ist(now - (p === "week" ? 6 : 29) * DAY), ist(now)]);
+const ist = (t: number) => new Date(t + 330 * 6e4).toISOString().slice(0, 10);
+export const range = (p: Period, now = Date.now()): [string, string] => { const l = daysOf(p, now); return [l.at(-1)!, l[0]!]; };
 /** Names an ad the way the visitor counter does, so both lists meet. */
 const TOWN: [RegExp, string][] = [[/bengaluru|bangalore/i, "blr"], [/chennai/i, "chn"], [/hyderabad/i, "hyd"], [/coimbatore/i, "cbe"], [/kochi/i, "cok"]], SHOW: [RegExp, string][] = [[/affair|stranger/i, "affair"], [/mingle/i, "mingle"], [/secret/i, "secret"], [/flirt/i, "flirt"], [/speed/i, "speed"]];
 export function codeOf(ad: { id: string; name: string; set: string }): string {

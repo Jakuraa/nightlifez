@@ -5,13 +5,13 @@ import { Box } from "@/components/market/ui";
 
 export const ink = "text-[#5e6473]";
 export function Card({ title, note, children, wide, action }: { title: string; note?: ReactNode; children: ReactNode; wide?: boolean; action?: ReactNode }) {
-  return <section className={`min-w-0 rounded-3xl border border-[#e4e6f0] bg-white p-4 sm:p-5 ${wide ? "lg:col-span-2" : ""}`}><div className="mb-4 flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="text-base font-extrabold tracking-tight sm:text-lg">{title}</h2>{note ? <p className={`mt-0.5 text-sm ${ink}`}>{note}</p> : null}</div>{action}</div>{children}</section>;
+  return <section className={`@container min-w-0 rounded-3xl border border-[#e4e6f0] bg-white p-4 sm:p-5 ${wide ? "lg:col-span-2" : ""}`}><div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-[1_1_12rem]"><h2 className="text-base font-extrabold tracking-tight sm:text-lg">{title}</h2>{note ? <p className={`mt-0.5 text-sm ${ink}`}>{note}</p> : null}</div>{action}</div>{children}</section>;
 }
 export const Grid = ({ children }: { children: ReactNode }) => <div className="grid gap-4 lg:grid-cols-2">{children}</div>;
 export function Pick<T extends string>({ items, value, set, label }: { items: readonly (readonly [T, string])[]; value: T; set: (v: T) => void; label: string }) {
   return <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">{items.map(([k, n]) => <button key={k} type="button" aria-pressed={value === k} onClick={() => set(k)} className={`min-h-10 rounded-full px-3.5 text-sm font-bold ${value === k ? "bg-[#111319] text-white" : "border border-[#d9dce8] bg-white text-[#4a5060] hover:border-[#111319]"}`}>{n}</button>)}</div>;
 }
-export const Chip = ({ tone = "", children }: { tone?: "good" | "bad" | "wait" | "main" | ""; children: ReactNode }) => <span className={`inline-block rounded-xl px-2.5 py-1 text-xs font-bold leading-4 ${{ good: "bg-[#e3f7ec] text-[#0a6b3b]", bad: "bg-[#ffe6e8] text-[#a81f30]", wait: "bg-[#fff1d6] text-[#7a4f00]", main: "bg-[#ece8ff] text-[#4326d6]", "": "bg-[#eef0f5] text-[#4a5060]" }[tone]}`}>{children}</span>;
+export const Chip = ({ tone = "", children }: { tone?: "good" | "bad" | "wait" | "main" | ""; children: ReactNode }) => <span className={`inline-block rounded-xl px-2.5 py-1 text-xs font-bold leading-4 ${{ good: "bg-[#e3f7ec] text-[#0a6b3b]", bad: "bg-[#ffe6e8] text-[#a81f30]", wait: "bg-[#fff1d6] text-[#7a4f00]", main: "bg-[#e3ebff] text-[#173bb0]", "": "bg-[#eef0f5] text-[#4a5060]" }[tone]}`}>{children}</span>;
 
 export interface Col<T> { name: string; get: (r: T) => ReactNode; sort?: (r: T) => number | string; /** the row's title */ main?: boolean; /** hidden in the small phone card */ big?: boolean; left?: boolean }
 /**
@@ -35,18 +35,14 @@ export function List<T>({ rows, cols, id, step = 8, empty = "Nothing here yet.",
           <div className="hidden items-center gap-x-3 py-2.5 text-sm @2xl:grid" style={grid}>{[main, ...rest].map((c) => <div key={c.name} className={`min-w-0 break-words ${c.main ? "font-bold" : c.left ? "" : "text-right tabular-nums"}`}>{c.get(r)}</div>)}</div>
           <div className="py-2.5 @2xl:hidden"><div className="break-words text-sm font-bold">{main.get(r)}</div><dl className="mt-1 flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-[13px]">{rest.filter((c) => !c.big).map((c) => <div key={c.name} className={`min-w-0 ${c.left ? "w-full" : ""}`}><dt className={c.left ? "sr-only" : `inline text-xs ${ink}`}>{c.name} </dt><dd className={`break-words tabular-nums ${c.left ? "" : "inline font-semibold"}`}>{c.get(r)}</dd></div>)}</dl></div>
         </li>)}</ul>
-        {list.length > step ? <div className="mt-3 flex items-center justify-between gap-3 text-sm"><span className={ink}>{Math.min(n, list.length)} of {list.length.toLocaleString("en-IN")}</span><span className="flex gap-2">{n > step ? <button type="button" onClick={() => setN(step)} className="min-h-10 rounded-full px-3 font-bold text-[#5b3df5]">Show less</button> : null}{n < list.length ? <button type="button" onClick={() => setN(n + step * 2)} className="min-h-10 rounded-full border border-[#d5d8e6] px-4 font-bold">Show more</button> : null}</span></div> : null}
+        {list.length > step ? <div className="mt-3 flex items-center justify-between gap-3 text-sm"><span className={ink}>{Math.min(n, list.length)} of {list.length.toLocaleString("en-IN")}</span><span className="flex gap-2">{n > step ? <button type="button" onClick={() => setN(step)} className="min-h-10 rounded-full px-3 font-bold text-[#1f4fe0]">Show less</button> : null}{n < list.length ? <button type="button" onClick={() => setN(n + step * 2)} className="min-h-10 rounded-full border border-[#d5d8e6] px-4 font-bold">Show more</button> : null}</span></div> : null}
       </>)}
     </div>
   );
 }
 
 /** A panel over the page: from the right on a computer, from below on a phone. */
-export function Panel({ title, close, children }: { title: ReactNode; close: () => void; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") close(); }, was = document.activeElement as HTMLElement | null; document.addEventListener("keydown", k); document.body.style.overflow = "hidden"; box.current?.focus(); return () => { document.removeEventListener("keydown", k); document.body.style.overflow = ""; was?.focus?.(); }; }, [close]);
-  return <div className="fixed inset-0 z-[80] flex items-end justify-end bg-black/45 lg:items-stretch" onClick={close}><div ref={box} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="flex max-h-[90dvh] w-full flex-col rounded-t-3xl bg-white outline-none lg:max-h-none lg:w-[440px] lg:rounded-none"><header className="flex items-start justify-between gap-3 border-b border-[#eef0f5] p-4"><div className="min-w-0 font-extrabold">{title}</div><button type="button" onClick={close} className="min-h-10 shrink-0 rounded-full border border-[#d5d8e6] px-4 text-sm font-bold">Close</button></header><div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div></div></div>;
-}
+export { Panel } from "@/components/ui/Panel";
 
 export type State = "load" | "login" | "closed" | "ok" | "error";
 /** When somebody last touched the page. An admin page left open must not keep the database awake. */
@@ -58,7 +54,9 @@ export function useData<T>(url: string | null, key?: string, every?: number): { 
   const reload = useCallback(async () => {
     if (!url) return;
     try {
-      const r = await fetch(url, { cache: "no-store", headers: key ? { "x-stats-key": key } : {} });
+      let r = await fetch(url, { cache: "no-store", headers: key ? { "x-stats-key": key } : {} }).catch(() => null);
+      for (const wait of [700, 2500]) { if (r && r.status < 500) break; await new Promise((ok) => setTimeout(ok, wait)); if (live.current !== url) return; r = await fetch(url, { cache: "no-store", headers: key ? { "x-stats-key": key } : {} }).catch(() => null); } // a short hiccup is never shown to a person
+      if (!r) throw new Error();
       if (live.current !== url) return;
       if (r.status === 401) return setState("login"); if (r.status === 403) return setState("closed"); if (!r.ok) throw new Error();
       const j = (await r.json()) as T; if (live.current !== url) return; setData(j); setState("ok");
@@ -69,6 +67,6 @@ export function useData<T>(url: string | null, key?: string, every?: number): { 
 }
 export function Wait({ state, reload }: { state: State; reload: () => Promise<void> }) {
   if (state === "closed") return <Box title="Not open for your role"><p className="text-sm">Ask the super admin to give you this power.</p></Box>;
-  if (state === "error") return <Box title="This could not be read"><button type="button" onClick={() => void reload()} className="min-h-11 rounded-full bg-[#5b3df5] px-5 font-bold text-white">Try again</button></Box>;
+  if (state === "error") return <Box title="This could not be read"><button type="button" onClick={() => void reload()} className="min-h-11 rounded-full nlz-rgb px-5 font-bold text-white">Try again</button></Box>;
   return <div className="space-y-4" aria-busy="true"><div className="h-28 animate-pulse rounded-3xl bg-[#e9ebf4]" /><div className="h-64 animate-pulse rounded-3xl bg-[#e9ebf4]" /></div>;
 }

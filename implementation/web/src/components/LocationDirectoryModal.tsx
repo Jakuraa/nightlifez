@@ -208,7 +208,7 @@ export function LocationDirectoryModal({
                 placeholder="Search city, town, area or locality across India"
                 aria-label="Search city, area or locality"
                 data-testid="location-search-input"
-                className="w-full rounded-2xl border border-[#e4e6f0] bg-[#f6f7fb] px-4 py-2.5 text-sm text-[#111319] placeholder:text-[#5e6473] outline-none focus:border-[#5b3df5] focus:bg-white"
+                className="w-full rounded-2xl border border-[#e4e6f0] bg-[#f6f7fb] px-4 py-2.5 text-sm text-[#111319] placeholder:text-[#5e6473] outline-none focus:border-[#1f4fe0] focus:bg-white"
               />
             </div>
 
@@ -217,7 +217,7 @@ export function LocationDirectoryModal({
               onClick={() => void handleUseCurrentLocation()}
               disabled={locating}
               data-testid="use-current-location-btn"
-              className="flex shrink-0 items-center justify-center gap-2 rounded-2xl border border-[#5b3df5] bg-[#efeafe] px-4 py-2.5 text-xs font-extrabold text-[#5b3df5] hover:bg-[#e3dbfd] disabled:opacity-60"
+              className="flex shrink-0 items-center justify-center gap-2 rounded-2xl border border-[#1f4fe0] bg-[#ebf0ff] px-4 py-2.5 text-xs font-extrabold text-[#1f4fe0] hover:bg-[#e3dbfd] disabled:opacity-60"
             >
               <span>◎</span>
               <span>{locating ? "Locating..." : "Use Current Location"}</span>
@@ -243,7 +243,7 @@ export function LocationDirectoryModal({
                 <button
                   type="button"
                   onClick={() => onSelectCity("all", null)}
-                  className="text-xs font-bold text-[#5b3df5] hover:underline"
+                  className="text-xs font-bold text-[#1f4fe0] hover:underline"
                 >
                   Clear filter (Show All India)
                 </button>
@@ -256,8 +256,8 @@ export function LocationDirectoryModal({
                 data-testid="popular-city-all"
                 className={`rounded-2xl border p-3 text-left transition ${
                   selectedCity === "all"
-                    ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
-                    : "border-[#e4e6f0] bg-white hover:border-[#5b3df5]"
+                    ? "border-[#1f4fe0] bg-[#ebf0ff] text-[#1f4fe0]"
+                    : "border-[#e4e6f0] bg-white hover:border-[#1f4fe0]"
                 }`}
               >
                 <div className="flex items-center justify-between text-xs font-extrabold">
@@ -278,15 +278,15 @@ export function LocationDirectoryModal({
                     data-testid={`popular-city-${c.slug}`}
                     className={`rounded-2xl border p-3 text-left transition ${
                       isSelected
-                        ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
-                        : "border-[#e4e6f0] bg-white hover:border-[#5b3df5]"
+                        ? "border-[#1f4fe0] bg-[#ebf0ff] text-[#1f4fe0]"
+                        : "border-[#e4e6f0] bg-white hover:border-[#1f4fe0]"
                     }`}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-1">
                       <span
                         className={`inline-flex h-6 min-w-[32px] items-center justify-center rounded-lg px-1.5 text-[10px] font-black ${
                           isSelected
-                            ? "bg-[#5b3df5] text-white"
+                            ? "nlz-rgb text-white"
                             : "bg-[#f6f7fb] text-[#111319]"
                         }`}
                       >
@@ -311,7 +311,7 @@ export function LocationDirectoryModal({
                 All Cities &amp; Localities ({directory.totalCount.toLocaleString("en-IN")})
               </h3>
               {loading ? (
-                <span className="text-xs font-bold text-[#5b3df5]">Searching India directory...</span>
+                <span className="text-xs font-bold text-[#1f4fe0]">Searching India directory...</span>
               ) : null}
             </div>
 
@@ -327,8 +327,8 @@ export function LocationDirectoryModal({
                 onClick={() => setActiveLetter("")}
                 className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
                   activeLetter === ""
-                    ? "bg-[#5b3df5] text-white"
-                    : "bg-white text-[#111319] hover:border-[#5b3df5]"
+                    ? "nlz-rgb text-white"
+                    : "bg-white text-[#111319] hover:border-[#1f4fe0]"
                 }`}
               >
                 All
@@ -345,9 +345,9 @@ export function LocationDirectoryModal({
                     data-testid={`az-letter-${ltr}`}
                     className={`min-w-[26px] rounded-lg px-1.5 py-1 text-[11px] font-bold transition ${
                       active
-                        ? "bg-[#5b3df5] text-white"
+                        ? "nlz-rgb text-white"
                         : available
-                        ? "bg-white text-[#111319] hover:bg-[#efeafe] hover:text-[#5b3df5]"
+                        ? "bg-white text-[#111319] hover:bg-[#ebf0ff] hover:text-[#1f4fe0]"
                         : "cursor-not-allowed bg-transparent text-[#9ca3af]"
                     }`}
                   >
@@ -411,8 +411,8 @@ export function LocationDirectoryModal({
                         data-testid={`location-item-${item.slug}`}
                         className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
                           isSelected
-                            ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
-                            : "border-[#e4e6f0] bg-white hover:border-[#5b3df5]"
+                            ? "border-[#1f4fe0] bg-[#ebf0ff] text-[#1f4fe0]"
+                            : "border-[#e4e6f0] bg-white hover:border-[#1f4fe0]"
                         }`}
                       >
                         <div className="min-w-0 flex-1">
@@ -440,7 +440,7 @@ export function LocationDirectoryModal({
                       disabled={loadingMore}
                       onClick={() => void fetchLocations(search, activeLetter, offset + PAGE_LIMIT, true)}
                       data-testid="location-load-more-btn"
-                      className="rounded-full border border-[#e4e6f0] bg-[#f6f7fb] px-5 py-2 text-xs font-bold text-[#111319] hover:border-[#5b3df5] disabled:opacity-60"
+                      className="rounded-full border border-[#e4e6f0] bg-[#f6f7fb] px-5 py-2 text-xs font-bold text-[#111319] hover:border-[#1f4fe0] disabled:opacity-60"
                     >
                       {loadingMore
                         ? "Loading more..."

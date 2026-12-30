@@ -1,20 +1,14 @@
 import { NextResponse } from "next/server";
-import { assertAuthorized } from "@/lib/auth";
-import { getSessionFromRequest } from "@/lib/authStore";
+import { gate } from "@/lib/admin/access";
 import { upsertFeatureFlag } from "@/lib/operationsStore";
 
 export async function POST(request: Request) {
-  const session = await getSessionFromRequest(request);
-  const auth = assertAuthorized(session, "platform:flags:manage");
-  if (!auth.ok) return auth.response;
+  const g = await gate(request, { on: "settings", level: "w", or: "platform:flags:manage" });
+  if ("response" in g) return g.response;
 
   try {
     const body = await request.json();
-    const flag = await upsertFeatureFlag(body, {
-      id: session.user!.id,
-      email: session.user!.email,
-      role: session.roles[0] ?? "platform_super_admin"
-    });
+    const flag = await upsertFeatureFlag(body, g.actor);
     return NextResponse.json({ flag });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not update feature flag";

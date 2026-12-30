@@ -5,7 +5,7 @@ import { isProductionRuntime } from "../runtimeEnv.ts";
 function key(): Buffer {
   const raw = process.env.NIGHTLIFEZ_KYC_KEY?.trim() ?? "";
   if (raw.length < 32) {
-    if (isProductionRuntime()) throw new Error("NIGHTLIFEZ_KYC_KEY (32+ characters) is required to store organiser details.");
+    if (isProductionRuntime()) { console.error("NIGHTLIFEZ_KYC_KEY (32+ characters) is required to store organiser details."); throw new Error("We cannot save papers right now. Please try again in an hour, or write to us on WhatsApp."); }
     return crypto.createHash("sha256").update("local-development-only").digest();
   }
   return crypto.createHash("sha256").update(raw).digest();

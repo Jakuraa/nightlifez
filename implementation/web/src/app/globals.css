@@ -9,22 +9,22 @@
 @custom-variant pay-desktop (@media (min-width: 48rem) and (hover: hover) and (pointer: fine));
 
 :root {
-  /* nightlifez Design System — Pearl & Electric Violet Palette */
-  --nlz-bg-pearl: #f7f6fc;
-  --nlz-bg-lavender: #efeafe;
+  /* nightlifez Design System — white, black and red-green-blue */
+  --nlz-bg-pearl: #f7f8fa;
+  --nlz-bg-lavender: #ebf0ff;
   --nlz-surface: #ffffff;
   --nlz-surface-muted: #f3f2fa;
   --nlz-ink: #111319;
   --nlz-ink-muted: #555c6e;
-  --nlz-primary: #5b3df5;
-  --nlz-primary-hover: #4629d9;
+  --nlz-primary: #1f4fe0;
+  --nlz-primary-hover: #173bb0;
   --nlz-cyan: #06b6d4;
   --nlz-magenta: #ec4899;
   --nlz-orange: #f97316;
   --nlz-success: #16a34a;
   --nlz-warning: #d97706;
   --nlz-danger: #dc2626;
-  --nlz-border: #e5e3f1;
+  --nlz-border: #e5e8ef;
   --nlz-radius-card: 1rem;
   --nlz-radius-pill: 9999px;
 
@@ -45,7 +45,22 @@ body {
 }
 
 .nlz-gradient-accent {
-  background: linear-gradient(90deg, var(--nlz-cyan) 0%, var(--nlz-primary) 45%, var(--nlz-magenta) 78%, var(--nlz-orange) 100%);
+  background: linear-gradient(90deg, #ff2a45, #00c853 50%, #2b6bff);
+}
+
+/* The main button: black with a red, green and blue ring. Pressed, the whole button lights up. */
+@utility nlz-rgb {
+  border: 2.5px solid transparent !important;
+  color: #ffffff;
+  background: linear-gradient(#0b0d14, #0b0d14) padding-box, linear-gradient(90deg, #ff2a45, #00c853 50%, #2b6bff) border-box !important;
+  transition: box-shadow 0.15s, filter 0.15s;
+  &:is(a, button):hover { box-shadow: -6px 3px 16px -6px rgba(255, 42, 69, 0.55), 0 5px 16px -6px rgba(0, 200, 83, 0.5), 6px 3px 16px -6px rgba(43, 107, 255, 0.6); }
+  &:is(a, button):active {
+    background: radial-gradient(55% 180% at 0% 100%, #f0183a 0%, transparent 72%) padding-box, radial-gradient(45% 150% at 50% 120%, #00a34a 0%, transparent 75%) padding-box, radial-gradient(55% 180% at 100% 100%, #1f5bff 0%, transparent 72%) padding-box, linear-gradient(#0b0d14, #0b0d14) padding-box, linear-gradient(90deg, #ff2a45, #00c853 50%, #2b6bff) border-box !important;
+  }
+}
+@utility nlz-rgb-bar {
+  background: linear-gradient(90deg, #ff2a45, #00c853 50%, #2b6bff);
 }
 
 .nlz-card {
@@ -70,3 +85,39 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* An empty date or time field is an invisible box on the iPhone; it keeps its height and its left edge here. */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value {
+  min-height: 1.5em;
+  text-align: left;
+}
+
+/* The NIGHTLIFEZ ticket: two half circles cut out on the tear line. */
+.nlz-ticket {
+  overflow: hidden;
+  border-radius: 1.1rem;
+  background: var(--nlz-surface);
+  filter: drop-shadow(0 0 1px rgb(17 19 25 / 0.28)) drop-shadow(0 6px 14px rgb(17 19 25 / 0.05));
+  -webkit-mask: radial-gradient(circle 0.55rem at 5.2rem 0, transparent 98%, #000) 0 0 / 100% 51% no-repeat, radial-gradient(circle 0.55rem at 5.2rem 100%, transparent 98%, #000) 0 100% / 100% 51% no-repeat;
+  mask: radial-gradient(circle 0.55rem at 5.2rem 0, transparent 98%, #000) 0 0 / 100% 51% no-repeat, radial-gradient(circle 0.55rem at 5.2rem 100%, transparent 98%, #000) 0 100% / 100% 51% no-repeat;
+}
+.nlz-tear {
+  border-left: 2px dashed #d5d8e6;
+}
+
+/* Mates: soft entry of a message, and the dots while the bot writes. */
+@keyframes nlz-pop { from { opacity: 0; transform: translateY(10px); } }
+.nlz-pop { animation: nlz-pop 0.28s ease-out; }
+@keyframes nlz-dot { 0%, 60%, 100% { transform: none; opacity: 0.5; } 30% { transform: translateY(-4px); opacity: 1; } }
+.nlz-dot { animation: nlz-dot 1.1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .nlz-pop, .nlz-dot { animation: none; } }

@@ -155,7 +155,7 @@ export function MembershipWalletView({
           <div>
             <Link prefetch={false}
               href="/exclusive-access"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#5b3df5] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1f4fe0] hover:underline"
             >
               ← Explore Exclusive Access
             </Link>
@@ -177,11 +177,11 @@ export function MembershipWalletView({
       {!authChecked || loading ? (
         <div className="space-y-3">
           {[1, 2].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-2xl border border-[#e5e3f1] bg-white p-5" />
+            <div key={i} className="h-28 animate-pulse rounded-2xl border border-[#e5e8ef] bg-white p-5" />
           ))}
         </div>
       ) : !verifiedUser ? (
-        <section className="rounded-2xl border border-[#e5e3f1] bg-white p-5 shadow-xs sm:p-6">
+        <section className="rounded-2xl border border-[#e5e8ef] bg-white p-5 shadow-xs sm:p-6">
           <InlinePhoneOtpGate
             title="Verify your mobile number to open My Memberships"
             subtitle="Only verified mobile holders can access active membership passes and private community links."
@@ -203,31 +203,31 @@ export function MembershipWalletView({
             data-testid="wallet-summary"
             className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 sm:gap-3"
           >
-            <div className="rounded-2xl border border-[#e5e3f1] bg-white p-3.5">
+            <div className="rounded-2xl border border-[#e5e8ef] bg-white p-3.5">
               <p className="text-[11px] font-medium text-[#555c6e]">Total passes</p>
               <p className="mt-1 text-xl font-extrabold text-[#111319]" data-testid="summary-total">
                 {counts.ALL}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#e5e3f1] bg-white p-3.5">
+            <div className="rounded-2xl border border-[#e5e8ef] bg-white p-3.5">
               <p className="text-[11px] font-medium text-[#555c6e]">Active</p>
               <p className="mt-1 text-xl font-extrabold text-emerald-700" data-testid="summary-active">
                 {counts.ACTIVE}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#e5e3f1] bg-white p-3.5">
+            <div className="rounded-2xl border border-[#e5e8ef] bg-white p-3.5">
               <p className="text-[11px] font-medium text-[#555c6e]">Pending approval</p>
               <p className="mt-1 text-xl font-extrabold text-amber-700" data-testid="summary-pending">
                 {counts.PENDING}
               </p>
             </div>
-            <div className="rounded-2xl border border-[#e5e3f1] bg-white p-3.5">
+            <div className="rounded-2xl border border-[#e5e8ef] bg-white p-3.5">
               <p className="text-[11px] font-medium text-[#555c6e]">Expired</p>
               <p className="mt-1 text-xl font-extrabold text-[#555c6e]" data-testid="summary-expired">
                 {counts.EXPIRED}
               </p>
             </div>
-            <div className="col-span-2 rounded-2xl border border-[#e5e3f1] bg-white p-3.5 sm:col-span-1">
+            <div className="col-span-2 rounded-2xl border border-[#e5e8ef] bg-white p-3.5 sm:col-span-1">
               <p className="text-[11px] font-medium text-[#555c6e]">Rejected</p>
               <p className="mt-1 text-xl font-extrabold text-rose-700" data-testid="summary-rejected">
                 {counts.REJECTED}
@@ -277,7 +277,7 @@ export function MembershipWalletView({
               {historicalList.length > 0 ? (
                 <section className="pt-1" aria-label="Historical memberships">
                   {activeList.length > 0 || pendingList.length > 0 ? (
-                    <div className="rounded-2xl border border-[#e5e3f1] bg-white/80 p-4">
+                    <div className="rounded-2xl border border-[#e5e8ef] bg-white/80 p-4">
                       <button
                         type="button"
                         onClick={() => setShowArchived((v) => !v)}

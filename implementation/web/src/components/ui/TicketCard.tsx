@@ -53,7 +53,7 @@ export function TicketCard({
   return (
     <article
       data-testid={`booking-card-${b.referenceCode}`}
-      className="rounded-2xl border border-[#e5e3f1] bg-white p-5 shadow-xs transition hover:border-[#d3cef0]"
+      className="rounded-2xl border border-[#e5e8ef] bg-white p-5 shadow-xs transition hover:border-[#d3cef0]"
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1 space-y-2">
@@ -84,14 +84,14 @@ export function TicketCard({
             <Link prefetch={false}
               href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
               data-testid={`booking-continue-${b.referenceCode}`}
-              className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-xs font-bold text-white transition hover:bg-[#4629d9]"
+              className="inline-flex min-h-10 items-center justify-center rounded-full nlz-rgb px-4 text-xs font-bold text-white transition hover:bg-[#173bb0]"
             >
               {b.paymentSubmittedAt ? "See payment status" : "Continue to pay"}
             </Link>
           ) : isConfirmed ? (
             <Link prefetch={false}
               href={`/checkout/ticket/${encodeURIComponent(b.id)}`}
-              className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#5b3df5] px-4 text-xs font-bold text-white transition hover:bg-[#4629d9]"
+              className="inline-flex min-h-10 items-center justify-center rounded-full nlz-rgb px-4 text-xs font-bold text-white transition hover:bg-[#173bb0]"
             >
               Open Digital Ticket
             </Link>
@@ -100,13 +100,13 @@ export function TicketCard({
           <button
             type="button"
             onClick={() => onDownloadReceipt(b)}
-            className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3.5 text-xs font-semibold text-[#111319] transition hover:border-[#5b3df5]"
+            className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e8ef] bg-white px-3.5 text-xs font-semibold text-[#111319] transition hover:border-[#1f4fe0]"
           >
             Receipt
           </button>
           <Link
             href={`/events/${b.eventSlug}`}
-            className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e3f1] bg-white px-3.5 text-xs font-semibold text-[#555c6e] transition hover:border-[#5b3df5] hover:text-[#111319]"
+            className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#e5e8ef] bg-white px-3.5 text-xs font-semibold text-[#555c6e] transition hover:border-[#1f4fe0] hover:text-[#111319]"
           >
             Event
           </Link>
@@ -115,11 +115,11 @@ export function TicketCard({
 
       {/* QR Passes */}
       {isConfirmed && b.tickets && b.tickets.length > 0 ? (
-        <div className="mt-4 grid gap-3 border-t border-[#e5e3f1] pt-4 sm:grid-cols-2 md:grid-cols-3">
+        <div className="mt-4 grid gap-3 border-t border-[#e5e8ef] pt-4 sm:grid-cols-2 md:grid-cols-3">
           {b.tickets.map((t) => (
             <div
               key={t.id}
-              className="flex items-center gap-3 rounded-xl border border-[#e5e3f1] bg-[#faf9fd] p-3"
+              className="flex items-center gap-3 rounded-xl border border-[#e5e8ef] bg-[#faf9fd] p-3"
             >
               <TicketQRCode
                 payload={t.qrToken}
@@ -139,18 +139,18 @@ export function TicketCard({
 
       {/* Refund / Cancel controls */}
       {isConfirmed && !linkedRefund ? (
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#e5e3f1] pt-3 text-xs">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#e5e8ef] pt-3 text-xs">
           <input
             type="text"
             value={refundReason}
             onChange={(e) => onRefundReasonChange(e.target.value)}
             placeholder="Reason for refund (optional)"
-            className="min-h-9 min-w-[180px] flex-1 rounded-full border border-[#e5e3f1] px-3 text-xs outline-none focus:border-[#5b3df5]"
+            className="min-h-9 min-w-[180px] flex-1 rounded-full border border-[#e5e8ef] px-3 text-xs outline-none focus:border-[#1f4fe0]"
           />
           <button
             type="button"
             onClick={() => onRequestRefund(b.id)}
-            className="min-h-9 rounded-full border border-[#e5e3f1] px-3.5 font-semibold text-[#555c6e] hover:border-[#5b3df5] hover:text-[#111319]"
+            className="min-h-9 rounded-full border border-[#e5e8ef] px-3.5 font-semibold text-[#555c6e] hover:border-[#1f4fe0] hover:text-[#111319]"
           >
             Request refund
           </button>

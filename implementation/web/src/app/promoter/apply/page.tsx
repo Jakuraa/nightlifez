@@ -101,7 +101,7 @@ export default function PromoterApplyPage() {
       <PartnerHeader surfaceLabel="Creator Program" />
       <main className="mx-auto max-w-3xl space-y-6 px-3 py-6 sm:px-6">
         <section className="rounded-3xl border border-[#e4e6f0] bg-white p-6 shadow-sm">
-          <span className="inline-flex rounded-full bg-[#efeafe] px-3 py-1 text-xs font-bold text-[#5b3df5]">
+          <span className="inline-flex rounded-full bg-[#ebf0ff] px-3 py-1 text-xs font-bold text-[#1f4fe0]">
             nightlifez Creator Network · Public Self-Onboarding
           </span>
           <h1 className="mt-2 text-2xl font-extrabold text-[#111322]">
@@ -151,7 +151,7 @@ export default function PromoterApplyPage() {
                 {application.status}
               </span>
             </div>
-            <div className="grid gap-3 rounded-2xl bg-[#f7f6fc] p-4 text-xs sm:grid-cols-2">
+            <div className="grid gap-3 rounded-2xl bg-[#f7f8fa] p-4 text-xs sm:grid-cols-2">
               <div>
                 <span className="text-[#5e6473]">Creator Name:</span>{" "}
                 <strong className="text-[#111322]">{application.displayName}</strong>
@@ -177,7 +177,7 @@ export default function PromoterApplyPage() {
             {application.status === "APPROVED" ? (
               <Link prefetch={false}
                 href="/promoter"
-                className="inline-block rounded-xl bg-[#5b3df5] px-5 py-2.5 text-sm font-bold text-white"
+                className="inline-block rounded-xl nlz-rgb px-5 py-2.5 text-sm font-bold text-white"
               >
                 Open your creator dashboard →
               </Link>
@@ -315,7 +315,7 @@ export default function PromoterApplyPage() {
               type="submit"
               disabled={submitting || !verifiedUser || !termsAccepted}
               data-testid="submit-creator-application"
-              className="w-full rounded-xl bg-[#5b3df5] py-3 text-sm font-extrabold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
+              className="w-full rounded-xl nlz-rgb py-3 text-sm font-extrabold text-white transition hover:bg-[#4b2fe0] disabled:opacity-50"
             >
               {submitting ? "Submitting Application..." : "Submit Creator Application"}
             </button>
