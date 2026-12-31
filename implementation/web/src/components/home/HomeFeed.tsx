@@ -10,6 +10,7 @@ import {
 } from "@/components/DiscoveryCards";
 import { EventCard } from "@/components/EventCard";
 import { HeroCarousel } from "@/components/HeroCarousel";
+import { PersonalizedForYouStrip } from "@/components/home/PersonalizedForYouStrip";
 import { listArtists, listCollections, listVenues } from "@/lib/repository";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { cityEventsHref } from "@/lib/cityRoutes";
@@ -78,6 +79,9 @@ export async function HomeFeed({ city, beforeMain }: { city: string; beforeMain?
         {events.length > 0 && !own && !(MARKET && city === "all") ? (
           <HeroCarousel events={featured.length > 0 ? featured : events} />
         ) : null}
+
+        {/* 1b. Optional Personalized Interests Strip (signed-in users with preferences only) */}
+        <PersonalizedForYouStrip events={events} />
 
         {/* 2. Featured Experiences */}
         {MARKET && (city === "all" || events.length === 0) ? null : <section>

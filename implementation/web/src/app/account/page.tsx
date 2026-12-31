@@ -51,7 +51,7 @@ function AccountPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [citySlug, setCitySlug] = useState("bengaluru");
-  const [favoriteCategories, setFavoriteCategories] = useState<string[]>(["concerts", "dining"]);
+  const [favoriteCategories, setFavoriteCategories] = useState<string[]>([]);
   const [authError, setAuthError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [openingWorkspaceKey, setOpeningWorkspaceKey] = useState<string | null>(null);
@@ -212,6 +212,7 @@ function AccountPage() {
         setSession(verified);
         setFullName("");
         setEmail("");
+        setFavoriteCategories([]);
         setAuthStep("onboarding");
         setNotice("Phone verified! Complete your profile to continue.");
         return;
@@ -239,7 +240,8 @@ function AccountPage() {
       body: JSON.stringify({
         ...(fullName.trim() ? { fullName: fullName.trim() } : {}),
         email: email.trim() ? email.trim() : null,
-        preferredCitySlug: citySlug
+        preferredCitySlug: citySlug,
+        ...(favoriteCategories.length > 0 ? { favoriteCategories } : {})
       })
     });
     const json = await res.json();
@@ -442,6 +444,32 @@ function AccountPage() {
                   onChange={setCitySlug}
                   testIdPrefix="onboarding-city"
                 />
+              </div>
+              <div className="block text-xs font-bold text-[#5e6473]">
+                <span className="mb-1 block">Discovery Interests (Optional)</span>
+                <p className="mb-2 text-[11px] font-normal text-[#5e6473]">
+                  Pick categories you enjoy to lightly highlight matching events on your feed.
+                </p>
+                <div className="flex flex-wrap gap-2" data-testid="onboarding-interests">
+                  {DISCOVERY_CATEGORIES.map((cat) => {
+                    const active = favoriteCategories.includes(cat.key);
+                    return (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleCategory(cat.key)}
+                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-bold transition ${
+                          active
+                            ? "border-[#5b3df5] bg-[#efeafe] text-[#5b3df5]"
+                            : "border-[#e4e6f0] bg-[#f6f7fb] text-[#5e6473] hover:border-[#5b3df5]"
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               {authError ? (
                 <p role="alert" className="text-xs font-bold text-[#dc2626]">

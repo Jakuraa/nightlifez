@@ -159,3 +159,25 @@ test("Android phone-first OTP schemas, normalization, and QA role parity match b
     assert.ok(qaRoles.has(role), `Missing Android QA identity for role: ${role}`);
   }
 });
+
+test("Android consumer bottom tabs match web MobileBottomNav (For You, Events, Trips, Exclusive)", () => {
+  const layoutSrc = fs.readFileSync(path.resolve(__dirname, "../app/(tabs)/_layout.tsx"), "utf8");
+  const tripsSrc = fs.readFileSync(path.resolve(__dirname, "../app/(tabs)/trips.tsx"), "utf8");
+  const exclusiveSrc = fs.readFileSync(path.resolve(__dirname, "../app/(tabs)/exclusive.tsx"), "utf8");
+
+  assert.match(layoutSrc, /name="index"\s+options=\{\{\s*title:\s*"For You"\s*\}\}/);
+  assert.match(layoutSrc, /name="events"\s+options=\{\{\s*title:\s*"Events"\s*\}\}/);
+  assert.match(layoutSrc, /name="trips"\s+options=\{\{\s*title:\s*"Trips"\s*\}\}/);
+  assert.match(layoutSrc, /name="exclusive"\s+options=\{\{\s*title:\s*"Exclusive"\s*\}\}/);
+
+  // Legacy vertical tabs must remain hidden from the visible tab bar.
+  for (const legacy of ["dining", "movies", "play"]) {
+    assert.match(layoutSrc, new RegExp(`name="${legacy}"\\s+options=\\{\\{\\s*href:\\s*null\\s*\\}\\}`));
+  }
+
+  // New tabs must use live API URLs and never fabricate offline seed data.
+  assert.ok(tripsSrc.includes("/api/trips"));
+  assert.ok(exclusiveSrc.includes("/api/exclusive-access"));
+  assert.equal(tripsSrc.includes("SEED_"), false);
+  assert.equal(exclusiveSrc.includes("SEED_"), false);
+});
