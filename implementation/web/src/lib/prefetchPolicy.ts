@@ -14,8 +14,14 @@ export const NO_PREFETCH_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/search(?:[/?#]|$)/,
   /^\/lab(?:[/?#]|$)/,
   /^\/(?:movies|dining|play)\/[^/?#]+/,
-  // personal / signed-in
+  // personal / signed-in / social
   /^\/account(?:[/?#]|$)/,
+  /^\/inbox(?:[/?#]|$)/,
+  /^\/host(?:[/?#]|$)/,
+  /^\/circle(?:[/?#]|$)/,
+  /^\/u\/[^/?#]+/,
+  /^\/i\/[^/?#]+/,
+  /^\/events\/[^/?#]+\/room(?:[/?#]|$)/,
   /^\/trips(?:[/?#]|$)/,
   /^\/exclusive-access(?:[/?#]|$)/,
   /^\/memberships(?:[/?#]|$)/,

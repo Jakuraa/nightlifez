@@ -531,6 +531,61 @@ CREATE TABLE IF NOT EXISTS org_follows (
   PRIMARY KEY (user_id, organization_id)
 );
 
+CREATE TABLE IF NOT EXISTS user_follows (
+  follower_id TEXT NOT NULL,
+  following_id TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (follower_id, following_id)
+);
+
+CREATE TABLE IF NOT EXISTS event_chat_messages (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  author_role TEXT NOT NULL DEFAULT 'guest',
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_event_chat_messages_event ON event_chat_messages (event_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS event_polls (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  created_by TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  question TEXT NOT NULL,
+  options_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_event_polls_event ON event_polls (event_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS event_poll_votes (
+  poll_id TEXT NOT NULL REFERENCES event_polls(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  option_index INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (poll_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS plus_one_invites (
+  id TEXT PRIMARY KEY,
+  token TEXT UNIQUE NOT NULL,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  event_slug TEXT NOT NULL,
+  inviter_user_id TEXT NOT NULL,
+  inviter_name TEXT NOT NULL,
+  guest_note TEXT,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  claimed_by_user_id TEXT,
+  claimed_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_plus_one_invites_inviter ON plus_one_invites (inviter_user_id, created_at DESC);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
+
 CREATE TABLE IF NOT EXISTS audit_logs (
   id TEXT PRIMARY KEY,
   actor_user_id TEXT,

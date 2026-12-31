@@ -10,6 +10,7 @@ import { cityCookieString, cityEventsHref, cityFromPath, cityHomeHref } from "@/
 import { BrandMark } from "./BrandMark";
 import { LocationDirectoryModal } from "./LocationDirectoryModal";
 import { NotificationBell } from "./NotificationBell";
+import { PreviewPersonaBar } from "./PreviewPersonaBar";
 
 interface AppHeaderProps {
   cities: City[];
@@ -22,8 +23,11 @@ const SEARCH_MIN_CHARS = 2;
 import { MARKET } from "@/lib/market";
 
 const ALL_TABS = [
-  { href: "/", label: "For You", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
+  { href: "/", label: "Discover", match: (p: string) => p === "/" || /^\/c\/[^/]+$/.test(p) },
   { href: "/events", label: "Events", match: (p: string) => p.startsWith("/events") || /^\/c\/[^/]+\/events/.test(p) },
+  { href: "/inbox", label: "Inbox", match: (p: string) => p.startsWith("/inbox") },
+  { href: "/host", label: "Host", match: (p: string) => p.startsWith("/host") },
+  { href: "/circle", label: "Circle", match: (p: string) => p.startsWith("/circle") || p.startsWith("/u/") },
   { href: "/mates", label: "Mates", match: (p: string) => p.startsWith("/mates") },
   { href: "/trips", label: "Trips", match: (p: string) => p.startsWith("/trips") },
   {
@@ -32,7 +36,9 @@ const ALL_TABS = [
     match: (p: string) => p.startsWith("/exclusive-access") || p.startsWith("/memberships")
   }
 ];
-const CONSUMER_TABS = ALL_TABS.filter((t) => (MARKET ? t.href !== "/exclusive-access" && t.href !== "/trips" : t.href !== "/mates"));
+const CONSUMER_TABS = ALL_TABS.filter((t) =>
+  MARKET ? t.href !== "/exclusive-access" && t.href !== "/trips" : t.href !== "/mates" && t.href !== "/trips" && t.href !== "/exclusive-access"
+);
 
 export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: AppHeaderProps) {
   const pathname = usePathname() || "/";
@@ -127,6 +133,7 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
 
   return (
     <>
+      <PreviewPersonaBar />
       <header className="sticky top-0 z-40 border-b border-[#e5e8ef] bg-white/95 backdrop-blur-md nlz-safe-top">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 sm:px-6 lg:flex-nowrap lg:gap-4">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">

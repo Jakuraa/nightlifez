@@ -118,6 +118,13 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                   label="Invite +1"
                   variant="light"
                 />
+                <Link
+                  prefetch={false}
+                  href={`/events/${event.slug}/room`}
+                  className="inline-flex min-h-[40px] items-center rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  Event Room
+                </Link>
               </div>
             </div>
           </div>

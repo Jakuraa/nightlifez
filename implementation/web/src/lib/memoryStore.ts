@@ -107,6 +107,12 @@ export interface MemoryStore {
   featureFlags: FeatureFlag[];
   savedItems: SavedItem[];
   orgFollows: { userId: string; organizationId: string; createdAt: string }[];
+  userFollows: { followerId: string; followingId: string; createdAt: string }[];
+  userBios: Map<string, string>;
+  eventChatMessages: { id: string; eventId: string; userId: string; authorName: string; authorRole: string; body: string; createdAt: string }[];
+  eventPolls: { id: string; eventId: string; createdBy: string; authorName: string; question: string; options: string[]; createdAt: string }[];
+  eventPollVotes: { pollId: string; userId: string; optionIndex: number; createdAt: string }[];
+  plusOneInvites: { id: string; token: string; eventId: string; eventSlug: string; inviterUserId: string; inviterName: string; guestNote: string | null; status: "OPEN" | "CLAIMED" | "REVOKED"; claimedByUserId: string | null; claimedAt: string | null; expiresAt: string; createdAt: string }[];
   auditLogs: AuditLogEntry[];
   promoters: Promoter[];
   promoterPayouts: PromoterPayout[];
@@ -219,6 +225,12 @@ function createInitialStore(): MemoryStore {
     featureFlags: structuredClone(SEED_FEATURE_FLAGS),
     savedItems: [],
     orgFollows: [],
+    userFollows: [],
+    userBios: new Map(),
+    eventChatMessages: [],
+    eventPolls: [],
+    eventPollVotes: [],
+    plusOneInvites: [],
     auditLogs: [],
     promoters: [],
     promoterPayouts: [],
