@@ -5,7 +5,10 @@ import { getMemoryStore } from "@/lib/memoryStore";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
+let orgFollowsReady = false;
+
 async function ensureOrgFollowsTable() {
+  if (orgFollowsReady) return;
   const pool = getPool();
   if (!pool) return;
   await pool.query(`
@@ -16,6 +19,7 @@ async function ensureOrgFollowsTable() {
       PRIMARY KEY (user_id, organization_id)
     )
   `);
+  orgFollowsReady = true;
 }
 
 export async function GET(

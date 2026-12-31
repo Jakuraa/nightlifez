@@ -68,12 +68,12 @@ export function PreviewPersonaBar() {
           No real SMS, WhatsApp, or payments
         </span>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
         <select
           aria-label="Choose preview persona"
           value={selected}
           onChange={(e) => setSelected(e.target.value)}
-          className="h-7 rounded-lg border border-white/20 bg-white/10 px-2 text-[11px] font-semibold text-white"
+          className="h-7 min-w-0 flex-1 rounded-lg border border-white/20 bg-white/10 px-2 text-[11px] font-semibold text-white sm:flex-none"
         >
           {personas.map((p) => (
             <option key={p.id} value={p.id} className="text-[#111319]">
@@ -85,11 +85,11 @@ export function PreviewPersonaBar() {
           type="button"
           disabled={busy}
           onClick={() => void switchTo()}
-          className="h-7 rounded-lg bg-[#5b3df5] px-2.5 text-[11px] font-bold text-white hover:bg-[#4328d6] disabled:opacity-50"
+          className="h-7 shrink-0 whitespace-nowrap rounded-lg bg-[#5b3df5] px-2.5 text-[11px] font-bold text-white hover:bg-[#4328d6] disabled:opacity-50"
         >
           {busy ? "..." : "Use Persona"}
         </button>
-        {notice ? <span className="text-emerald-300">{notice}</span> : null}
+        {notice ? <span className="shrink-0 text-emerald-300">{notice}</span> : null}
       </div>
     </div>
   );

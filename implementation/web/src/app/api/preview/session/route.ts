@@ -62,7 +62,7 @@ export async function POST(request: Request) {
       await pool.query(
         `INSERT INTO users (id, email, full_name, phone, phone_verified_at, preferred_city_slug, favorite_categories_json, status)
          VALUES ($1,$2,$3,$4,NOW(),$5,$6::jsonb,'ACTIVE')
-         ON CONFLICT (id) DO NOTHING`,
+         ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE', phone_verified_at = COALESCE(users.phone_verified_at, NOW())`,
         [
           persona.id,
           persona.email,
@@ -76,7 +76,12 @@ export async function POST(request: Request) {
         await pool.query(
           `INSERT INTO role_assignments (id, user_id, role, organization_id, venue_slug, event_id, granted_by)
            VALUES ($1,$2,$3,$4,$5,$6,'preview-bootstrap')
-           ON CONFLICT (id) DO NOTHING`,
+           ON CONFLICT (id) DO UPDATE SET
+             user_id = EXCLUDED.user_id,
+             role = EXCLUDED.role,
+             organization_id = EXCLUDED.organization_id,
+             venue_slug = EXCLUDED.venue_slug,
+             event_id = EXCLUDED.event_id`,
           [ra.id, persona.id, ra.role, ra.organizationId, ra.venueSlug, ra.eventId]
         );
       }
