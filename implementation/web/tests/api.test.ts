@@ -148,7 +148,8 @@ test("inventory holds, idempotency keys, duplicate check-ins, and offline sync c
       ticketCodeOrToken: ticket.qrToken,
       deviceId: "test-gate-1"
     },
-    { id: "usr-checkin-staff", email: "staff@nightlifez.test" }
+    { id: "usr-checkin-staff", email: "staff@nightlifez.test" },
+    { now: new Date("2026-12-19T20:00:00+05:30") }
   );
   assert.equal(scan1.valid, true);
   assert.equal(scan1.result, "VALID");
@@ -159,7 +160,8 @@ test("inventory holds, idempotency keys, duplicate check-ins, and offline sync c
       ticketCodeOrToken: ticket.ticketCode,
       deviceId: "test-gate-1"
     },
-    { id: "usr-checkin-staff", email: "staff@nightlifez.test" }
+    { id: "usr-checkin-staff", email: "staff@nightlifez.test" },
+    { now: new Date("2026-12-19T20:05:00+05:30") }
   );
   assert.equal(scan2.valid, false);
   assert.equal(scan2.result, "ALREADY_USED");
@@ -172,12 +174,12 @@ test("inventory holds, idempotency keys, duplicate check-ins, and offline sync c
         {
           clientScanId: "off-dup-1",
           ticketCodeOrToken: ticket.ticketCode,
-          scannedAt: new Date().toISOString()
+          scannedAt: "2026-12-19T20:10:00+05:30"
         },
         {
           clientScanId: "off-valid-2",
           ticketCodeOrToken: b1.tickets![1].ticketCode,
-          scannedAt: new Date().toISOString()
+          scannedAt: "2026-12-19T20:11:00+05:30"
         }
       ]
     },

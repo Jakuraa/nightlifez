@@ -106,6 +106,7 @@ export interface MemoryStore {
   notifications: PlatformNotification[];
   featureFlags: FeatureFlag[];
   savedItems: SavedItem[];
+  orgFollows: { userId: string; organizationId: string; createdAt: string }[];
   auditLogs: AuditLogEntry[];
   promoters: Promoter[];
   promoterPayouts: PromoterPayout[];
@@ -217,6 +218,7 @@ function createInitialStore(): MemoryStore {
     notifications: structuredClone(SEED_NOTIFICATIONS),
     featureFlags: structuredClone(SEED_FEATURE_FLAGS),
     savedItems: [],
+    orgFollows: [],
     auditLogs: [],
     promoters: [],
     promoterPayouts: [],

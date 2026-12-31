@@ -9,6 +9,7 @@ import { cityBySlug } from "@/lib/cityName";
 import { cityCookieString, cityEventsHref, cityFromPath, cityHomeHref } from "@/lib/cityRoutes";
 import { BrandMark } from "./BrandMark";
 import { LocationDirectoryModal } from "./LocationDirectoryModal";
+import { NotificationBell } from "./NotificationBell";
 
 interface AppHeaderProps {
   cities: City[];
@@ -200,11 +201,12 @@ export function AppHeader({ cities, selectedCity = "all", isDemo: isDemoProp }: 
             </p>
           ) : null}
 
-          {/* Quick Wallet & Profile actions */}
-          <div className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
+          {/* Quick Wallet, Notifications & Profile actions */}
+          <div className="order-2 flex shrink-0 items-center gap-1.5 sm:gap-2 lg:order-3">
+            <NotificationBell />
             <Link prefetch={false}
               href="/bookings"
-              className={`${MARKET ? "hidden sm:block " : ""}rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
+              className={`${MARKET ? "hidden sm:block " : "hidden sm:block "}rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
                 pathname.startsWith("/bookings")
                   ? "border-[#1f4fe0] bg-[#ebf0ff] text-[#1f4fe0]"
                   : "border-[#e5e8ef] bg-white text-[#111319] hover:border-[#1f4fe0]"

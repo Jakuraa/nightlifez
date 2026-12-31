@@ -524,6 +524,13 @@ CREATE TABLE IF NOT EXISTS saved_items (
   UNIQUE (user_id, item_type, item_slug)
 );
 
+CREATE TABLE IF NOT EXISTS org_follows (
+  user_id TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, organization_id)
+);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
   id TEXT PRIMARY KEY,
   actor_user_id TEXT,

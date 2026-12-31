@@ -14,6 +14,8 @@ import {
   type RefundRequest
 } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { SafetyReportButton } from "@/components/SafetyReportButton";
+import { ShareInviteButton } from "@/components/ShareInviteButton";
 import { MyPlace } from "@/components/market/Me";
 import { MARKET } from "@/lib/market";
 import { MembershipWalletView } from "@/components/ui/MembershipWalletView";
@@ -440,14 +442,29 @@ function BookingsWallet() {
                     ) : null}
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e4e6f0] pt-3">
-                    {r.eventSlug ? (
-                      <Link
-                        href={`/events/${r.eventSlug}`}
-                        className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 text-xs font-bold text-[#111319]"
-                      >
-                        Event Details
-                      </Link>
-                    ) : <span />}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {r.eventSlug ? (
+                        <>
+                          <Link
+                            href={`/events/${r.eventSlug}`}
+                            className="rounded-xl border border-[#e4e6f0] px-3 py-1.5 text-xs font-bold text-[#111319]"
+                          >
+                            Event Details
+                          </Link>
+                          <ShareInviteButton
+                            path={`/events/${r.eventSlug}`}
+                            title={r.eventTitle ?? "NIGHTLIFEZ Event"}
+                            text={`I'm going to ${r.eventTitle ?? "this event"} — join me!`}
+                            label="Invite +1"
+                          />
+                        </>
+                      ) : null}
+                      <SafetyReportButton
+                        contextTitle={r.eventTitle ?? r.passCode}
+                        contextSlug={r.eventSlug ?? r.passCode}
+                        label="Safety help"
+                      />
+                    </div>
                     {r.status !== "CANCELLED" && r.status !== "CHECKED_IN" ? (
                       <button
                         type="button"
@@ -634,6 +651,19 @@ function BookingsWallet() {
                       >
                         Event Details
                       </Link>
+                      {isConfirmed ? (
+                        <ShareInviteButton
+                          path={`/events/${b.eventSlug}`}
+                          title={b.eventTitle}
+                          text={`I've booked ${b.eventTitle} — come along!`}
+                          label="Invite +1"
+                        />
+                      ) : null}
+                      <SafetyReportButton
+                        contextTitle={b.eventTitle}
+                        contextSlug={b.eventSlug}
+                        label="Safety help"
+                      />
                       {isConfirmed ? (
                         <>
                           <input

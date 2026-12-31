@@ -687,7 +687,8 @@ export async function listStaffAssignedEvents(assignments: readonly RoleAssignme
 
 export async function verifyAndCheckInTicket(
   rawInput: unknown,
-  actor: { id: string; email: string | null }
+  actor: { id: string; email: string | null },
+  opts?: { now?: Date }
 ): Promise<{
   valid: boolean;
   result: ScanResultCode;
@@ -702,7 +703,7 @@ export async function verifyAndCheckInTicket(
   const eventEndsAt = detail?.event.endsAt ?? null;
 
   let codeLookup = input.ticketCodeOrToken.trim();
-  const scanRefTime = input.scanMode === "OFFLINE_SYNC" ? new Date(scannedAt) : new Date();
+  const scanRefTime = input.scanMode === "OFFLINE_SYNC" ? new Date(scannedAt) : (opts?.now ?? new Date());
   const checkedInByLabel = actor.email ?? actor.id;
   let invalidTokenLog: TicketScanLog | null = null;
   if (codeLookup.startsWith("NLZ1.")) {

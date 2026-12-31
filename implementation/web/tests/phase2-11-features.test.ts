@@ -155,7 +155,8 @@ test("Free RSVP capacity, waitlist auto-promotion, duplicate guard & QR check-in
       ticketCodeOrToken: promoted!.qrToken,
       deviceId: "qa-gate-1"
     },
-    { id: "usr-checkin-staff", email: "staff@nightlifez.test" }
+    { id: "usr-checkin-staff", email: "staff@nightlifez.test" },
+    { now: new Date("2026-12-28T21:00:00+05:30") }
   );
   assert.equal(scanValid.valid, true);
   assert.equal(scanValid.result, "VALID");
@@ -166,7 +167,8 @@ test("Free RSVP capacity, waitlist auto-promotion, duplicate guard & QR check-in
       ticketCodeOrToken: promoted!.passCode,
       deviceId: "qa-gate-1"
     },
-    { id: "usr-checkin-staff", email: "staff@nightlifez.test" }
+    { id: "usr-checkin-staff", email: "staff@nightlifez.test" },
+    { now: new Date("2026-12-28T21:05:00+05:30") }
   );
   assert.equal(scanDup.valid, false);
   assert.equal(scanDup.result, "ALREADY_USED");

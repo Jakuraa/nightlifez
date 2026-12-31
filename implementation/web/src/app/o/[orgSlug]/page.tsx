@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { formatInr, getMinTierPrice, SEED_CITIES } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 import { CopyShareButton } from "@/components/CopyShareButton";
+import { FollowHostButton } from "@/components/FollowHostButton";
 import { getPublicCitiesAndEvents } from "@/lib/publicCatalog";
 import { getPublicStorefront } from "@/lib/sellerGuestService";
 import { EventCard } from "@/components/EventCard";
@@ -95,7 +96,10 @@ export default async function OrganiserStorefrontPage({
                 </div>
               </div>
 
-              <CopyShareButton path={`/o/${organization.slug}`} label="Copy Storefront Link" />
+              <div className="flex flex-wrap items-center gap-2">
+                <FollowHostButton organizationId={organization.id} organizationName={organization.name} />
+                <CopyShareButton path={`/o/${organization.slug}`} label="Copy Storefront Link" />
+              </div>
             </div>
 
             {organization.bioIntro ? (

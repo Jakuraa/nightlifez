@@ -5,8 +5,11 @@ import { formatInr, getMinTierPrice } from "@nightlifez/shared";
 import { AppHeader } from "@/components/AppHeader";
 import { BookLink } from "@/components/BookLink";
 import { EventRsvpPanel } from "@/components/EventRsvpPanel";
+import { FollowHostButton } from "@/components/FollowHostButton";
 import { ReferralTracker } from "@/components/ReferralTracker";
+import { SafetyReportButton } from "@/components/SafetyReportButton";
 import { SaveItemButton } from "@/components/SaveItemButton";
+import { ShareInviteButton } from "@/components/ShareInviteButton";
 import { ClosedEvent } from "@/components/market/ClosedEvent";
 import { MarketEvent } from "@/components/market/MarketEvent";
 import { MARKET } from "@/lib/market";
@@ -51,6 +54,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
   }
   const minPrice = getMinTierPrice(event.tiers);
   const topOffer = event.offers[0];
+  const hideExactAddress = event.visibility === "INVITE_ONLY";
 
   return (
     <div className="min-h-screen pb-32 lg:pb-14">
@@ -107,6 +111,13 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                   View Venue Guide →
                 </Link>
                 <SaveItemButton itemType="event" itemSlug={event.slug} />
+                <ShareInviteButton
+                  path={`/events/${event.slug}`}
+                  title={event.title}
+                  text={`Join me at ${event.title} (${event.dateLabel})`}
+                  label="Invite +1"
+                  variant="light"
+                />
               </div>
             </div>
           </div>
@@ -201,16 +212,29 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
               <section className="rounded-2xl border border-[#e4e6f0] bg-white p-5 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-lg font-extrabold text-[#111319]">Venue</h2>
-                  <Link
-                    href={`/venues/${venue.slug}`}
-                    className="text-xs font-bold text-[#1f4fe0] underline"
-                  >
-                    Full Venue Guide →
-                  </Link>
+                  {!hideExactAddress ? (
+                    <Link
+                      href={`/venues/${venue.slug}`}
+                      className="text-xs font-bold text-[#1f4fe0] underline"
+                    >
+                      Full Venue Guide →
+                    </Link>
+                  ) : null}
                 </div>
-                <p className="mt-2 text-sm font-bold text-[#111319]">{venue.name}</p>
-                <p className="mt-0.5 text-xs text-[#5e6473]">{venue.address}</p>
-                <p className="mt-2 text-xs text-[#5e6473]">{venue.summary}</p>
+                {hideExactAddress ? (
+                  <div className="mt-2 space-y-1.5 rounded-xl border border-indigo-100 bg-[#f5f3ff] p-3.5 text-xs text-[#3b22b8]" data-testid="masked-venue-notice">
+                    <p className="font-bold">Exact location revealed upon confirmation</p>
+                    <p>
+                      Invite-only gathering in <span className="font-semibold capitalize">{event.citySlug}</span>. Street address and entry instructions unlock after approval or ticket confirmation.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <p className="mt-2 text-sm font-bold text-[#111319]">{venue.name}</p>
+                    <p className="mt-0.5 text-xs text-[#5e6473]">{venue.address}</p>
+                    <p className="mt-2 text-xs text-[#5e6473]">{venue.summary}</p>
+                  </>
+                )}
               </section>
             ) : null}
 
@@ -225,12 +249,15 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
                 </ul>
               </div>
               <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5">
-                <h2 className="text-base font-extrabold text-[#111319]">Event Policies & Entry</h2>
+                <h2 className="text-base font-extrabold text-[#111319]">Event Policies &amp; Entry</h2>
                 <ul className="mt-3 space-y-1.5 text-xs text-[#5e6473] sm:text-sm">
                   {event.policies.map((p) => (
                     <li key={p}>• {p}</li>
                   ))}
                 </ul>
+                <div className="mt-4 border-t border-[#eef0f5] pt-3">
+                  <SafetyReportButton contextTitle={event.title} contextSlug={event.slug} />
+                </div>
               </div>
             </section>
           </div>
@@ -304,10 +331,21 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
               </div>
 
               <div className="rounded-2xl border border-[#e4e6f0] bg-white p-5 text-sm">
-                <div className="text-xs font-bold uppercase text-[#5e6473]">Organized by</div>
-                <div className="mt-1 font-extrabold text-[#111319]">{event.organizerName}</div>
-                <div className="mt-1 text-xs text-[#5e6473]">
-                  {event.organizerRating}% liked · {event.organizerTenure}
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold uppercase text-[#5e6473]">Organized by</div>
+                    <div className="mt-1 font-extrabold text-[#111319]">{event.organizerName}</div>
+                    <div className="mt-1 text-xs text-[#5e6473]">
+                      {event.organizerRating}% liked · {event.organizerTenure}
+                    </div>
+                  </div>
+                  {event.organizationId ? (
+                    <FollowHostButton
+                      organizationId={event.organizationId}
+                      organizationName={event.organizerName}
+                      compact
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -316,7 +354,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
       </main>
 
       {/* Mobile Sticky Bottom Booking Bar */}
-      <div className="fixed inset-x-0 bottom-[62px] z-30 border-t border-[#e4e6f0] bg-white p-3 shadow-2xl lg:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e4e6f0] bg-white p-3 shadow-2xl nlz-safe-bottom lg:hidden">
         {topOffer ? (
           <div className="mb-2 rounded-lg bg-[#ebf0ff] px-3 py-1.5 text-xs font-bold text-[#1f4fe0]">
             {topOffer.title} · Code {topOffer.code}
@@ -332,6 +370,13 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <ShareInviteButton
+              path={`/events/${event.slug}`}
+              title={event.title}
+              text={`Join me at ${event.title} (${event.dateLabel})`}
+              label="Share & invite +1"
+              variant="icon"
+            />
             {event.rsvpEnabled ? (
               <a
                 href="#rsvp-panel"
