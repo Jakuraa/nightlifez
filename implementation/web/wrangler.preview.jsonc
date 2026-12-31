@@ -22,6 +22,10 @@
     "binding": "ASSETS"
   },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "nightlifez-web-preview" }],
+  "kv_namespaces": [
+    { "binding": "NEXT_INC_CACHE_KV", "id": "1d0ac87ea6ed458f9d62b5b5e4fa3fc8" },
+    { "binding": "NEXT_TAG_CACHE_KV", "id": "1d0ac87ea6ed458f9d62b5b5e4fa3fc8" }
+  ],
   // Same cadence as Vercel Cron (vercel.json): releases holds, WhatsApp checkout sweep,
   // stale-send recovery and PDF pass retries.
   "triggers": { "crons": ["*/5 * * * *"] },
